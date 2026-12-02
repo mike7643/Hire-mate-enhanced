@@ -1071,11 +1071,18 @@ def _title_untitled_sections(
             result.append(block)
             continue
         children = _title_untitled_sections(block.blocks, groups, source)
+        title, children = _gather_kicker(block.title, children, source)
+        if title != block.title:
+            block = block.model_copy(update={"title": title})
         first = children[0] if children else None
         if not block.title and first is not None and first.type == "paragraph" and not first.keep_lines:
             ids = list(_ids([first.segments], source))
             group = groups.get(ids[0]) if ids else None
-            if group is None and ids and _larger_lead_line(ids, children[1:], source):
+            kicker = _kicker(ids, children[1:], source)
+            if kicker:
+                ids = ids[len(kicker) :]
+                group = _head_lines(ids, source)
+            elif group is None and ids and _larger_lead_line(ids, children[1:], source):
                 group = [n for n in ids if _same_line(source[n], source[ids[0]])]
             if group is not None and ids[: len(group)] == group:
                 end = len(group)
@@ -1084,12 +1091,90 @@ def _title_untitled_sections(
                     last = source[ids[end]]
                     end += 1
                 rest = [ParagraphPlan(type="paragraph", segments=[str(n) for n in ids[end:]])] if end < len(ids) else []
-                body = [*rest, *children[1:]]
+                lead = [ParagraphPlan(type="paragraph", segments=_compact(kicker))] if kicker else []
+                body = [*lead, *rest, *children[1:]]
                 if body:
                     result.append(block.model_copy(update={"title": [str(n) for n in ids[:end]], "blocks": body}))
                     continue
         result.append(block if children == block.blocks else block.model_copy(update={"blocks": children}))
     return result
+
+
+def _gather_kicker(
+    title: list[str] | None, children: list[BlockPlan], source: dict[int, Segment]
+) -> tuple[list[str] | None, list[BlockPlan]]:
+    """머리 줄만 섹션 제목이나 첫 문단으로 떼어 둔 답에서, 머리 줄과 다음 문단 첫 줄의 큰 제목을 한 문단에 모은다.
+
+    모은 문단은 _title_untitled_sections가 머리 줄 문단과 큰 제목으로 다시 나눈다. 머리 줄이 아니면 그대로 둔다.
+    """
+    from hiremate_ai.agents.analysis.application.normalize import ParagraphPlan
+
+    start = 0 if title else 1
+    if title:
+        lead = list(_ids([title], source))
+        # 제목을 첫 문단에 한 번 더 넣은 답은 되풀이한 문단을 건너뛴다.
+        repeated = children[0] if children else None
+        if repeated is not None and repeated.type == "paragraph" and list(_ids([repeated.segments], source)) == lead:
+            start = 1
+    elif children and children[0].type == "paragraph" and not children[0].keep_lines:
+        lead = list(_ids([children[0].segments], source))
+    else:
+        return title, children
+    following = children[start] if len(children) > start else None
+    if not lead or following is None or following.type != "paragraph" or following.keep_lines:
+        return title, children
+    ids = [*lead, *_ids([following.segments], source)]
+    if _kicker(ids, children[start + 1 :], source) != lead:
+        return title, children
+    return None, [ParagraphPlan(type="paragraph", segments=_compact(ids)), *children[start + 1 :]]
+
+
+def _kicker(ids: list[int], rest: list[BlockPlan], source: dict[int, Segment]) -> list[int]:
+    """첫 줄이 바로 아래 큰 제목 줄보다 작은 머리 줄("PROJECT 01 / 2024.05-2024.06")이면 그 줄의 조각 번호를 낸다.
+
+    머리 줄은 섹션 본문 글자보다 크지 않아야 하고, 제목 줄은 머리 줄 바로 아래에서 머리 줄의 가로 범위 안에서
+    시작하며 본문보다 2pt 넘게 커야 한다. 본문 크기의 학교 이름 위 "EDUCATION" 같은 칸 제목, 본문보다 큰
+    "핵심 지표" 같은 섹션 제목 아래의 큰 숫자는 머리 줄로 보지 않는다. 아니면 빈 목록이다.
+    """
+    if not ids:
+        return []
+    kicker = [n for n in ids if _same_line(source[n], source[ids[0]])]
+    if ids[: len(kicker)] != kicker or len(kicker) == len(ids):
+        return []
+    head = _head_lines(ids[len(kicker) :], source)
+    first, top = source[kicker[0]], source[head[0]]
+    text = "".join("".join(source[n].text.split()) for n in kicker)
+    sizes = [size for n in kicker if (size := source[n].size)]
+    if not top.size or not sizes or not 0 < len(text) <= _LABEL_CHARS * 3 or text[-1:] in _SENTENCE_END:
+        return []
+    close = 0 < top.y - first.y <= 3 * top.size
+    below = first.x - 1 <= top.x <= source[kicker[-1]].end_x
+    body = [source[n] for n in ids[len(kicker) + len(head) :]] + [
+        source[n] for n in _ids(_plan_refs(None, rest), source)
+    ]
+    body_sizes = [b.size for b in body if b.size and b.x < b.end_x]
+    if not close or not below or len(body_sizes) < 2:
+        return []
+    middle = median(body_sizes)
+    if max(sizes) > middle or top.size < middle + 2.0:
+        return []
+    return kicker if _larger_lead_line(ids[len(kicker) :], rest, source) else []
+
+
+def _head_lines(ids: list[int], source: dict[int, Segment]) -> list[int]:
+    """첫 줄과 그 줄에서 같은 글자 모양으로 바로 이어지는 줄(두 줄로 감긴 제목)의 조각 번호. 세 줄까지 본다."""
+    head = [n for n in ids if _same_line(source[n], source[ids[0]])]
+    lines = 1
+    while len(head) < len(ids) and lines < 3:
+        last, following = source[head[-1]], source[ids[len(head)]]
+        top = source[head[0]]
+        if not last.size or (following.size, following.color) != (last.size, last.color):
+            break
+        if abs(following.x - top.x) > 1 or not 0 < following.y - last.y <= 1.7 * last.size:
+            break
+        head.extend(n for n in ids[len(head) :] if _same_line(source[n], following))
+        lines += 1
+    return head
 
 
 def _larger_lead_line(ids: list[int], rest: list[BlockPlan], source: dict[int, Segment]) -> bool:

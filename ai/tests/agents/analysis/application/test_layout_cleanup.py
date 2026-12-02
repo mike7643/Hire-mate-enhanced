@@ -148,3 +148,53 @@ def test_a_left_out_heading_titles_a_group_of_a_single_line() -> None:
     lines = [(_BODY, 10.5), ("교육", 12.0), ("다온시립전문대 경영지원과 2021.03 - 2024.02", 10.5)]
     shaped = _revise(lines, _s(None, _p("1")), _s(None, _p("3")))
     assert shaped == [(None, [["1"]]), (["2"], [["3"]])]
+
+
+def test_a_small_label_line_over_a_larger_heading_leaves_the_heading_as_the_group_title() -> None:
+    lines = [
+        ("PROJECT 01 / 2024.05-2024.06", 8.5),
+        ("서로 다른 날의 세 컷", 15.0),
+        (_BODY, 10.5),
+        (_BODY, 10.5),
+        ("PROJECT 02 / 2023.09-2023.11", 8.5),
+        ("접시 크기와 제공량", 15.0),
+        (_BODY, 10.5),
+        (_BODY, 10.5),
+    ]
+    shaped = _revise(lines, _s(None, _p("1-2"), _p("3-4")), _s(None, _p("5-6"), _p("7-8")))
+    assert shaped == [(["2"], [["1"], ["3-4"]]), (["6"], [["5"], ["7-8"]])]
+
+
+def test_a_label_line_over_a_body_size_line_is_not_a_kicker() -> None:
+    lines = [("PROJECT 01 / 2024.05-2024.06", 8.5), ("기간 동안 이어진 설명", 10.5), (_BODY, 10.5), (_BODY, 10.5)]
+    shaped = _revise(lines, _s(None, _p("1-2"), _p("3-4")))
+    assert shaped == [(None, [["1-2"], ["3-4"]])]
+
+
+def test_a_label_line_the_model_made_the_title_or_its_own_paragraph_gives_way_to_the_heading_below() -> None:
+    lines = [
+        ("CASE 01 / 접수 동선", 8.5),
+        ("수선 접수와 재고 연결", 15.0),
+        (_BODY, 10.5),
+        (_BODY, 10.5),
+        ("CASE 02 / 영수증 확인", 8.5),
+        ("마감 직전의 체크 순서", 15.0),
+        (_BODY, 10.5),
+        (_BODY, 10.5),
+    ]
+    shaped = _revise(lines, _s(["1"], _p("2"), _p("3-4")), _s(None, _p("5"), _p("6"), _p("7-8")))
+    assert shaped == [(["2"], [["1"], ["3-4"]]), (["6"], [["5"], ["7-8"]])]
+    # 제목을 첫 문단에 한 번 더 넣은 답도 같다.
+    shaped = _revise(lines, _s(["1"], _p("1"), _p("2"), _p("3-4")), _s(None, _p("5"), _p("6"), _p("7-8")))
+    assert shaped == [(["2"], [["1"], ["3-4"]]), (["6"], [["5"], ["7-8"]])]
+
+
+def test_a_heading_wrapped_over_two_lines_under_a_label_line_titles_the_group_whole() -> None:
+    lines = [("CASE 01 / FINANCIAL SAFETY", 9.0), ("무서운 제목보다", 21.0), ("다음 행동이 필요했던 글", 21.0)]
+    lines += [(_BODY, 10.5), (_BODY, 10.5)]
+    assert _revise(lines, _s(None, _p("1-3"), _p("4-5"))) == [(["2", "3"], [["1"], ["4-5"]])]
+
+
+def test_a_small_section_label_over_a_body_size_entry_is_not_a_kicker() -> None:
+    lines = [("EDUCATION", 8.5), ("해솔상업전문학교", 10.5), ("유통관리과", 10.5), ("2021.03 2023.02", 9.0)]
+    assert _revise(lines, _s(["1"], _p("2"), _p("3-4"))) == [(["1"], [["2"], ["3-4"]])]
