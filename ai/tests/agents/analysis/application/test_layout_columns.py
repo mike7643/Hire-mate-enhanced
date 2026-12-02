@@ -137,6 +137,13 @@ def test_two_columns_split_only_by_a_blank_gutter_are_read_left_column_first() -
     ]
 
 
+def test_a_line_that_reaches_a_hair_past_the_gutter_is_kept_when_columns_are_reordered() -> None:
+    # 오른쪽 단 시작(230)을 1pt 안쪽으로 넘는 짧은 줄은 어느 단에도 들지 않지만 빠지면 안 된다.
+    spans = [*_two_columns(right_offset=20), _span("2023.04 - 20", 180, 200, 230.6)]
+    spans.sort(key=lambda span: span["y"])
+    assert sorted(_texts(_page(spans))) == sorted(span["text"] for span in spans)
+
+
 def test_two_columns_whose_lines_sit_on_the_same_rows_are_read_row_by_row() -> None:
     # 줄 높이가 맞는 두 칸은 항목-값 양식이나 선 없는 표라 한 줄씩 읽어야 한다.
     spans = _two_columns(right_offset=0)

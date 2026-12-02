@@ -336,12 +336,13 @@ def _gutter_order(width: float, height: float, pieces: list[_Piece]) -> list[_Pi
     best: tuple[tuple[int, float], set[int], list[int]] | None = None
     for step in range(int(width * 0.15), int(width * 0.85), 2):
         gutter = float(step)
-        crossing = sorted(y for x, y, end_x, *_ in pieces if x < gutter - 1 and end_x > gutter + 1)
+        crossing = sorted(y for x, y, end_x, *_ in pieces if x < gutter < end_x)
         for top, bottom in pairwise([-math.inf, *crossing, math.inf]):
             band = [i for i, (_, y, *_rest) in enumerate(pieces) if top < y < bottom]
             left = [i for i in band if pieces[i][2] <= gutter]
             right = [i for i in band if pieces[i][0] >= gutter]
-            if len(left) < _GUTTER_LINES or len(right) < _GUTTER_LINES:
+            # 구간의 모든 줄이 한 단에 들어야 한다. 어느 단에도 들지 않는 줄이 있으면 그 줄을 잃게 된다.
+            if len(left) + len(right) != len(band) or len(left) < _GUTTER_LINES or len(right) < _GUTTER_LINES:
                 continue
             gap = min(pieces[i][0] for i in right) - max(pieces[i][2] for i in left)
             ys = [pieces[i][1] for i in band]
@@ -361,6 +362,8 @@ def _gutter_order(width: float, height: float, pieces: list[_Piece]) -> list[_Pi
     if best is None:
         return pieces
     _, chosen, ordered = best
+    if sorted(ordered) != sorted(chosen):
+        return pieces
     result: list[_Piece] = []
     for index, piece in enumerate(pieces):
         if index not in chosen:
