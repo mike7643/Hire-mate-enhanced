@@ -811,6 +811,7 @@ def test_document_normalization_model_has_its_own_previous_experiment_settings(m
         return actual_model
 
     monkeypatch.setattr(client, "ChatOpenAI", build_model)
+    monkeypatch.setattr(client.settings, "llm_profile", "custom")
     monkeypatch.setattr(client.settings, "document_normalization_api_key", SecretStr("key-for-test"), raising=False)
     llm = client.build_document_normalization_llm(RecordingCallLog())
     assert isinstance(llm, ChatLlm)

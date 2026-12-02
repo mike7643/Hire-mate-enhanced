@@ -144,6 +144,7 @@ async def test_disabling_new_batches_still_drains_the_existing_application_queue
     instant_job = application_job()
     await redis.xadd("jobs:application-batch", {"job": job.model_dump_json()})
     await redis.xadd("jobs", {"job": instant_job.model_dump_json()})
+    monkeypatch.setattr(settings, "llm_profile", "custom")
     monkeypatch.setattr(settings, "application_batch_enabled", False)
     monkeypatch.setattr(settings, "worker_job_stream", "jobs")
     monkeypatch.setattr(settings, "worker_result_stream", "results")
