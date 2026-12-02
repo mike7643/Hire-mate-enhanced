@@ -109,7 +109,7 @@ def test_a_centred_page_title_much_larger_than_the_text_titles_its_untitled_grou
         dict(text=_BODY, x=43, y=130, endX=500, size=10.0),
     ]
     page = PdfPage.model_validate(
-        dict(number=1, text="\n".join(s["text"] for s in spans), spans=spans, layout=dict(width=600, height=900))
+        dict(number=1, text="\n".join(str(s["text"]) for s in spans), spans=spans, layout=dict(width=600, height=900))
     )
     request = DocumentNormalizationRequest.model_validate(
         dict(
