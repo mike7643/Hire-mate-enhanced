@@ -88,12 +88,15 @@ _PANEL_LINES = 3
 # 채움 없이 빈 세로 띠(여백)로만 나뉜 두 단: 띠 너비, 단마다 줄 수와 글 줄(공백 뺀 글자 수 기준) 수,
 # 단 높이(쪽 높이 비율).
 # 두 단 줄의 세로 위치가 이 비율 넘게 맞으면 단이 아니라 표나 항목-값 양식으로 보고 그대로 둔다.
+# 왼쪽 줄의 이 비율 이상이 오른쪽 줄과 같은 높이면 기간, 이름표 칸이나 세 칸 표로 보고 그대로 둔다(dev_a에서
+# 사이드바는 0~0.27, 이름표 칸과 세 칸 표는 0.40, 0.86).
 _GUTTER_GAP = 12.0
 _GUTTER_LINES = 4
 _GUTTER_TEXT_CHARS = 12
 _GUTTER_TEXT_LINES = 2
 _GUTTER_HEIGHT = 0.2
 _GUTTER_ALIGNED = 0.5
+_GUTTER_LABELS = 0.4
 
 
 def _is_separator(text: str) -> bool:
@@ -331,7 +334,8 @@ def _gutter_order(width: float, height: float, pieces: list[_Piece]) -> list[_Pi
 
     띠를 가로지르는 줄(머리 이름, 바닥 인용문) 사이 구간에서, 띠 양쪽에 줄이 넉넉하고 글 줄이 있으며 양쪽 줄의 세로
     위치가 대부분 어긋날 때만 단으로 본다. 세로 위치가 맞는 두 칸(항목-값 양식, 선 없는 표)은 한 줄씩 읽어야 하므로
-    그대로 둔다. 구간 밖의 줄과 그 순서는 바꾸지 않는다. 여러 후보 중 구간 안 줄이 가장 많은 띠 하나만 쓴다.
+    그대로 둔다. 왼쪽 줄이 오른쪽 내용의 첫 줄과 자주 같은 높이에 놓이는 양식(왼쪽 기간, 이름표 칸, 세 칸 표)도
+    한 줄씩 읽는다. 구간 밖의 줄과 그 순서는 바꾸지 않는다. 여러 후보 중 구간 안 줄이 가장 많은 띠 하나만 쓴다.
     """
     best: tuple[tuple[int, float], set[int], list[int]] | None = None
     for step in range(int(width * 0.15), int(width * 0.85), 2):
@@ -355,6 +359,10 @@ def _gutter_order(width: float, height: float, pieces: list[_Piece]) -> list[_Pi
                 continue
             aligned = sum(any(abs(pieces[r][1] - pieces[i][1]) < _SAME_LINE for i in left) for r in right)
             if aligned > _GUTTER_ALIGNED * len(right):
+                continue
+            # 왼쪽 줄이 오른쪽 내용 첫 줄과 같은 높이에 자주 놓이면 기간, 이름표 칸이나 세 칸 표의 첫 칸이다.
+            labels = sum(any(abs(pieces[i][1] - pieces[r][1]) < _SAME_LINE for r in right) for i in left)
+            if labels >= _GUTTER_LABELS * len(left):
                 continue
             key = (len(band), gap)
             if best is None or key > best[0]:

@@ -144,6 +144,53 @@ def test_a_line_that_reaches_a_hair_past_the_gutter_is_kept_when_columns_are_reo
     assert sorted(_texts(_page(spans))) == sorted(span["text"] for span in spans)
 
 
+def _three_column_table() -> list[dict[str, Any]]:
+    # 세 칸 표: 칸마다 줄 수가 달라 가운데 칸과 오른쪽 칸 줄 높이가 첫 칸과 어긋난다.
+    rows = [
+        ("세 번의 저녁, 한 가지 파스타", "월요일 수요일 금요일에 나누어 촬영", "영상 3편과 썸네일 6종을 남겼다"),
+        ("작은 접시 메뉴 개편 작업", "큰 접시를 쓰자는 의견이 있었지만", "메뉴 사진 18장을 다시 촬영했다"),
+        ("차가운 수프의 표면 유지", "촬영 중 표면이 마르는 문제가 있어", "30초 레시피 영상 1편을 만들었다"),
+    ]
+    spans = [_span("대표 프로젝트와 판단 기록", 59, 86, 193, 13)]
+    for i, (title, middle, right) in enumerate(rows):
+        y = 160 + 100 * i
+        spans += [_span(title, 57, y, 173), _span(middle, 221, y, 373), _span(right, 386, y, 531)]
+        spans += [_span("2024.05-2024.06", 57, y + 17, 125, 9)]
+        spans += [_span(f"이어지는 설명 줄 {n}번째 문장입니다", 221, y + 17 + 16 * n, 373) for n in range(5)]
+        spans += [_span(f"결과 범위 설명 {n}번째 줄입니다", 386, y + 17 + 16 * n, 531) for n in range(4)]
+    spans.append(_span("일하는 기준을 적은 마지막 문단입니다 끝까지 이어지는 긴 줄", 51, 531, 542))
+    spans.sort(key=lambda span: (span["y"], span["x"]))
+    return spans
+
+
+def test_a_three_column_table_is_read_row_by_row() -> None:
+    spans = _three_column_table()
+    assert _texts(_page(spans)) == [span["text"] for span in spans]
+
+
+def test_a_label_column_whose_labels_open_each_entry_is_read_row_by_row() -> None:
+    # 왼쪽 칸의 기간, 사례 이름이 오른쪽 내용 첫 줄과 같은 높이에 놓인 양식이다.
+    spans = [_span("경력", 54, 191, 75, 12)]
+    for i, (period, company) in enumerate(
+        [
+            ("2024.01 - 2025.03", "세온반도체 생산관리팀 생산기획 보조"),
+            ("2023.07 - 2023.12", "세온반도체 제조혁신 인턴 근무"),
+        ]
+    ):
+        y = 224 + 80 * i
+        spans += [_span(period, 54, y, 137), _span(company, 163, y, 323)]
+        spans += [
+            _span(f"검사대별 교정 대기와 투입 시간을 정리한 {n}번째 일입니다", 176, y + 18 + 16 * n, 467)
+            for n in range(3)
+        ]
+    spans += [_span("업무 사례", 54, 390, 99, 12), _span("검사대 교정 지연", 54, 420, 123)]
+    spans += [
+        _span(f"3주간 검사대 4곳의 대기 시간을 측정한 {n}번째 줄입니다", 163, 420 + 17 * n, 539) for n in range(4)
+    ]
+    spans.sort(key=lambda span: (span["y"], span["x"]))
+    assert _texts(_page(spans)) == [span["text"] for span in spans]
+
+
 def test_two_columns_whose_lines_sit_on_the_same_rows_are_read_row_by_row() -> None:
     # 줄 높이가 맞는 두 칸은 항목-값 양식이나 선 없는 표라 한 줄씩 읽어야 한다.
     spans = _two_columns(right_offset=0)
