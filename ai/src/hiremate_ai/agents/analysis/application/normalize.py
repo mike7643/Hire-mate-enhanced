@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Iterator
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -84,6 +85,15 @@ _PANEL_HEIGHT = 0.9
 _PANEL_WIDTH = 0.45
 _PANEL_EDGE = 1.0
 _PANEL_LINES = 3
+# 채움 없이 빈 세로 띠(여백)로만 나뉜 두 단: 띠 너비, 단마다 줄 수와 글 줄(공백 뺀 글자 수 기준) 수,
+# 단 높이(쪽 높이 비율).
+# 두 단 줄의 세로 위치가 이 비율 넘게 맞으면 단이 아니라 표나 항목-값 양식으로 보고 그대로 둔다.
+_GUTTER_GAP = 12.0
+_GUTTER_LINES = 4
+_GUTTER_TEXT_CHARS = 12
+_GUTTER_TEXT_LINES = 2
+_GUTTER_HEIGHT = 0.2
+_GUTTER_ALIGNED = 0.5
 
 
 def _is_separator(text: str) -> bool:
@@ -307,13 +317,57 @@ def _column_order(page: PdfPage, pieces: list[_Piece]) -> list[_Piece]:
         and (rect.x1 <= _PANEL_EDGE or rect.x2 >= layout.width - _PANEL_EDGE)
     ]
     if len(panels) != 1:
-        return pieces
+        return _gutter_order(layout.width, layout.height, pieces) if not panels else pieces
     panel = panels[0]
     inside = [p for p in pieces if panel.x1 - 0.5 <= p[0] < p[2] <= panel.x2 + 0.5]
     outside = [p for p in pieces if not panel.x1 - 0.5 <= p[0] < p[2] <= panel.x2 + 0.5]
     if len(inside) < _PANEL_LINES or len(outside) < _PANEL_LINES:
         return pieces
     return [*inside, *outside] if panel.x1 <= _PANEL_EDGE else [*outside, *inside]
+
+
+def _gutter_order(width: float, height: float, pieces: list[_Piece]) -> list[_Piece]:
+    """채움 없이 빈 세로 띠로 나뉜 두 단(사이드바 이력서, 두 단 포트폴리오 쪽)을 왼쪽 단부터 읽는다.
+
+    띠를 가로지르는 줄(머리 이름, 바닥 인용문) 사이 구간에서, 띠 양쪽에 줄이 넉넉하고 글 줄이 있으며 양쪽 줄의 세로
+    위치가 대부분 어긋날 때만 단으로 본다. 세로 위치가 맞는 두 칸(항목-값 양식, 선 없는 표)은 한 줄씩 읽어야 하므로
+    그대로 둔다. 구간 밖의 줄과 그 순서는 바꾸지 않는다. 여러 후보 중 구간 안 줄이 가장 많은 띠 하나만 쓴다.
+    """
+    best: tuple[tuple[int, float], set[int], list[int]] | None = None
+    for step in range(int(width * 0.15), int(width * 0.85), 2):
+        gutter = float(step)
+        crossing = sorted(y for x, y, end_x, *_ in pieces if x < gutter - 1 and end_x > gutter + 1)
+        for top, bottom in pairwise([-math.inf, *crossing, math.inf]):
+            band = [i for i, (_, y, *_rest) in enumerate(pieces) if top < y < bottom]
+            left = [i for i in band if pieces[i][2] <= gutter]
+            right = [i for i in band if pieces[i][0] >= gutter]
+            if len(left) < _GUTTER_LINES or len(right) < _GUTTER_LINES:
+                continue
+            gap = min(pieces[i][0] for i in right) - max(pieces[i][2] for i in left)
+            ys = [pieces[i][1] for i in band]
+            if gap < _GUTTER_GAP or max(ys) - min(ys) < _GUTTER_HEIGHT * height:
+                continue
+            if any(
+                sum(len("".join(pieces[i][3].split())) >= _GUTTER_TEXT_CHARS for i in side) < _GUTTER_TEXT_LINES
+                for side in (left, right)
+            ):
+                continue
+            aligned = sum(any(abs(pieces[r][1] - pieces[i][1]) < _SAME_LINE for i in left) for r in right)
+            if aligned > _GUTTER_ALIGNED * len(right):
+                continue
+            key = (len(band), gap)
+            if best is None or key > best[0]:
+                best = (key, set(band), left + right)
+    if best is None:
+        return pieces
+    _, chosen, ordered = best
+    result: list[_Piece] = []
+    for index, piece in enumerate(pieces):
+        if index not in chosen:
+            result.append(piece)
+        elif index == min(chosen):
+            result.extend(pieces[i] for i in ordered)
+    return result
 
 
 def _heading_candidates(by_page: dict[int, list[Segment]], bulleted: AbstractSet[int] = frozenset()) -> list[list[int]]:

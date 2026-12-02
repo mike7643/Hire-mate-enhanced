@@ -101,6 +101,49 @@ def test_reading_order_is_unchanged_when_the_panel_holds_too_few_lines() -> None
     assert _texts(page) == [span["text"] for span in spans]
 
 
+# 채움 없이 빈 세로 띠로만 나뉜 두 단. 왼쪽 단과 오른쪽 단의 줄 높이가 어긋나 세로 위치 순서로는 번갈아 나온다.
+_LEFT = [
+    "원단의 외관 불량을 눈으로만 판정",
+    "하지 않고 공정 조건과 검사 기록을",
+    "함께 연결해 재발 원인을 좁혀 온",
+    "품질 담당자입니다",
+]
+_RIGHT = [
+    "라온직조 생산품질팀 주니어 품질검사원",
+    "폭 160cm 니트 원단의 롤별 외관 검사",
+    "하루 평균 18~24롤을 검사하고 보고",
+    "검사표 양식을 제안했습니다",
+]
+
+
+def _two_columns(right_offset: float) -> list[dict[str, Any]]:
+    header = [_span("최다윤 섬유 품질 주니어 지원자 이력서", 40, 60, 560, 14)]
+    body: list[dict[str, Any]] = []
+    for i, (left, right) in enumerate(zip(_LEFT, _RIGHT, strict=True)):
+        body.append(_span(left, 40, 120 + 60 * i, 190))
+        body.append(_span(right, 230, 120 + 60 * i + right_offset, 560))
+    body.sort(key=lambda span: span["y"])
+    footer = [_span("좋은 품질 검사는 기준을 남기는 일입니다 끝까지 적습니다", 40, 700, 560, 12)]
+    return [*header, *body, *footer]
+
+
+def test_two_columns_split_only_by_a_blank_gutter_are_read_left_column_first() -> None:
+    page = _page(_two_columns(right_offset=20))
+    assert _texts(page) == [
+        "최다윤 섬유 품질 주니어 지원자 이력서",
+        *_LEFT,
+        *_RIGHT,
+        "좋은 품질 검사는 기준을 남기는 일입니다 끝까지 적습니다",
+    ]
+
+
+def test_two_columns_whose_lines_sit_on_the_same_rows_are_read_row_by_row() -> None:
+    # 줄 높이가 맞는 두 칸은 항목-값 양식이나 선 없는 표라 한 줄씩 읽어야 한다.
+    spans = _two_columns(right_offset=0)
+    page = _page(spans)
+    assert _texts(page) == [span["text"] for span in spans]
+
+
 def _bullet(y: float, x: float = 223.5) -> dict[str, float]:
     # 글자 기준선(y)보다 조금 위, 줄 왼쪽에 그린 지름 3.8pt 원
     return _box(x, y - 5.2, x + 3.8, y - 1.4)
