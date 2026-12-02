@@ -104,6 +104,9 @@ def revise_structure(
     released = sorted([*(released or []), *stray])
     if released:
         plan = plan.model_copy(update={"blocks": _place_released(plan.blocks, released, groups, source)})
+    adopted = _adopt_missing_headings(plan.title, plan.blocks, source)
+    if adopted != plan.blocks:
+        plan = plan.model_copy(update={"blocks": adopted})
     used = set(_ids(_plan_refs(plan.title, plan.blocks), source))
     lifted = _lift_same_style(plan.blocks, source)
     joined = _join_continued_titles(lifted, groups, source, by_page)
@@ -194,7 +197,7 @@ def _adopt_trailing_headings(blocks: list[BlockPlan], source: dict[int, Segment]
     return result
 
 
-def _heading_line(block: BlockPlan, section: BlockPlan, source: dict[int, Segment]) -> bool:
+def _heading_line(block: BlockPlan, section: BlockPlan, source: dict[int, Segment], *, min_lines: int = 2) -> bool:
     if block.type != "paragraph" or block.keep_lines:
         return False
     ids = list(_ids([block.segments], source))
@@ -205,7 +208,7 @@ def _heading_line(block: BlockPlan, section: BlockPlan, source: dict[int, Segmen
         return False
     sizes = [size for n in _ids(_block_refs(section), source) if (size := source[n].size)]
     head = [size for n in ids if (size := source[n].size)]
-    return len(sizes) >= 2 and bool(head) and min(head) >= median(sizes) + 0.35
+    return len(sizes) >= min_lines and bool(head) and min(head) >= median(sizes) + 0.35
 
 
 def _fill_empty_sections(blocks: list[BlockPlan]) -> list[BlockPlan]:
@@ -648,6 +651,52 @@ def _place_released(
         by_anchor.setdefault(anchor, []).extend(made)
     result = _insert_after(blocks, by_anchor, source)
     return [*by_anchor.pop(None, []), *result]
+
+
+def _adopt_missing_headings(
+    title: list[str] | None, blocks: list[BlockPlan], source: dict[int, Segment]
+) -> list[BlockPlan]:
+    """모델이 계획에서 빠뜨린 제목 줄을 바로 뒤 제목 없는 섹션의 제목으로 넣는다.
+
+    모델이 "프로필", "경험" 같은 제목 줄 조각을 빼고 그 아래 내용만 제목 없는 섹션으로 묶은 경우다. 빠진 조각은 조립
+    단계에서 바로 앞 조각 뒤에 되살아나 앞 섹션 끝 문단이 되므로, 구조 규칙이 보기 전에 여기서 제자리를 찾는다.
+    빠진 묶음이 그 섹션 첫 조각 바로 앞 번호에서 끝나고, 한 줄짜리 짧은 줄이며, 섹션 글자보다 0.35pt 넘게 클 때만
+    옮긴다(_heading_line). 읽는 순서는 그대로다.
+    """
+    used = set(_ids(_plan_refs(title, blocks), source))
+    runs: list[list[int]] = []
+    for number in sorted(set(source) - used):
+        if runs and runs[-1][-1] == number - 1 and source[number].page == source[number - 1].page:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    if not runs:
+        return blocks
+    return _title_from_missing(blocks, {run[-1] + 1: run for run in runs}, source)
+
+
+def _title_from_missing(
+    blocks: list[BlockPlan], before: dict[int, list[int]], source: dict[int, Segment]
+) -> list[BlockPlan]:
+    from hiremate_ai.agents.analysis.application.normalize import ParagraphPlan
+
+    result: list[BlockPlan] = []
+    for block in blocks:
+        if block.type != "section":
+            result.append(block)
+            continue
+        children = _title_from_missing(block.blocks, before, source)
+        update: dict[str, object] = {} if children == block.blocks else {"blocks": children}
+        first = min(_ids(_block_refs(children[0]), source), default=None) if children else None
+        run = before.get(first) if first is not None and not block.title else None
+        if run is not None:
+            line = ParagraphPlan(type="paragraph", segments=[str(n) for n in run])
+            # 모델이 빠뜨린 줄이라 앞 섹션에 둔 줄보다 근거가 분명하다.
+            # 내용이 한 줄뿐인 섹션("교육" 아래 학교 한 줄)도 본다.
+            if _heading_line(line, block.model_copy(update={"blocks": children}), source, min_lines=1):
+                update["title"] = line.segments
+        result.append(block.model_copy(update=update) if update else block)
+    return result
 
 
 def _insert_after(

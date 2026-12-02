@@ -124,3 +124,27 @@ def test_a_centred_page_title_much_larger_than_the_text_titles_its_untitled_grou
     )
     plan = DocumentPlan.model_validate({"title": None, "blocks": [_s(None, _p("1"), _p("2-3"))]})
     assert _shape(revise_structure(plan, build_segments([page]), request).blocks) == [(["1"], [["2-3"]])]
+
+
+def test_a_heading_line_the_model_left_out_titles_the_untitled_group_right_after_it() -> None:
+    lines = [("프로필", 12.0), (_BODY, 10.5), (_BODY, 10.5), ("경험", 12.0), (_BODY, 10.5), (_BODY, 10.5)]
+    shaped = _revise(lines, _s(None, _p("2-3")), _s(None, _p("5-6")))
+    assert shaped == [(["1"], [["2-3"]]), (["4"], [["5-6"]])]
+
+
+def test_a_left_out_line_that_is_not_larger_than_the_group_is_left_for_assembly() -> None:
+    lines = [(_BODY, 10.0), ("다음 내용", 10.0), (_BODY, 10.0), (_BODY, 10.0)]
+    shaped = _revise(lines, _s(None, _p("1")), _s(None, _p("3-4")))
+    assert shaped == [(None, [["1"]]), (None, [["3-4"]])]
+
+
+def test_a_left_out_heading_does_not_retitle_a_group_that_already_has_a_title() -> None:
+    lines = [("경력", 12.0), ("회사명", 11.0), (_BODY, 10.0), (_BODY, 10.0)]
+    shaped = _revise(lines, _s(["2"], _p("3-4")))
+    assert shaped == [(["2"], [["3-4"]])]
+
+
+def test_a_left_out_heading_titles_a_group_of_a_single_line() -> None:
+    lines = [(_BODY, 10.5), ("교육", 12.0), ("다온시립전문대 경영지원과 2021.03 - 2024.02", 10.5)]
+    shaped = _revise(lines, _s(None, _p("1")), _s(None, _p("3")))
+    assert shaped == [(None, [["1"]]), (["2"], [["3"]])]
