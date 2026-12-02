@@ -204,7 +204,8 @@ def _heading_line(block: BlockPlan, section: BlockPlan, source: dict[int, Segmen
     if not ids or any(not _same_line(source[n], source[ids[0]]) for n in ids):
         return False
     text = "".join("".join(source[n].text.split()) for n in ids)
-    if not 0 < len(text) <= _LABEL_CHARS * 3 or text[-1:] in _SENTENCE_END or not any(c.isalpha() for c in text):
+    # 큰 숫자와 단위 한 글자("19건", "30분")는 지표 값이지 제목이 아니다.
+    if not 0 < len(text) <= _LABEL_CHARS * 3 or text[-1:] in _SENTENCE_END or sum(c.isalpha() for c in text) < 2:
         return False
     sizes = [size for n in _ids(_block_refs(section), source) if (size := source[n].size)]
     head = [size for n in ids if (size := source[n].size)]

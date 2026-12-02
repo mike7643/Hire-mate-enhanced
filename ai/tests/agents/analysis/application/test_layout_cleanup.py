@@ -198,3 +198,10 @@ def test_a_heading_wrapped_over_two_lines_under_a_label_line_titles_the_group_wh
 def test_a_small_section_label_over_a_body_size_entry_is_not_a_kicker() -> None:
     lines = [("EDUCATION", 8.5), ("해솔상업전문학교", 10.5), ("유통관리과", 10.5), ("2021.03 2023.02", 9.0)]
     assert _revise(lines, _s(["1"], _p("2"), _p("3-4"))) == [(["1"], [["2"], ["3-4"]])]
+
+
+def test_a_left_out_large_figure_is_not_taken_for_a_heading() -> None:
+    lines = [("핵심 지표", 13.0), ("19건", 19.0), ("분기 시장조사 총괄", 10.0)]
+    lines += [("31곳", 19.0), ("대리점 표본 관리", 10.0)]
+    shaped = _revise(lines, _s(["1"], _p("3")), _s(None, _p("5")))
+    assert shaped == [(["1"], [["3"]]), (None, [["5"]])]
