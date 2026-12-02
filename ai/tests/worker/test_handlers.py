@@ -317,7 +317,7 @@ async def test_a_document_over_the_normalization_page_limit_is_permanent(monkeyp
     monkeypatch.setattr(settings, "normalization_max_pages", 1)
     normalizer = FakeLlm()
     handlers = job_handlers(FakeLlm(), MemoryStore(), SESSIONS, normalization_llm_factory=lambda: normalizer)
-    pages = [
+    pages: list[dict[str, object]] = [
         {"number": n, "text": "추출 내용", "issues": [], "spans": [], "imageCount": 0, "formCount": 0} for n in (1, 2)
     ]
     with pytest.raises(PermanentError, match="2쪽"):
