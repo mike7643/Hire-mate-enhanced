@@ -75,7 +75,7 @@ async def test_local_normalization_sends_the_original_schema_to_gemma(monkeypatc
         "stream": False,
         "think": False,
         "format": DocumentPlan.model_json_schema(by_alias=True),
-        "options": {"temperature": 0, "num_ctx": 32768, "num_predict": -1, "seed": 20261116},
+        "options": {"temperature": 0, "num_ctx": 32768, "num_predict": 4096, "seed": 20261116},
         "keep_alive": "15m",
     }
     assert len(call_log.records) == 1

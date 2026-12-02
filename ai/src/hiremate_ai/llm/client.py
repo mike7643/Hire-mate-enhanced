@@ -95,6 +95,7 @@ def build_document_normalization_llm(call_log: CallLog) -> StructuredLlmClient:
             GEMMA_DOCUMENT_MODEL,
             call_log,
             timeout=settings.worker_llm_timeout_seconds,
+            max_output_tokens=settings.normalization_max_output_tokens,
         )
     key = settings.document_normalization_api_key
     if not key.get_secret_value() and settings.llm_base_url.rstrip("/") == "https://api.openai.com/v1":

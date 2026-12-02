@@ -35,11 +35,14 @@ class _OllamaReply(BaseModel):
 class OllamaNormalizationLlm:
     """OpenAI 호환 SDK를 통하지 않는 정제 전용 구조화 호출."""
 
-    def __init__(self, endpoint: httpx.URL, model: str, call_log: CallLog, *, timeout: float) -> None:
+    def __init__(
+        self, endpoint: httpx.URL, model: str, call_log: CallLog, *, timeout: float, max_output_tokens: int
+    ) -> None:
         self._endpoint = endpoint
         self._model = model
         self._log = call_log
         self._timeout = timeout
+        self._max_output_tokens = max_output_tokens
 
     async def structured[T: BaseModel](
         self, output: type[T], *, agent: str, system: str, user: str, images: Sequence[str] = ()
@@ -53,7 +56,13 @@ class OllamaNormalizationLlm:
             "stream": False,
             "think": False,
             "format": output.model_json_schema(by_alias=True),
-            "options": {"temperature": 0, "num_ctx": 32768, "num_predict": -1, "seed": 20261116},
+            # 출력 상한은 멈추지 않는 답만 끊는다. 정상 답은 상한의 3분의 2 아래였다(config 참고).
+            "options": {
+                "temperature": 0,
+                "num_ctx": 32768,
+                "num_predict": self._max_output_tokens,
+                "seed": 20261116,
+            },
             "keep_alive": "15m",
         }
         started = time.perf_counter()

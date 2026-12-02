@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     normalization_max_pages: int = Field(default=40, gt=0)
     # 서류 하나를 정제할 때 모델을 부르는 최대 횟수(쪽 묶음 + 빠진 쪽 재요청). 넘으면 남은 쪽은 원문 문단으로 둔다.
     normalization_max_calls: int = Field(default=24, gt=0)
+    # 로컬 문서 정제 호출 한 번의 출력 토큰 상한. 넘으면 형식 오류로 보고 쪽마다 다시 묻는다(여러 쪽 서류).
+    # 실측: 정상 답은 최대 2,714토큰(입력 1.3만 토큰, 쪽 묶음 한도 근처)이었다. 상한 없이 멈추지 않은 답은
+    # 26,074토큰으로 문맥 창(32,768)을 다 채울 때까지 562초를 썼다(v2 dev_a b063-03). 4,096이면 약 90초 안에 끊는다.
+    normalization_max_output_tokens: int = Field(default=4096, gt=0)
     # 워커의 지원서 분석만 OpenRouter Batch로 실행한다. Chat과 다른 작업은 기존 LLM 설정을 쓴다.
     application_batch_enabled: bool = False
     application_batch_model: str = "deepseek/deepseek-v4.1-flash"
