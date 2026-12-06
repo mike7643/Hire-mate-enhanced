@@ -63,6 +63,7 @@ const posting: Posting = {
   suggestion: null,
   poster: { ...initialPoster(), enabled: true, color: '#116644' },
   required: { qualifications: [], preferred: [] },
+  applicationForm: null,
 }
 
 beforeEach(() => {

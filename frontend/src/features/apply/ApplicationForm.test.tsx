@@ -38,6 +38,7 @@ function posting(blind: boolean): PublicPosting {
     state: 'OPEN',
     poster: initialPoster(),
     companyAddress: '',
+    applicationForm: null,
   }
 }
 

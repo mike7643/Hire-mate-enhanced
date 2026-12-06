@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 
 import { addStep, type ChatStep } from '@/features/chat/steps'
+import type { ApplicationFormSpec } from '@/features/posting/applicationForm'
 import { api, ApiError, unwrap, type Schemas } from '@/lib/api/client'
 import { readEvents } from '@/lib/api/sse'
 
@@ -60,7 +61,16 @@ function usePostingMutation<T>(recruitmentId: string, request: (variables: T) =>
 export function useSavePosting(recruitmentId: string) {
   return usePostingMutation(
     recruitmentId,
-    ({ content, required }: { content: PostingContent; required: RequiredCriteria | null }) =>
+    ({
+      content,
+      required,
+      applicationForm = null,
+    }: {
+      content: PostingContent
+      required: RequiredCriteria | null
+      /** null이면 저장된 지원서 구성을 그대로 둔다 */
+      applicationForm?: ApplicationFormSpec | null
+    }) =>
       unwrap(
         api.PUT('/api/recruitments/{recruitmentId}/posting', {
           params: { path: { recruitmentId } },
@@ -68,6 +78,7 @@ export function useSavePosting(recruitmentId: string) {
             ...content,
             requiredQualifications: required?.qualifications ?? null,
             requiredPreferred: required?.preferred ?? null,
+            applicationForm,
           },
         }),
       ),

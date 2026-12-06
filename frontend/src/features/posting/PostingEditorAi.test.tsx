@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { DEFAULT_APPLICATION_FORM } from '@/features/posting/applicationForm'
 import { postingKeys, type Posting } from '@/features/posting/api'
 import { initialPoster } from '@/features/posting/poster-design'
 import { resetCsrf } from '@/lib/api/client'
@@ -43,6 +44,7 @@ const posting: Posting = {
   suggestion: null,
   poster: initialPoster(),
   required: { qualifications: [], preferred: [] },
+  applicationForm: null,
 }
 
 const encoder = new TextEncoder()
@@ -80,7 +82,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 function renderEditor(stream: ReturnType<typeof openStream>) {
-  const requests: string[] = []
+  const requests: string[] & { puts?: Record<string, unknown>[] } = []
+  const puts: Record<string, unknown>[] = []
+  requests.puts = puts
   vi.stubGlobal('fetch', async (input: Request | string) => {
     const request =
       typeof input === 'string' ? new Request(new URL(input, 'http://localhost')) : input
@@ -90,6 +94,7 @@ function renderEditor(stream: ReturnType<typeof openStream>) {
     if (request.method === 'PUT') {
       // 서버는 저장한 본문을 돌려준다. 본문이 바뀌면 편집 화면이 새로 열린다
       const saved = (await request.json()) as Posting['content']
+      puts.push(saved)
       return Response.json({ ...posting, content: { ...posting.content, title: saved.title } })
     }
     if (request.url.endsWith('/ai-requests')) return stream.response
@@ -170,5 +175,44 @@ describe('공고 AI 수정 요청의 처리 단계', () => {
     )
     expect(requests).not.toContain('PUT /api/recruitments/recruitment-1/posting')
     stream.close()
+  })
+})
+
+describe('지원서 구성', () => {
+  it('초안을 저장하면 구성이 없던 공고도 기본 구성을 함께 보낸다', async () => {
+    const requests = renderEditor(openStream())
+
+    expect(screen.getByRole('switch', { name: '경력' })).toBeChecked()
+    fireEvent.change(screen.getByRole('textbox', { name: '채용명' }), {
+      target: { value: '마케팅 경력 채용' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '임시 저장' }))
+
+    await waitFor(() => expect(requests.puts).toHaveLength(1))
+    expect(requests.puts?.[0].applicationForm).toEqual(DEFAULT_APPLICATION_FORM)
+  })
+
+  it('구성만 바꿔도 저장한다', async () => {
+    const requests = renderEditor(openStream())
+
+    fireEvent.click(screen.getByRole('switch', { name: '자격' }))
+    fireEvent.click(screen.getByRole('button', { name: '임시 저장' }))
+
+    await waitFor(() => expect(requests.puts).toHaveLength(1))
+    const form = requests.puts?.[0].applicationForm as typeof DEFAULT_APPLICATION_FORM
+    expect(form.sections.find((section) => section.kind === 'CERTIFICATE')?.enabled).toBe(false)
+  })
+
+  it('블라인드 채용을 켜면 켜 둔 학력 칸을 끈다', async () => {
+    const requests = renderEditor(openStream())
+
+    fireEvent.click(screen.getByRole('switch', { name: '학력' }))
+    expect(screen.getByRole('switch', { name: '학력' })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: /블라인드/ }))
+    fireEvent.click(screen.getByRole('button', { name: '임시 저장' }))
+
+    await waitFor(() => expect(requests.puts).toHaveLength(1))
+    const form = requests.puts?.[0].applicationForm as typeof DEFAULT_APPLICATION_FORM
+    expect(form.sections.find((section) => section.kind === 'EDUCATION')?.enabled).toBe(false)
   })
 })
