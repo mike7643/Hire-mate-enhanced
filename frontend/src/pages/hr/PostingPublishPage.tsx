@@ -185,6 +185,7 @@ function PublishForm({ posting }: { posting: Posting }) {
                   state: 'OPEN',
                   poster: posting.poster,
                   companyAddress: company.data?.address ?? '',
+                  applicationForm: posting.applicationForm,
                 }}
               />
             </div>

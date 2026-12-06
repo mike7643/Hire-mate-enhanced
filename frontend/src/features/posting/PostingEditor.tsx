@@ -15,6 +15,8 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AiRequestPanel, type AiMessage } from '@/features/posting/AiRequestPanel'
+import { ApplicationFormEditor } from '@/features/posting/ApplicationFormEditor'
+import { DEFAULT_APPLICATION_FORM } from '@/features/posting/applicationForm'
 import { errorReply } from '@/features/posting/errorReply'
 import {
   useApplySuggestion,
@@ -142,6 +144,14 @@ export function PostingEditor({
     posting.status === 'DRAFT',
   )
   const { value: required, setValue: setRequired, dirty: requiredDirty } = requiredRecovery
+  // 지원서 구성. 구성이 없는 초안은 기본 구성으로 열고, 본문과 함께 저장하면 그때부터 공통 칸 지원서를 받는다
+  const formRecovery = usePostingRecovery(
+    `${id}:form`,
+    posting.applicationForm ?? DEFAULT_APPLICATION_FORM,
+    posting.status === 'DRAFT',
+  )
+  const { value: applicationForm, setValue: setApplicationForm, dirty: formDirty } = formRecovery
+  const anyDirty = dirty || stagesDirty || requiredDirty || formDirty
   const [stagesError, setStagesError] = useState<string | null>(null)
   const save = useSavePosting(id)
   const saveStages = useSaveStages(id)
@@ -213,7 +223,7 @@ export function PostingEditor({
   }
 
   const saveDraft = async (silent = false) => {
-    if (!dirty && !stagesDirty && !requiredDirty) return true
+    if (!anyDirty) return true
     if (dirty && !draft.title.trim()) {
       toast.error('채용명을 입력해 주세요.')
       return false
@@ -236,10 +246,12 @@ export function PostingEditor({
         )
         setStages(toStageForms(saved.stages))
       }
-      if (dirty || requiredDirty) {
+      if (dirty || requiredDirty || formDirty) {
         await save.mutateAsync({
           content: { ...draft, title: draft.title.trim() },
           required,
+          // 구성이 없던 초안은 기본 구성도 함께 저장한다
+          applicationForm: formDirty || !posting.applicationForm ? applicationForm : null,
         })
       }
       if (!silent) toast.success('저장했어요.')
@@ -379,7 +391,7 @@ export function PostingEditor({
             variant="outline"
             className="min-w-20"
             onClick={() => void saveDraft()}
-            disabled={!(dirty || stagesDirty || requiredDirty) || saving}
+            disabled={!anyDirty || saving}
           >
             {isDraft ? '임시 저장' : '저장'}
           </Button>
@@ -413,9 +425,9 @@ export function PostingEditor({
           </>
         )}
       </PostingStepHeader>
-      {editable && (dirty || stagesDirty || requiredDirty) && (
+      {editable && anyDirty && (
         <p role="status" className="border-b bg-muted px-6 py-2 text-xs text-muted-foreground">
-          {contentRecovery.restored || stageRecovery.restored
+          {contentRecovery.restored || stageRecovery.restored || formRecovery.restored
             ? '저장하지 않은 편집을 복구했어요. '
             : ''}
           변경 내용은 이 탭에 임시 보관돼요. 공고에 반영하려면 임시 저장을 눌러 주세요.
@@ -540,6 +552,17 @@ export function PostingEditor({
                   title="켜면 학력 칸을 비우고, 학력 · 출신 학교 조건을 쓰지 않아요"
                   onClick={() => {
                     update(blind ? { blind: false } : { blind: true, education: '' })
+                    // 블라인드 채용은 지원서 구성에서도 학력 칸을 켤 수 없다
+                    if (!blind) {
+                      setApplicationForm((current) => ({
+                        ...current,
+                        sections: current.sections.map((section) =>
+                          section.kind === 'EDUCATION'
+                            ? { ...section, enabled: false, required: false }
+                            : section,
+                        ),
+                      }))
+                    }
                   }}
                   className={cn(
                     'h-7 rounded-md px-2 text-xs font-medium',
@@ -655,30 +678,59 @@ export function PostingEditor({
                 <StageFlow stages={posting.stages} />
               )}
             </Section>
-            <FixedBox title="필수 제출 서류">
-              <div className="flex flex-wrap gap-2">
-                {(suggestion?.documents ?? posting.documents)
-                  .filter((document) => document.required)
-                  .map((document) => {
-                    const added = !posting.documents.find(
-                      (current) => current.type === document.type,
-                    )?.required
-                    return (
-                      <span
-                        key={document.type}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-xs font-medium',
-                          added && 'border-pass-foreground/30 bg-pass text-pass-foreground',
-                        )}
-                      >
-                        <FileText className="size-3.5" />
-                        {document.label} {document.format}
-                      </span>
-                    )
-                  })}
-              </div>
-              {actions('requiredDocuments')}
-            </FixedBox>
+            {isDraft || posting.applicationForm ? (
+              <Section title="지원서 구성" highlighted={changed.has('requiredDocuments')}>
+                {changed.has('requiredDocuments') && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      {(suggestion?.documents ?? [])
+                        .filter((document) => document.required)
+                        .map((document) => (
+                          <span
+                            key={document.type}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-pass-foreground/30 bg-pass px-2.5 py-1 text-xs font-medium text-pass-foreground"
+                          >
+                            <FileText className="size-3.5" />
+                            {document.label} 필수
+                          </span>
+                        ))}
+                    </div>
+                    {actions('requiredDocuments')}
+                  </div>
+                )}
+                <ApplicationFormEditor
+                  form={applicationForm}
+                  blind={blind}
+                  disabled={!isDraft}
+                  onChange={setApplicationForm}
+                />
+              </Section>
+            ) : (
+              <FixedBox title="필수 제출 서류">
+                <div className="flex flex-wrap gap-2">
+                  {(suggestion?.documents ?? posting.documents)
+                    .filter((document) => document.required)
+                    .map((document) => {
+                      const added = !posting.documents.find(
+                        (current) => current.type === document.type,
+                      )?.required
+                      return (
+                        <span
+                          key={document.type}
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-xs font-medium',
+                            added && 'border-pass-foreground/30 bg-pass text-pass-foreground',
+                          )}
+                        >
+                          <FileText className="size-3.5" />
+                          {document.label} {document.format}
+                        </span>
+                      )
+                    })}
+                </div>
+                {actions('requiredDocuments')}
+              </FixedBox>
+            )}
             <Section title="복지" highlighted={changed.has('benefits')}>
               <BulletListField
                 label="복지"

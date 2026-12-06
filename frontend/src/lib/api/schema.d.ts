@@ -2339,6 +2339,25 @@ export interface components {
             /** Format: date-time */
             registeredAt: string;
         };
+        ApplicationFormSpec: {
+            sections: components["schemas"]["FormSection"][];
+            /** @enum {string} */
+            files: "NONE" | "OPTIONAL" | "REQUIRED";
+            questions: components["schemas"]["CompanyQuestion"][];
+        };
+        CompanyQuestion: {
+            id: string;
+            text: string;
+            /** Format: int32 */
+            maxLength: number;
+        };
+        FormSection: {
+            /** @enum {string} */
+            kind: "CAREER" | "PROJECT" | "EDUCATION" | "CERTIFICATE";
+            enabled: boolean;
+            required: boolean;
+            skills: boolean;
+        };
         PostingContentRequest: {
             title: string;
             jobCategory: string;
@@ -2360,6 +2379,7 @@ export interface components {
             requiredQualifications: string[] | null;
             requiredPreferred: string[] | null;
             blind: boolean | null;
+            applicationForm: components["schemas"]["ApplicationFormSpec"] | null;
         };
         PostingRole: {
             name: string;
@@ -2451,6 +2471,7 @@ export interface components {
             suggestion: components["schemas"]["PostingSuggestionView"] | null;
             poster: components["schemas"]["PosterDesign"] | null;
             required: components["schemas"]["RequiredCriteria"];
+            applicationForm: components["schemas"]["ApplicationFormSpec"] | null;
         };
         RequiredCriteria: {
             qualifications: string[];
@@ -3227,13 +3248,14 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            valueNode: boolean;
-            container: boolean;
-            missingNode: boolean;
+            number: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
+            missingNode: boolean;
+            valueNode: boolean;
+            container: boolean;
             pojo: boolean;
             floatingPointNumber: boolean;
             short: boolean;
@@ -3246,7 +3268,6 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
-            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -3426,12 +3447,20 @@ export interface components {
             /** @enum {string} */
             type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
             /** Format: uuid */
-            fileId: string;
+            fileId: string | null;
             fileName: string;
             /** Format: int64 */
             size: number;
             text: string;
         };
+        Artifact: {
+            type: "Artifact";
+        } & (Omit<components["schemas"]["Block"], "type"> & {
+            id?: string;
+            pages?: number[];
+            role?: string;
+            text?: string;
+        });
         Block: {
             type: string;
         };
@@ -3473,7 +3502,7 @@ export interface components {
         NormalizedDocument: {
             schemaVersion: string;
             document: components["schemas"]["Metadata"];
-            blocks: (components["schemas"]["Listing"] | components["schemas"]["Paragraph"] | components["schemas"]["Section"] | components["schemas"]["Table"] | components["schemas"]["VisualNotice"])[];
+            blocks: (components["schemas"]["Artifact"] | components["schemas"]["Listing"] | components["schemas"]["Paragraph"] | components["schemas"]["Section"] | components["schemas"]["Table"] | components["schemas"]["VisualNotice"])[];
         };
         NormalizedDocumentView: {
             /** @enum {string} */
@@ -3493,7 +3522,7 @@ export interface components {
             id?: string;
             pages?: number[];
             title?: string;
-            blocks?: (components["schemas"]["Listing"] | components["schemas"]["Paragraph"] | components["schemas"]["Section"] | components["schemas"]["Table"] | components["schemas"]["VisualNotice"])[];
+            blocks?: (components["schemas"]["Artifact"] | components["schemas"]["Listing"] | components["schemas"]["Paragraph"] | components["schemas"]["Section"] | components["schemas"]["Table"] | components["schemas"]["VisualNotice"])[];
         });
         Table: {
             type: "Table";
@@ -3725,6 +3754,7 @@ export interface components {
             state: "UPCOMING" | "OPEN" | "CLOSED";
             poster: components["schemas"]["PosterDesign"] | null;
             companyAddress: string;
+            applicationForm: components["schemas"]["ApplicationFormSpec"] | null;
         };
         PublicStage: {
             name: string;
@@ -3782,9 +3812,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            token: string;
             headerName: string;
             parameterName: string;
+            token: string;
         };
         CsrfResponse: {
             token: string;
@@ -5605,6 +5635,8 @@ export interface operations {
                 certificates?: string;
                 consentPrivacy: boolean;
                 consentAi: boolean;
+                /** @description 공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 받는다 */
+                content?: string;
             };
             header?: never;
             path: {
@@ -5616,9 +5648,9 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     /** Format: binary */
-                    resume: string;
+                    resume?: string;
                     /** Format: binary */
-                    coverLetter: string;
+                    coverLetter?: string;
                     /** Format: binary */
                     portfolio?: string;
                     /** Format: binary */
@@ -5651,9 +5683,9 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     /** Format: binary */
-                    resume: string;
+                    resume?: string;
                     /** Format: binary */
-                    coverLetter: string;
+                    coverLetter?: string;
                     /** Format: binary */
                     portfolio?: string;
                 };

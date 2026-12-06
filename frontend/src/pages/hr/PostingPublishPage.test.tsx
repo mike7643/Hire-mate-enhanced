@@ -42,6 +42,7 @@ const posting: Posting = {
   suggestion: null,
   poster: initialPoster(),
   required: { qualifications: [], preferred: [] },
+  applicationForm: null,
 }
 
 // 2026-11-04 10:00 (로컬 시간)
