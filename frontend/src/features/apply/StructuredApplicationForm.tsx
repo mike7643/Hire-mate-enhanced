@@ -279,6 +279,9 @@ export function StructuredApplicationForm({
                   <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
                 </div>
               </div>
+              <p className="text-xs text-muted-foreground">
+                올린 파일은 원본으로 보관해요. 경력과 프로젝트는 위 칸에 적어 주세요.
+              </p>
               {errors.resume?.message && (
                 <p className="text-xs text-destructive">{errors.resume.message}</p>
               )}

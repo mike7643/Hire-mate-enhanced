@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AiRequestPanel, type AiMessage } from '@/features/posting/AiRequestPanel'
 import { ApplicationFormEditor } from '@/features/posting/ApplicationFormEditor'
-import { DEFAULT_APPLICATION_FORM } from '@/features/posting/applicationForm'
+import { DEFAULT_APPLICATION_FORM, formWithDocuments } from '@/features/posting/applicationForm'
 import { errorReply } from '@/features/posting/errorReply'
 import {
   useApplySuggestion,
@@ -144,14 +144,17 @@ export function PostingEditor({
     posting.status === 'DRAFT',
   )
   const { value: required, setValue: setRequired, dirty: requiredDirty } = requiredRecovery
-  // 지원서 구성. 구성이 없는 초안은 기본 구성으로 열고, 본문과 함께 저장하면 그때부터 공통 칸 지원서를 받는다
+  // 지원서 구성. 구성이 없는 초안은 기본 구성(받아 둔 필수 서류를 옮긴 것)으로 열고,
+  // 처음 저장할 때 함께 저장한다. 그때부터 공통 칸 지원서를 받는다
   const formRecovery = usePostingRecovery(
     `${id}:form`,
-    posting.applicationForm ?? DEFAULT_APPLICATION_FORM,
+    posting.applicationForm ?? formWithDocuments(DEFAULT_APPLICATION_FORM, posting.documents),
     posting.status === 'DRAFT',
   )
   const { value: applicationForm, setValue: setApplicationForm, dirty: formDirty } = formRecovery
   const anyDirty = dirty || stagesDirty || requiredDirty || formDirty
+  // 고치지 않았어도 구성이 없는 초안은 AI 요청이나 게시 전에 저장해야 공통 칸 지원서로 게시된다
+  const formMissing = posting.status === 'DRAFT' && !posting.applicationForm
   const [stagesError, setStagesError] = useState<string | null>(null)
   const save = useSavePosting(id)
   const saveStages = useSaveStages(id)
@@ -223,7 +226,7 @@ export function PostingEditor({
   }
 
   const saveDraft = async (silent = false) => {
-    if (!anyDirty) return true
+    if (!anyDirty && !formMissing) return true
     if (dirty && !draft.title.trim()) {
       toast.error('채용명을 입력해 주세요.')
       return false
@@ -246,12 +249,12 @@ export function PostingEditor({
         )
         setStages(toStageForms(saved.stages))
       }
-      if (dirty || requiredDirty || formDirty) {
+      if (dirty || requiredDirty || formDirty || formMissing) {
         await save.mutateAsync({
           content: { ...draft, title: draft.title.trim() },
           required,
-          // 구성이 없던 초안은 기본 구성도 함께 저장한다
-          applicationForm: formDirty || !posting.applicationForm ? applicationForm : null,
+          // 구성이 없던 초안은 첫 구성도 함께 저장한다
+          applicationForm: formDirty || formMissing ? applicationForm : null,
         })
       }
       if (!silent) toast.success('저장했어요.')
@@ -683,15 +686,25 @@ export function PostingEditor({
                 {changed.has('requiredDocuments') && (
                   <div className="space-y-2">
                     <div className="flex flex-wrap gap-2">
+                      {/* 공고 AI의 필수 서류 수정안은 구성의 파일 정책과 자격 칸으로 옮겨진다 */}
                       {(suggestion?.documents ?? [])
-                        .filter((document) => document.required)
+                        .filter(
+                          (document) =>
+                            document.type === 'PORTFOLIO' || document.type === 'CERTIFICATE',
+                        )
                         .map((document) => (
                           <span
                             key={document.type}
                             className="inline-flex items-center gap-1.5 rounded-md border border-pass-foreground/30 bg-pass px-2.5 py-1 text-xs font-medium text-pass-foreground"
                           >
                             <FileText className="size-3.5" />
-                            {document.label} 필수
+                            {document.type === 'PORTFOLIO'
+                              ? document.required
+                                ? '이력서나 포트폴리오 파일 필수'
+                                : '파일 선택'
+                              : document.required
+                                ? '자격 칸 필수'
+                                : '자격 칸 선택'}
                           </span>
                         ))}
                     </div>

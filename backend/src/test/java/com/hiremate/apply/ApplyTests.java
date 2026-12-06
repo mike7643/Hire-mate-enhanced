@@ -348,29 +348,28 @@ class ApplyTests extends IntegrationTest {
         Map<String, Object> project = Map.of("name", "결제 API 개편", "where", "", "start", "2022.09", "end", "2023.06",
                 "team", "", "lines", List.of("개편"), "skills", List.of());
         FilePart file = new TestApi.FilePart("resume.pdf", "application/pdf", pdf("Java"));
+        // 이 구성은 기술 · 도구 칸이 꺼져 있어, 기술 없는 프로젝트로 맞춘 지원서에서 위반 하나씩만 바꾼다
+        Map<String, Object> valid = with(content(), "projects", List.of(project));
 
-        rejected(optional, withAnswers(content(), List.of(Map.of("questionId", "q9", "text", "답"))));
-        rejected(optional, withAnswers(content(), List.of()));
-        rejected(optional, withAnswers(content(), List.of(Map.of("questionId", "q1", "text", "가".repeat(501)))));
-        rejected(optional, with(content(), "education", List.of(Map.of("school", "한빛대학교", "major", "",
+        rejected(optional, withAnswers(valid, List.of(Map.of("questionId", "q9", "text", "답"))));
+        rejected(optional, withAnswers(valid, List.of()));
+        rejected(optional, withAnswers(valid, List.of(Map.of("questionId", "q1", "text", "가".repeat(501)))));
+        rejected(optional, with(valid, "education", List.of(Map.of("school", "한빛대학교", "major", "",
                 "degree", "", "start", "", "end", ""))));
-        rejected(optional, with(content(), "careers", List.of()));
-        rejected(optional, with(content(), "careers", List.of(career("2023.13", null))));
-        rejected(optional, with(content(), "careers", List.of(career("2023.03", "2022.01"))));
-        rejected(optional, with(with(content(), "projects", List.of(Map.of("name", "결제 API 개편", "where", "",
+        rejected(optional, with(valid, "careers", List.of()));
+        rejected(optional, with(valid, "careers", List.of(career("2023.13", null))));
+        rejected(optional, with(valid, "careers", List.of(career("2023.03", "2022.01"))));
+        rejected(optional, with(with(valid, "projects", List.of(Map.of("name", "결제 API 개편", "where", "",
                 "start", "2022.09", "end", "2023.06", "team", "", "lines", List.of(), "skills", List.of("Java")))),
                 "careers", List.of(career("2021.03", null))));
-        Map<String, Object> withFile = structuredForm("file@example.com",
-                with(content(), "projects", List.of(project)));
+        Map<String, Object> withFile = structuredForm("file@example.com", valid);
         withFile.put("resume", file);
         expect(anonymous().multipart(none.applyPath(), withFile), 400);
-        expect(anonymous().multipart(required.applyPath(),
-                structuredForm("nofile@example.com", with(content(), "projects", List.of(project)))), 400);
-        Map<String, Object> coverLetter = structuredForm("cover@example.com",
-                with(content(), "projects", List.of(project)));
+        expect(anonymous().multipart(required.applyPath(), structuredForm("nofile@example.com", valid)), 400);
+        Map<String, Object> coverLetter = structuredForm("cover@example.com", valid);
         coverLetter.put("coverLetter", file);
         expect(anonymous().multipart(optional.applyPath(), coverLetter), 400);
-        Map<String, Object> noContent = structuredForm("nocontent@example.com", content());
+        Map<String, Object> noContent = structuredForm("nocontent@example.com", valid);
         noContent.remove("content");
         expect(anonymous().multipart(optional.applyPath(), noContent), 400);
 
@@ -378,6 +377,8 @@ class ApplyTests extends IntegrationTest {
             assertThat(json(expect(hr.get("/api/recruitments/" + posting.recruitmentId() + "/applications"), 200))
                     .path("total").asLong()).isZero();
         }
+        // 각 경우는 위반 하나만 다르다: 고치지 않은 기본 지원서는 받는다
+        expect(anonymous().multipart(optional.applyPath(), structuredForm("valid@example.com", valid)), 201);
     }
 
     @Test
@@ -410,6 +411,21 @@ class ApplyTests extends IntegrationTest {
                 .filter(document -> document.type() == DocumentType.COVER_LETTER)
                 .findFirst().orElseThrow().text();
         assertThat(coverLetter).contains("○○학교 졸업 후 결제 개발").doesNotContain("한빛대학교");
+    }
+
+    @Test
+    @DisplayName("블라인드 채용의 공통 칸 지원서에 붙인 원본 파일은 열면 이름이 보일 수 있다고 알린다")
+    void blindStructuredOriginalCountsAsShowingName() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), true);
+        Map<String, Object> input = structuredForm("blindoriginal@example.com", content());
+        input.put("resume", new TestApi.FilePart("이력서.pdf", "application/pdf", pdf("Resume Java Spring")));
+
+        expect(anonymous().multipart(posting.applyPath(), input), 201);
+
+        // 서류 본문은 지원서 칸이라 이름이 없지만, 원본 PDF는 글을 읽지 않아 이름이 있는지 모른다
+        assertThat(applications.originalsWithName(hr.companyId(), onlyApplication(hr, posting)))
+                .containsExactly(DocumentType.RESUME);
     }
 
     @Test

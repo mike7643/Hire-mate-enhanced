@@ -13,6 +13,13 @@ describe('errorMessage', () => {
     expect(errorMessage(new ApiError(409, 'POSTING_NOT_OPEN', ''))).toContain('접수 기간')
   })
 
+  it('지원서 구성을 저장하지 못한 이유를 알려 준다', () => {
+    expect(errorMessage(new ApiError(400, 'INVALID_FORM', ''))).toContain('회사 문항')
+    expect(errorMessage(new ApiError(400, 'BLOCKED_QUESTION', '혼인 여부'))).toContain(
+      '지원자에게 물을 수 없는',
+    )
+  })
+
   it('모르는 오류는 일반 문구를 쓴다', () => {
     expect(errorMessage(new ApiError(500, 'SOMETHING_NEW', ''))).toBe(
       '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.',

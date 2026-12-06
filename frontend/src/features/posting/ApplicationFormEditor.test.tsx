@@ -89,6 +89,53 @@ describe('ApplicationFormEditor', () => {
     expect(screen.getByRole('combobox', { name: '회사 문항 3 길이' })).toHaveValue('100')
   })
 
+  it('이미 넣은 문항을 비우면 문항을 적으라고 알린다', () => {
+    render(<Harness onChange={vi.fn()} />)
+
+    fireEvent.change(screen.getByRole('textbox', { name: '회사 문항 1' }), {
+      target: { value: '  ' },
+    })
+
+    expect(screen.getByText('문항을 적어 주세요. 저장 전에 고쳐 주세요.')).toBeInTheDocument()
+  })
+
+  it('파일을 받으면 원본으로만 보관한다고 알리고, 받지 않으면 알리지 않는다', () => {
+    render(<Harness onChange={vi.fn()} />)
+    const note = '올린 파일은 원본으로 보관하고, 서류 분석은 지원서 칸에 적은 글로 해요'
+    expect(screen.getByText(note)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '받지 않음' }))
+
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
+
+  it('crypto.randomUUID가 없는 브라우저에서도 문항을 넣는다', () => {
+    // http로 연 페이지(보안 컨텍스트가 아님)에는 randomUUID가 없다
+    vi.stubGlobal('crypto', {})
+    try {
+      const onChange = vi.fn()
+      render(<Harness onChange={onChange} />)
+      fireEvent.change(screen.getByRole('textbox', { name: '새 회사 문항' }), {
+        target: { value: '입사 후 맡고 싶은 일을 적어 주세요' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: '문항 추가' }))
+
+      const ids = last(onChange).questions.map((question) => question.id)
+      expect(ids.at(-1)).toBeTruthy()
+      expect(new Set(ids).size).toBe(ids.length)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('새 문항 칸에 보이는 이름표가 있다', () => {
+    render(<Harness onChange={vi.fn()} />)
+    const input = screen.getByRole('textbox', { name: '새 회사 문항' })
+    const label = document.querySelector(`label[for="${input.id}"]`)
+    expect(input.id).not.toBe('')
+    expect(label).toHaveTextContent('새 회사 문항')
+  })
+
   it('파일 정책을 필수로 바꾸면 설명도 바뀐다', () => {
     const onChange = vi.fn()
     render(<Harness onChange={onChange} />)

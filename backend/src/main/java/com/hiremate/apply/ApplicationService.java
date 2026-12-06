@@ -320,7 +320,7 @@ public class ApplicationService {
     /**
      * 원본 PDF에 지원자 이름이 그대로 있는 서류. 블라인드 채용에서 마지막 전형 결과를 확정하기 전에만 알린다. 화면은 이름을
      * 가려 보여 주므로, 원본을 열면 이름이 보인다고 안내만 한다. 원본에 남은 출신 학교 · 학점은 HR이 블라인드 위반을
-     * 확인하려고 여는 것이라 알리지 않는다.
+     * 확인하려고 여는 것이라 알리지 않는다. 공통 칸 지원서에 붙인 원본은 글을 읽어 두지 않아 이름이 있다고 본다.
      */
     @Transactional(readOnly = true)
     public List<DocumentType> originalsWithName(UUID companyId, UUID applicationId) {
@@ -328,9 +328,11 @@ public class ApplicationService {
         if (!new Identity(companyId).hides(application)) {
             return List.of();
         }
+        boolean structured = application.getContent() != null;
         return documents.findByApplicationId(applicationId).stream()
-                .filter(document -> !BlindMask.maskApplicant(document.getText(), application.getName())
-                        .equals(document.getText()))
+                .filter(document -> structured ? document.getFileId() != null
+                        : !BlindMask.maskApplicant(document.getText(), application.getName())
+                                .equals(document.getText()))
                 .map(ApplicationDocument::getType)
                 .sorted()
                 .toList();

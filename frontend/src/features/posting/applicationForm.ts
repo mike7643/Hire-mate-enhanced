@@ -31,3 +31,25 @@ export const ANSWER_LENGTHS = [100, 500, 800, 1000] as const
 export function lengthLabel(length: number) {
   return length === 100 ? '짧은 답' : `${length}자`
 }
+
+/**
+ * 구성이 없던 초안의 첫 구성. 공고 AI로 받아 둔 필수 서류를 옮긴다: 포트폴리오는 파일 필수, 자격증은 자격 칸 필수다.
+ * backend PostingService.withExtras와 같다
+ */
+export function formWithDocuments(
+  form: ApplicationFormSpec,
+  documents: { type: string; required: boolean }[],
+): ApplicationFormSpec {
+  const required = (type: string) =>
+    documents.some((document) => document.type === type && document.required)
+  const certificate = required('CERTIFICATE')
+  return {
+    ...form,
+    files: required('PORTFOLIO') ? 'REQUIRED' : form.files,
+    sections: form.sections.map((section) =>
+      section.kind === 'CERTIFICATE' && certificate
+        ? { ...section, enabled: true, required: true }
+        : section,
+    ),
+  }
+}

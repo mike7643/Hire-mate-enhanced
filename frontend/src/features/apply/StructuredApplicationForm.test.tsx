@@ -291,6 +291,13 @@ describe('공통 칸 지원서', () => {
     expect(screen.queryByLabelText('포트폴리오 파일')).not.toBeInTheDocument()
   })
 
+  it('파일 칸에 올린 파일은 원본으로만 남는다고 알린다', () => {
+    renderForm(spec())
+    expect(
+      screen.getByText('올린 파일은 원본으로 보관해요. 경력과 프로젝트는 위 칸에 적어 주세요.'),
+    ).toBeInTheDocument()
+  })
+
   it('파일이 필수면 하나 이상 올려야 제출한다', async () => {
     const { requests } = renderForm(spec({ files: 'REQUIRED' }))
     fillBasicAndConsent()
