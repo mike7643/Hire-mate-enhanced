@@ -178,10 +178,13 @@ class ApplicantInfo(ContractModel):
 
 
 class ApplicantDocument(ContractModel):
-    """제출 문서와 추출한 본문 (apply.ApplicantDocument)."""
+    """제출 문서와 추출한 본문 (apply.ApplicantDocument).
+
+    공통 칸 지원서의 서류는 원본 파일이 없을 수 있다(file_id가 None).
+    """
 
     type: DocumentType
-    file_id: UUID
+    file_id: UUID | None
     file_name: str
     size: int
     text: str

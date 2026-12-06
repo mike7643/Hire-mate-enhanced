@@ -152,7 +152,10 @@ def input_hash(
             "rechecks": settings.application_rechecks,
             "recheck_reserve_seconds": settings.application_recheck_reserve_seconds,
         },
-        "documents": [[document.type.value, str(document.file_id), document.text] for document in applicant.documents],
+        "documents": [
+            [document.type.value, str(document.file_id) if document.file_id else "", document.text]
+            for document in applicant.documents
+        ],
         "certificates": applicant.certificates,
         "qualifications": posting.qualifications,
         "preferred": posting.preferred,

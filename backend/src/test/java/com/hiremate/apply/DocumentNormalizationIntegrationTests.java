@@ -1,9 +1,13 @@
 package com.hiremate.apply;
 
 import static com.hiremate.TestApi.expect;
+import static com.hiremate.TestFixtures.applicationForm;
 import static com.hiremate.TestFixtures.form;
 import static com.hiremate.TestFixtures.publish;
 import static com.hiremate.TestFixtures.publishBlind;
+import static com.hiremate.TestFixtures.publishWithForm;
+import static com.hiremate.TestFixtures.question;
+import static com.hiremate.TestFixtures.structuredForm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.hiremate.IntegrationTest;
@@ -11,15 +15,22 @@ import com.hiremate.TestApi;
 import com.hiremate.TestFixtures.Posting;
 import com.hiremate.posting.DocumentType;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
+@RecordApplicationEvents
 class DocumentNormalizationIntegrationTests extends IntegrationTest {
     @Autowired
     private DocumentNormalizationService normalization;
+
+    @Autowired
+    private ApplicationEvents events;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -78,5 +89,46 @@ class DocumentNormalizationIntegrationTests extends IntegrationTest {
         assertThat(resume.text()).doesNotContain("정유민").contains("결제 API를 만들었다");
         assertThat(jdbc.queryForObject("select normalized_document::text from application_documents where id = ?",
                 String.class, documentId)).contains("정유민");
+    }
+
+    @Test
+    @DisplayName("파일도 회사 문항도 없는 공통 칸 지원서는 기다릴 정제가 없어 바로 서류 분석을 알린다")
+    void structuredApplicationStartsAnalysisWithoutFiles() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("NONE"), false);
+        String email = "structured-" + UUID.randomUUID() + "@example.com";
+        expect(anonymous().multipart(posting.applyPath(), structuredForm(email, Map.of("careers",
+                List.of(Map.of("company", "한빛정보시스템", "role", "백엔드 개발", "start", "2021.03",
+                        "lines", List.of("결제 서버 개발"))),
+                "projects", List.of(), "education", List.of(), "certificates", List.of(), "answers", List.of()))),
+                201);
+        UUID applicationId = jdbc.queryForObject("select id from applications where email = ?", UUID.class, email);
+
+        normalization.submit(hr.companyId(), UUID.fromString(posting.recruitmentId()), applicationId);
+
+        assertThat(events.stream(ApplicationDocumentsNormalized.class))
+                .extracting(ApplicationDocumentsNormalized::applicationId).containsExactly(applicationId);
+    }
+
+    @Test
+    @DisplayName("공통 칸 지원서의 서류는 정제를 마친 상태라 접수 처리에서 바로 색인을 맡긴다")
+    void structuredDocumentsAreIndexed() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        String email = "structured-index-" + UUID.randomUUID() + "@example.com";
+        expect(anonymous().multipart(posting.applyPath(), structuredForm(email, Map.of("careers",
+                List.of(Map.of("company", "한빛정보시스템", "role", "백엔드 개발", "start", "2021.03",
+                        "lines", List.of("결제 서버 개발"))),
+                "projects", List.of(), "education", List.of(), "certificates", List.of(),
+                "answers", List.of(Map.of("questionId", "q1", "text", "결제를 더 잘 만들고 싶습니다."))))), 201);
+        UUID applicationId = jdbc.queryForObject("select id from applications where email = ?", UUID.class, email);
+        List<UUID> documentIds = jdbc.queryForList("select id from application_documents where application_id = ?",
+                UUID.class, applicationId);
+
+        normalization.submit(hr.companyId(), UUID.fromString(posting.recruitmentId()), applicationId);
+
+        assertThat(documentIds).hasSize(2);
+        assertThat(events.stream(DocumentNormalized.class)).extracting(DocumentNormalized::documentId)
+                .containsExactlyInAnyOrderElementsOf(documentIds);
     }
 }
