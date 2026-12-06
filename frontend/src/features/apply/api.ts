@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 
-import { api, unwrap, type Schemas } from '@/lib/api/client'
+import { api, ApiError, errorMessage, unwrap, type Schemas } from '@/lib/api/client'
 
 export type ApplicationPage = Schemas['ApplicationPage']
 
@@ -11,10 +11,21 @@ export type ApplicationInput = {
   certificates: string
   consentPrivacy: boolean
   consentAi: boolean
-  resume: File
-  coverLetter: File
+  resume: File | null
+  coverLetter: File | null
   portfolio: File | null
   photo: File | null
+  /** 공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 보낸다 */
+  content?: string
+}
+
+/** 지원서 접수 실패를 지원자에게 보일 글 */
+export function submitError(error: unknown) {
+  return error instanceof ApiError && error.code === 'ALREADY_APPLIED'
+    ? '이미 이 이메일로 지원했어요.'
+    : error instanceof ApiError && error.code === 'POSTING_NOT_OPEN'
+      ? '지원 접수 기간이 아니에요.'
+      : errorMessage(error)
 }
 
 export function useSubmitApplication(postingId: string) {
@@ -27,8 +38,9 @@ export function useSubmitApplication(postingId: string) {
       if (input.certificates.trim()) form.append('certificates', input.certificates.trim())
       form.append('consentPrivacy', String(input.consentPrivacy))
       form.append('consentAi', String(input.consentAi))
-      form.append('resume', input.resume)
-      form.append('coverLetter', input.coverLetter)
+      if (input.content) form.append('content', input.content)
+      if (input.resume) form.append('resume', input.resume)
+      if (input.coverLetter) form.append('coverLetter', input.coverLetter)
       if (input.portfolio) form.append('portfolio', input.portfolio)
       if (input.photo) form.append('photo', input.photo)
       return unwrap(
@@ -45,7 +57,7 @@ export function useSubmitApplication(postingId: string) {
           },
           // 개인정보가 주소에 남지 않도록 모든 값은 multipart 본문으로만 보낸다
           querySerializer: () => '',
-          body: form as unknown as { resume: string; coverLetter: string },
+          body: form as unknown as { resume?: string; coverLetter?: string },
         }),
       )
     },
@@ -59,13 +71,13 @@ export function useSchoolCheck(postingId: string) {
   return useMutation({
     mutationFn: (input: Pick<ApplicationInput, 'resume' | 'coverLetter' | 'portfolio'>) => {
       const form = new FormData()
-      form.append('resume', input.resume)
-      form.append('coverLetter', input.coverLetter)
+      if (input.resume) form.append('resume', input.resume)
+      if (input.coverLetter) form.append('coverLetter', input.coverLetter)
       if (input.portfolio) form.append('portfolio', input.portfolio)
       return unwrap(
         api.POST('/api/public/postings/{postingId}/applications/school-check', {
           params: { path: { postingId } },
-          body: form as unknown as { resume: string; coverLetter: string },
+          body: form as unknown as { resume?: string; coverLetter?: string },
         }),
       )
     },

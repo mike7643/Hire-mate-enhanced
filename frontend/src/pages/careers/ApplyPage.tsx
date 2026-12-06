@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApplicationForm } from '@/features/apply/ApplicationForm'
+import { StructuredApplicationForm } from '@/features/apply/StructuredApplicationForm'
 import { usePublicPosting } from '@/features/posting/api'
 import { BlindNotice, CareersHeader } from '@/features/posting/CareersPosting'
 
@@ -52,7 +53,16 @@ export function ApplyPage() {
         ) : (
           <div className="space-y-4">
             {posting.data.content.blind && <BlindNotice />}
-            <ApplicationForm posting={posting.data} onSubmitted={setSubmitted} />
+            {/* 지원서 구성이 없는 공고(이전에 게시한 공고)는 PDF 지원서를 그대로 받는다 */}
+            {posting.data.applicationForm ? (
+              <StructuredApplicationForm
+                posting={posting.data}
+                form={posting.data.applicationForm}
+                onSubmitted={setSubmitted}
+              />
+            ) : (
+              <ApplicationForm posting={posting.data} onSubmitted={setSubmitted} />
+            )}
           </div>
         )}
       </main>

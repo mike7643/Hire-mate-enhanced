@@ -26,6 +26,7 @@ import {
 import { Input } from '@/components/ui/input'
 import {
   DOCUMENT_LABELS,
+  submitError,
   useSchoolCheck,
   useSubmitApplication,
   type ApplicationInput,
@@ -33,7 +34,6 @@ import {
 } from '@/features/apply/api'
 import { PhotoField } from '@/features/apply/PhotoField'
 import type { PublicPosting } from '@/features/posting/api'
-import { ApiError, errorMessage } from '@/lib/api/client'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -162,14 +162,7 @@ export function ApplicationForm({
   const send = (input: ApplicationInput) =>
     submit.mutate(input, {
       onSuccess: (result) => onSubmitted(result),
-      onError: (error) =>
-        setServerError(
-          error instanceof ApiError && error.code === 'ALREADY_APPLIED'
-            ? '이미 이 이메일로 지원했어요.'
-            : error instanceof ApiError && error.code === 'POSTING_NOT_OPEN'
-              ? '지원 접수 기간이 아니에요.'
-              : errorMessage(error),
-        ),
+      onError: (error) => setServerError(submitError(error)),
     })
 
   const onInvalid = () => {
@@ -334,41 +327,59 @@ export function ApplicationForm({
           제출하기
         </Button>
       </aside>
-      <AlertDialog open={found !== null} onOpenChange={(open) => !open && setFound(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>서류에 학교 이름으로 보이는 말이 있어요</AlertDialogTitle>
-            <AlertDialogDescription>
-              블라인드 채용이라 지우고 다시 올리는 것을 권해요. 학교에서 일한 경력처럼 출신 학교가
-              아니라면 그대로 제출해도 돼요.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="space-y-1 rounded-lg bg-muted p-3 text-sm">
-            {found?.documents.map((document) => (
-              <li key={document.type}>
-                <span className="font-semibold">{DOCUMENT_LABELS[document.type]}</span>{' '}
-                {document.names.map((name) => `"${name}"`).join(', ')}
-              </li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={reupload}>다시 올리기</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (found) send(found.input)
-                setFound(null)
-              }}
-            >
-              그대로 제출
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SchoolNameDialog
+        documents={found?.documents ?? null}
+        onReupload={reupload}
+        onSubmit={() => {
+          if (found) send(found.input)
+          setFound(null)
+        }}
+        onClose={() => setFound(null)}
+      />
     </form>
   )
 }
 
-function Field({
+/** 블라인드 채용 서류에서 찾은 학교 이름. 다시 올리거나 그대로 내게 묻는다 */
+export function SchoolNameDialog({
+  documents,
+  onReupload,
+  onSubmit,
+  onClose,
+}: {
+  documents: SchoolCheck['documents'] | null
+  onReupload: () => void
+  onSubmit: () => void
+  onClose: () => void
+}) {
+  return (
+    <AlertDialog open={documents !== null} onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>서류에 학교 이름으로 보이는 말이 있어요</AlertDialogTitle>
+          <AlertDialogDescription>
+            블라인드 채용이라 지우고 다시 올리는 것을 권해요. 학교에서 일한 경력처럼 출신 학교가
+            아니라면 그대로 제출해도 돼요.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="space-y-1 rounded-lg bg-muted p-3 text-sm">
+          {documents?.map((document) => (
+            <li key={document.type}>
+              <span className="font-semibold">{DOCUMENT_LABELS[document.type]}</span>{' '}
+              {document.names.map((name) => `"${name}"`).join(', ')}
+            </li>
+          ))}
+        </ul>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={onReupload}>다시 올리기</AlertDialogCancel>
+          <AlertDialogAction onClick={onSubmit}>그대로 제출</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+export function Field({
   id,
   label,
   required,
@@ -403,7 +414,7 @@ function Field({
   )
 }
 
-function FilePicker({
+export function FilePicker({
   label,
   value,
   error,
@@ -473,7 +484,7 @@ function FilePicker({
   )
 }
 
-function Consent({
+export function Consent({
   checked,
   onChange,
   label,
