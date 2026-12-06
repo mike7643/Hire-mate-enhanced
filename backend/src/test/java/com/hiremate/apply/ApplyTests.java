@@ -2,10 +2,15 @@ package com.hiremate.apply;
 
 import static com.hiremate.TestApi.expect;
 import static com.hiremate.TestApi.json;
+import static com.hiremate.TestFixtures.applicationForm;
 import static com.hiremate.TestFixtures.form;
 import static com.hiremate.TestFixtures.pdf;
 import static com.hiremate.TestFixtures.publish;
 import static com.hiremate.TestFixtures.publishBlind;
+import static com.hiremate.TestFixtures.publishWithForm;
+import static com.hiremate.TestFixtures.question;
+import static com.hiremate.TestFixtures.section;
+import static com.hiremate.TestFixtures.structuredForm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,12 +19,14 @@ import static org.mockito.Mockito.verify;
 
 import com.hiremate.IntegrationTest;
 import com.hiremate.TestApi;
+import com.hiremate.TestApi.FilePart;
 import com.hiremate.TestFixtures.Posting;
 import com.hiremate.TestMailConfiguration;
 import com.hiremate.file.application.FileStorage;
 import com.hiremate.posting.DocumentType;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -285,5 +292,162 @@ class ApplyTests extends IntegrationTest {
             Thread.sleep(200);
         }
         throw new AssertionError("Analysis did not finish.");
+    }
+
+    @Test
+    @DisplayName("구성이 있는 공고는 파일 없이 공통 칸 지원서를 받고, 칸을 이력서 · 포트폴리오 · 자기소개서 서류로 그려 둔다")
+    void submitsStructuredApplication() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("slot@example.com", content())), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, posting));
+        assertThat(detail.documents()).extracting(ApplicantDocument::type)
+                .containsExactly(DocumentType.RESUME, DocumentType.COVER_LETTER, DocumentType.PORTFOLIO);
+        assertThat(detail.documents()).allSatisfy(document -> assertThat(document.fileId()).isNull());
+        assertThat(detail.documents().get(0).text()).contains("한빛정보시스템 · 백엔드 개발 · 2021.03 ~ 2023.02");
+        assertThat(detail.documents().get(1).text()).contains("지원 동기", "결제 도메인에서 일하고 싶습니다.");
+        assertThat(detail.documents().get(2).text()).contains("기술 · 도구: Java, Kafka");
+        assertThat(detail.certificates()).isEqualTo("정보처리기사 (2020.11)");
+    }
+
+    @Test
+    @DisplayName("공통 칸 지원서에 올린 원본 PDF는 그 서류의 원본으로 남고, 서류 본문은 지원서 칸이다")
+    void keepsOriginalFileOnStructuredDocument() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> input = structuredForm("original@example.com", content());
+        byte[] resume = pdf("Original resume text only in the PDF");
+        input.put("resume", new TestApi.FilePart("이력서.pdf", "application/pdf", resume));
+
+        expect(anonymous().multipart(posting.applyPath(), input), 201);
+
+        UUID applicationId = onlyApplication(hr, posting);
+        ApplicantDocument document = applications.detail(hr.companyId(), applicationId).documents().getFirst();
+        assertThat(document.type()).isEqualTo(DocumentType.RESUME);
+        assertThat(document.fileId()).isNotNull();
+        assertThat(document.text()).contains("한빛정보시스템").doesNotContain("Original resume");
+        assertThat(hr.getBytes("/api/recruitments/" + posting.recruitmentId() + "/applications/" + applicationId
+                + "/documents/RESUME").body()).isEqualTo(resume);
+    }
+
+    @Test
+    @DisplayName("구성에 맞지 않는 공통 칸 지원서는 받지 않고 아무것도 저장하지 않는다")
+    void rejectsContentOutsideForm() throws Exception {
+        TestApi hr = newHr();
+        Posting optional = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
+                section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
+                section("CERTIFICATE", true, false, false)), "OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Posting none = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
+                section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
+                section("CERTIFICATE", true, false, false)), "NONE", question("q1", "지원 동기", 500)), false);
+        Posting required = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
+                section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
+                section("CERTIFICATE", true, false, false)), "REQUIRED", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> project = Map.of("name", "결제 API 개편", "where", "", "start", "2022.09", "end", "2023.06",
+                "team", "", "lines", List.of("개편"), "skills", List.of());
+        FilePart file = new TestApi.FilePart("resume.pdf", "application/pdf", pdf("Java"));
+
+        rejected(optional, withAnswers(content(), List.of(Map.of("questionId", "q9", "text", "답"))));
+        rejected(optional, withAnswers(content(), List.of()));
+        rejected(optional, withAnswers(content(), List.of(Map.of("questionId", "q1", "text", "가".repeat(501)))));
+        rejected(optional, with(content(), "education", List.of(Map.of("school", "한빛대학교", "major", "",
+                "degree", "", "start", "", "end", ""))));
+        rejected(optional, with(content(), "careers", List.of()));
+        rejected(optional, with(content(), "careers", List.of(career("2023.13", null))));
+        rejected(optional, with(content(), "careers", List.of(career("2023.03", "2022.01"))));
+        rejected(optional, with(with(content(), "projects", List.of(Map.of("name", "결제 API 개편", "where", "",
+                "start", "2022.09", "end", "2023.06", "team", "", "lines", List.of(), "skills", List.of("Java")))),
+                "careers", List.of(career("2021.03", null))));
+        Map<String, Object> withFile = structuredForm("file@example.com",
+                with(content(), "projects", List.of(project)));
+        withFile.put("resume", file);
+        expect(anonymous().multipart(none.applyPath(), withFile), 400);
+        expect(anonymous().multipart(required.applyPath(),
+                structuredForm("nofile@example.com", with(content(), "projects", List.of(project)))), 400);
+        Map<String, Object> coverLetter = structuredForm("cover@example.com",
+                with(content(), "projects", List.of(project)));
+        coverLetter.put("coverLetter", file);
+        expect(anonymous().multipart(optional.applyPath(), coverLetter), 400);
+        Map<String, Object> noContent = structuredForm("nocontent@example.com", content());
+        noContent.remove("content");
+        expect(anonymous().multipart(optional.applyPath(), noContent), 400);
+
+        for (Posting posting : List.of(optional, none, required)) {
+            assertThat(json(expect(hr.get("/api/recruitments/" + posting.recruitmentId() + "/applications"), 200))
+                    .path("total").asLong()).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("구성이 없는 공고는 지금처럼 PDF 이력서 · 자기소개서로 받는다")
+    void legacyPostingStillTakesPdfApplication() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publish(hr, false);
+
+        expect(anonymous().multipart(posting.applyPath(), form("legacy@example.com", false)), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, posting));
+        assertThat(detail.documents()).extracting(ApplicantDocument::type)
+                .containsExactly(DocumentType.RESUME, DocumentType.COVER_LETTER);
+        assertThat(detail.documents()).allSatisfy(document -> assertThat(document.fileId()).isNotNull());
+        assertThat(detail.documents().getFirst().text()).contains("Java Spring payment");
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("slots@example.com", content())), 400);
+    }
+
+    @Test
+    @DisplayName("블라인드 채용의 공통 칸 지원서도 학교 이름을 가려 저장한다")
+    void blindStructuredApplicationMasksSchools() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), true);
+
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("blindslot@example.com",
+                withAnswers(content(), List.of(Map.of("questionId", "q1", "text", "한빛대학교 졸업 후 결제 개발"))))), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, posting));
+        String coverLetter = detail.documents().stream()
+                .filter(document -> document.type() == DocumentType.COVER_LETTER)
+                .findFirst().orElseThrow().text();
+        assertThat(coverLetter).contains("○○학교 졸업 후 결제 개발").doesNotContain("한빛대학교");
+    }
+
+    private void rejected(Posting posting, Map<String, Object> content) throws Exception {
+        expect(anonymous().multipart(posting.applyPath(),
+                structuredForm("reject" + UUID.randomUUID() + "@example.com", content)), 400);
+    }
+
+    private static UUID onlyApplication(TestApi hr, Posting posting) throws Exception {
+        return UUID.fromString(json(expect(hr.get("/api/recruitments/" + posting.recruitmentId() + "/applications"),
+                200)).path("items").get(0).path("applicationId").asString());
+    }
+
+    private static Map<String, Object> content() {
+        return Map.of(
+                "careers", List.of(Map.of("company", "한빛정보시스템", "role", "백엔드 개발", "start", "2021.03",
+                        "end", "2023.02", "lines", List.of("주문 · 결제 서버 개발과 운영"))),
+                "projects", List.of(Map.of("name", "결제 API 개편", "where", "한빛정보시스템", "start", "2022.09",
+                        "end", "2023.06", "team", "", "lines", List.of("결제 승인 흐름을 Kafka 기반 비동기 구조로 개편"),
+                        "skills", List.of("Java", "Kafka"))),
+                "education", List.of(),
+                "certificates", List.of(Map.of("name", "정보처리기사", "date", "2020.11")),
+                "answers", List.of(Map.of("questionId", "q1", "text", "결제 도메인에서 일하고 싶습니다.")));
+    }
+
+    private static Map<String, Object> career(String start, String end) {
+        Map<String, Object> career = new HashMap<>(Map.of("company", "한빛정보시스템", "role", "백엔드 개발",
+                "start", start, "lines", List.of()));
+        career.put("end", end);
+        return career;
+    }
+
+    private static Map<String, Object> with(Map<String, Object> content, String key, Object value) {
+        Map<String, Object> changed = new HashMap<>(content);
+        changed.put(key, value);
+        return changed;
+    }
+
+    private static Map<String, Object> withAnswers(Map<String, Object> content, Object answers) {
+        return with(content, "answers", answers);
     }
 }

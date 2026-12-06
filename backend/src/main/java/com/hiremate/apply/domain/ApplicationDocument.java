@@ -33,7 +33,7 @@ public class ApplicationDocument {
     @Column(nullable = false, length = 20)
     private DocumentType type;
 
-    @Column(nullable = false)
+    /** 원본 파일. 공통 칸 지원서의 서류는 원본이 없을 수 있다. */
     private UUID fileId;
 
     @Column(nullable = false)
@@ -101,6 +101,19 @@ public class ApplicationDocument {
         normalizationUpdatedAt = Instant.now();
         indexStatus = DocumentNormalizationStatus.PENDING;
         indexJobId = null;
+        indexUpdatedAt = Instant.now();
+    }
+
+    /**
+     * 공통 칸 지원서를 그린 서류. 정제할 PDF 글이 없어 바로 정제를 마친 상태로 두고, 정제 문서가 있으면 색인을 기다린다.
+     * document가 null이면 원본 파일만 남긴 서류라 AI가 읽을 글이 없다.
+     */
+    public void completeStructured(NormalizedDocument document) {
+        normalizedDocument = document;
+        text = document == null ? "" : document.readingText();
+        normalizationStatus = DocumentNormalizationStatus.COMPLETED;
+        normalizationUpdatedAt = Instant.now();
+        indexStatus = document == null ? null : DocumentNormalizationStatus.PENDING;
         indexUpdatedAt = Instant.now();
     }
 

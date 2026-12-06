@@ -1,0 +1,178 @@
+package com.hiremate.apply;
+
+import com.hiremate.global.ApiException;
+import com.hiremate.posting.ApplicationFormSpec;
+import com.hiremate.posting.ApplicationFormSpec.CompanyQuestion;
+import com.hiremate.posting.ApplicationFormSpec.SectionKind;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.springframework.http.HttpStatus;
+
+/**
+ * 공통 칸 지원서. 공고의 지원서 구성(ApplicationFormSpec)에 맞춰 지원자가 채운 경력 · 프로젝트 · 학력 · 자격과 회사 문항 답이다.
+ * 제출하면 이 칸들이 지원서이고, 함께 올린 PDF는 원본으로만 남는다. 성과는 따로 두지 않고 그 경력 · 프로젝트의 줄에 둔다.
+ * 기간은 YYYY.MM이고 끝이 비면 재직 중 · 진행 중 · 재학 중이다.
+ */
+public record ApplicationContent(List<Career> careers, List<Project> projects, List<Education> education,
+        List<Certificate> certificates, List<Answer> answers) {
+
+    static final int MAX_CAREERS = 20;
+    static final int MAX_PROJECTS = 30;
+    static final int MAX_EDUCATION = 10;
+    static final int MAX_CERTIFICATES = 30;
+    static final int MAX_LINES = 20;
+    static final int MAX_LINE = 300;
+    static final int MAX_SKILLS = 20;
+    static final int MAX_SKILL = 50;
+    static final int MAX_NAME = 100;
+    static final int MAX_LABEL = 50;
+    static final int MAX_TEAM = 20;
+
+    private static final Pattern PERIOD = Pattern.compile("^(19|20)\\d{2}\\.(0[1-9]|1[0-2])$");
+
+    public record Career(String company, String role, String start, String end, List<String> lines) {
+    }
+
+    /** where는 프로젝트를 한 곳(회사, 학교, 개인 등), team은 적혀 있으면 인원이다. */
+    public record Project(String name, String where, String start, String end, String team, List<String> lines,
+            List<String> skills) {
+    }
+
+    public record Education(String school, String major, String degree, String start, String end) {
+    }
+
+    public record Certificate(String name, String date) {
+    }
+
+    /** question은 제출할 때의 문항 글 사본이다. 서버가 공고 구성에서 채운다. */
+    public record Answer(String questionId, String question, String text) {
+    }
+
+    /**
+     * 공고 구성에 맞는지 보고 앞뒤 공백과 빈 줄을 정리한 지원서. 답은 구성의 문항 순서로, 문항 글을 붙여 둔다.
+     * 어기면 INVALID_INPUT이다: 꺼진 칸의 값, 비운 필수 칸, 구성에 없거나 빠진 문항, 길이 초과, 기간 형식, 끝이 시작보다 앞선 기간.
+     */
+    ApplicationContent checked(ApplicationFormSpec form) {
+        List<Career> cleanCareers = list(careers).stream().map(ApplicationContent::clean).toList();
+        List<Project> cleanProjects = list(projects).stream().map(ApplicationContent::clean).toList();
+        List<Education> cleanEducation = list(education).stream().map(ApplicationContent::clean).toList();
+        List<Certificate> cleanCertificates = list(certificates).stream().map(ApplicationContent::clean).toList();
+        require(cleanCareers.size() <= MAX_CAREERS && cleanProjects.size() <= MAX_PROJECTS
+                && cleanEducation.size() <= MAX_EDUCATION && cleanCertificates.size() <= MAX_CERTIFICATES);
+        section(form, SectionKind.CAREER, cleanCareers.size());
+        section(form, SectionKind.PROJECT, cleanProjects.size());
+        section(form, SectionKind.EDUCATION, cleanEducation.size());
+        section(form, SectionKind.CERTIFICATE, cleanCertificates.size());
+        boolean skills = form.section(SectionKind.PROJECT).skills();
+        cleanCareers.forEach(career -> require(filled(career.company(), MAX_NAME) && within(career.role(), MAX_LABEL)
+                && lines(career.lines()) && period(career.start(), career.end(), true)));
+        cleanProjects.forEach(project -> require(filled(project.name(), MAX_NAME)
+                && within(project.where(), MAX_LABEL) && within(project.team(), MAX_TEAM) && lines(project.lines())
+                && (skills || project.skills().isEmpty()) && project.skills().size() <= MAX_SKILLS
+                && project.skills().stream().allMatch(skill -> skill.length() <= MAX_SKILL)
+                && period(project.start(), project.end(), false)));
+        cleanEducation.forEach(entry -> require(filled(entry.school(), MAX_NAME) && within(entry.major(), MAX_NAME)
+                && within(entry.degree(), MAX_LABEL) && period(entry.start(), entry.end(), false)));
+        cleanCertificates.forEach(certificate -> require(filled(certificate.name(), MAX_NAME)
+                && (certificate.date() == null || PERIOD.matcher(certificate.date()).matches())));
+        return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, cleanCertificates,
+                checkedAnswers(form.questions()));
+    }
+
+    /** 자격 칸을 지원서의 자격증 글로 옮긴 것. 한 줄에 하나, 취득 시기가 있으면 괄호에 적는다. 없으면 null이다. */
+    String certificateLines() {
+        if (certificates.isEmpty()) {
+            return null;
+        }
+        return certificates.stream()
+                .map(certificate -> certificate.date() == null ? certificate.name()
+                        : certificate.name() + " (" + certificate.date() + ")")
+                .collect(Collectors.joining("\n"));
+    }
+
+    private List<Answer> checkedAnswers(List<CompanyQuestion> questions) {
+        Map<String, String> given = new HashMap<>();
+        for (Answer answer : list(answers)) {
+            require(answer != null && answer.questionId() != null && !given.containsKey(answer.questionId()));
+            given.put(answer.questionId(), trim(answer.text()));
+        }
+        require(given.size() == questions.size());
+        return questions.stream().map(question -> {
+            String text = given.get(question.id());
+            require(text != null && !text.isEmpty() && text.length() <= question.maxLength());
+            return new Answer(question.id(), question.text(), text);
+        }).toList();
+    }
+
+    private static void section(ApplicationFormSpec form, SectionKind kind, int count) {
+        ApplicationFormSpec.FormSection section = form.section(kind);
+        require((section.enabled() || count == 0) && (!section.required() || count > 0));
+    }
+
+    private static boolean period(String start, String end, boolean startRequired) {
+        if (start == null) {
+            return !startRequired && end == null;
+        }
+        return PERIOD.matcher(start).matches()
+                && (end == null || PERIOD.matcher(end).matches() && end.compareTo(start) >= 0);
+    }
+
+    private static boolean lines(List<String> lines) {
+        return lines.size() <= MAX_LINES && lines.stream().allMatch(line -> line.length() <= MAX_LINE);
+    }
+
+    private static boolean filled(String value, int max) {
+        return value != null && within(value, max);
+    }
+
+    private static boolean within(String value, int max) {
+        return value == null || value.length() <= max;
+    }
+
+    private static Career clean(Career career) {
+        require(career != null);
+        return new Career(trim(career.company()), trim(career.role()), trim(career.start()), trim(career.end()),
+                kept(career.lines()));
+    }
+
+    private static Project clean(Project project) {
+        require(project != null);
+        return new Project(trim(project.name()), trim(project.where()), trim(project.start()), trim(project.end()),
+                trim(project.team()), kept(project.lines()), List.copyOf(new LinkedHashSet<>(kept(project.skills()))));
+    }
+
+    private static Education clean(Education entry) {
+        require(entry != null);
+        return new Education(trim(entry.school()), trim(entry.major()), trim(entry.degree()), trim(entry.start()),
+                trim(entry.end()));
+    }
+
+    private static Certificate clean(Certificate certificate) {
+        require(certificate != null);
+        return new Certificate(trim(certificate.name()), trim(certificate.date()));
+    }
+
+    /** 앞뒤 공백을 지운 글. 비면 null이다. */
+    private static String trim(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private static List<String> kept(List<String> values) {
+        return list(values).stream().map(ApplicationContent::trim).filter(Objects::nonNull).toList();
+    }
+
+    private static <T> List<T> list(List<T> values) {
+        return values == null ? List.of() : values;
+    }
+
+    private static void require(boolean ok) {
+        if (!ok) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
+        }
+    }
+}

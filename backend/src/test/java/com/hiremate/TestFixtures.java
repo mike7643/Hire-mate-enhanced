@@ -84,6 +84,39 @@ public final class TestFixtures {
                 "preferred", RUBRIC_PREFERRED, "requiredQualifications", RUBRIC_QUALIFICATIONS.subList(0, 2)));
     }
 
+    /** 지원서 구성을 정한 공고. 구성 모양은 PUT 공고의 applicationForm이다 (applicationForm, section, question). */
+    public static Posting publishWithForm(TestApi hr, Map<String, Object> form, boolean blind) throws Exception {
+        return publish(hr, false, null, blind, Map.of("applicationForm", form));
+    }
+
+    /** 경력 · 프로젝트(기술 켬) · 자격을 켜고 학력을 끈 구성. 모두 선택이다. */
+    @SafeVarargs
+    public static Map<String, Object> applicationForm(String files, Map<String, Object>... questions) {
+        return applicationForm(List.of(section("CAREER", true, false, false), section("PROJECT", true, false, true),
+                section("EDUCATION", false, false, false), section("CERTIFICATE", true, false, false)), files,
+                questions);
+    }
+
+    @SafeVarargs
+    public static Map<String, Object> applicationForm(List<Map<String, Object>> sections, String files,
+            Map<String, Object>... questions) {
+        return Map.of("sections", sections, "files", files, "questions", List.of(questions));
+    }
+
+    public static Map<String, Object> section(String kind, boolean enabled, boolean required, boolean skills) {
+        return Map.of("kind", kind, "enabled", enabled, "required", required, "skills", skills);
+    }
+
+    public static Map<String, Object> question(String id, String text, int maxLength) {
+        return Map.of("id", id, "text", text, "maxLength", maxLength);
+    }
+
+    /** 공통 칸 지원서 제출 값. content는 지원서 JSON(경력 · 프로젝트 · 학력 · 자격 · 문항 답)이다. */
+    public static Map<String, Object> structuredForm(String email, Map<String, Object> content) {
+        return new HashMap<>(Map.of("name", "정유민", "email", email, "phone", "010-0000-0000",
+                "consentPrivacy", "true", "consentAi", "true", "content", TestApi.MAPPER.writeValueAsString(content)));
+    }
+
     /** 블라인드 채용 공고. */
     public static Posting publishBlind(TestApi hr) throws Exception {
         return publish(hr, false, null, true);
