@@ -9,6 +9,7 @@ import com.hiremate.file.FileService;
 import com.hiremate.file.PdfText;
 import com.hiremate.file.StoredFileInfo;
 import com.hiremate.global.ApiException;
+import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.ApplicationTarget;
 import com.hiremate.posting.BlindMask;
 import com.hiremate.posting.DocumentType;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -64,21 +66,23 @@ public class ApplicationService {
         this.demoPhotos = demoPhotos;
     }
 
-    /** 필수 항목이 비면 접수하지 않는다. 같은 채용에 같은 이메일로 두 번 지원할 수 없다 (NFR-06). */
+    /**
+     * 필수 항목이 비면 접수하지 않는다. 같은 채용에 같은 이메일로 두 번 지원할 수 없다 (NFR-06).
+     * 지원서 구성이 있는 공고는 공통 칸 지원서를 받아 서류 행으로 그리고, 없는 공고는 PDF 이력서 · 자기소개서를 받는다.
+     */
     @Transactional
     public SubmittedApplication submit(UUID postingId, ApplicationForm form) {
         ApplicationTarget target = postings.openTarget(postingId);
         String email = form.email() == null ? "" : form.email().trim().toLowerCase(Locale.ROOT);
         String name = form.name() == null ? "" : form.name().trim();
         String phone = form.phone() == null ? "" : form.phone().trim();
-        String certificates = form.certificates() == null || form.certificates().isBlank()
-                ? null : form.certificates().trim();
+        ApplicationContent content = target.form() == null ? null : checkedContent(target, form);
+        String certificates = content != null ? content.certificateLines()
+                : form.certificates() == null || form.certificates().isBlank() ? null : form.certificates().trim();
         boolean missing = name.isEmpty() || name.length() > 100 || !EMAIL.matcher(email).matches()
                 || email.length() > 254 || !PHONE.matcher(phone).matches()
-                || !form.consentPrivacy() || !form.consentAi() || form.resume() == null || form.coverLetter() == null
-                || target.requiredExtras().contains(DocumentType.PORTFOLIO) && form.portfolio() == null
-                || target.requiredExtras().contains(DocumentType.CERTIFICATE) && certificates == null
-                || certificates != null && certificates.length() > 1000;
+                || !form.consentPrivacy() || !form.consentAi()
+                || content == null && missingPdfItems(target, form, certificates);
         if (missing) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
         }
@@ -96,14 +100,47 @@ public class ApplicationService {
             application.setPhotoFileId(files.storePhoto(target.companyId(), photoType,
                     form.photo().content()).fileId());
         }
-        saveDocument(application, DocumentType.RESUME, form.resume(), target.blind());
-        saveDocument(application, DocumentType.COVER_LETTER, form.coverLetter(), target.blind());
-        if (form.portfolio() != null) {
-            saveDocument(application, DocumentType.PORTFOLIO, form.portfolio(), target.blind());
+        if (content != null) {
+            application.setContent(content);
+            saveStructured(application, DocumentType.RESUME, form.resume(),
+                    id -> StructuredDocuments.resume(id, content, target.form()), target.blind());
+            saveStructured(application, DocumentType.COVER_LETTER, null,
+                    id -> StructuredDocuments.coverLetter(id, content), target.blind());
+            saveStructured(application, DocumentType.PORTFOLIO, form.portfolio(),
+                    id -> StructuredDocuments.portfolio(id, content), target.blind());
+        } else {
+            saveDocument(application, DocumentType.RESUME, form.resume(), target.blind());
+            saveDocument(application, DocumentType.COVER_LETTER, form.coverLetter(), target.blind());
+            if (form.portfolio() != null) {
+                saveDocument(application, DocumentType.PORTFOLIO, form.portfolio(), target.blind());
+            }
         }
         events.publishEvent(new ApplicationSubmitted(application.getId(), target.recruitmentId(), target.companyId()));
         return new SubmittedApplication(application.getApplicationNo(), name, target.companyName(),
                 target.postingTitle());
+    }
+
+    /**
+     * 공통 칸 지원서가 공고 구성에 맞는지 본 결과. 파일은 구성의 정책(받지 않음 · 선택 · 이력서나 포트폴리오 하나 이상)을 따르고,
+     * 자기소개서는 회사 문항 답이라 PDF를 받지 않는다.
+     */
+    private static ApplicationContent checkedContent(ApplicationTarget target, ApplicationForm form) {
+        ApplicationFormSpec.FilePolicy files = target.form().files();
+        boolean hasFile = form.resume() != null || form.portfolio() != null;
+        if (form.content() == null || form.coverLetter() != null
+                || files == ApplicationFormSpec.FilePolicy.NONE && hasFile
+                || files == ApplicationFormSpec.FilePolicy.REQUIRED && !hasFile) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
+        }
+        return form.content().checked(target.form());
+    }
+
+    /** 구성이 없는 공고의 PDF 지원서에서 빠진 필수 항목이 있는가. 공통 칸 지원서는 받지 않는다. */
+    private static boolean missingPdfItems(ApplicationTarget target, ApplicationForm form, String certificates) {
+        return form.content() != null || form.resume() == null || form.coverLetter() == null
+                || target.requiredExtras().contains(DocumentType.PORTFOLIO) && form.portfolio() == null
+                || target.requiredExtras().contains(DocumentType.CERTIFICATE) && certificates == null
+                || certificates != null && certificates.length() > 1000;
     }
 
     /** 블라인드 채용이면 제출 전에 서류에서 찾은 학교 이름을 알려 준다. 제출을 막지는 않는다. 파일이 없으면 null이다. */
@@ -386,6 +423,26 @@ public class ApplicationService {
         String text = PdfText.extract(upload.content());
         documents.save(new ApplicationDocument(application.getId(), type, stored.fileId(), stored.originalName(),
                 stored.size(), blind ? BlindMask.mask(text) : text));
+    }
+
+    /**
+     * 공통 칸 지원서를 그린 서류 행. 원본 PDF를 올렸으면 그 서류의 원본으로 붙인다. 본문은 원본 PDF의 글이 아니라 지원서 칸이다.
+     * 블라인드 채용이면 PDF 서류와 같이 학교 이름과 학점을 가려 저장한다. 그릴 칸도 원본도 없으면 행을 만들지 않는다.
+     */
+    private void saveStructured(JobApplication application, DocumentType type, ApplicationForm.Upload original,
+            Function<UUID, Optional<NormalizedDocument>> render, boolean blind) {
+        StoredFileInfo stored = original == null ? null
+                : files.storePdf(application.getCompanyId(), original.fileName(), original.content());
+        ApplicationDocument document = new ApplicationDocument(application.getId(), type,
+                stored == null ? null : stored.fileId(), stored == null ? type.label() : stored.originalName(),
+                stored == null ? 0 : stored.size(), "");
+        Optional<NormalizedDocument> rendered = render.apply(document.getId())
+                .map(drawn -> blind ? drawn.forSearch("", true) : drawn);
+        if (rendered.isEmpty() && stored == null) {
+            return;
+        }
+        document.completeStructured(rendered.orElse(null));
+        documents.save(document);
     }
 
     private JobApplication application(UUID companyId, UUID applicationId) {

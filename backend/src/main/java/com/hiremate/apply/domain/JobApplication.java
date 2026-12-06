@@ -2,6 +2,7 @@ package com.hiremate.apply.domain;
 
 import com.hiremate.apply.AnalysisStatus;
 import com.hiremate.apply.ApplicationAnalysis;
+import com.hiremate.apply.ApplicationContent;
 import com.hiremate.apply.CriterionMark;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,6 +20,8 @@ import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "applications")
@@ -53,6 +56,11 @@ public class JobApplication {
     private String certificates;
 
     private UUID photoFileId;
+
+    /** 공통 칸 지원서. 지원서 구성이 없는 공고의 PDF 지원서는 null이다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private ApplicationContent content;
 
     @Column(nullable = false)
     private boolean consentPrivacy;
@@ -107,6 +115,10 @@ public class JobApplication {
         this.consentAi = true;
         this.submittedAt = Instant.now();
         this.analysisStatus = AnalysisStatus.PENDING;
+    }
+
+    public void setContent(ApplicationContent content) {
+        this.content = content;
     }
 
     public void setPhotoFileId(UUID photoFileId) {

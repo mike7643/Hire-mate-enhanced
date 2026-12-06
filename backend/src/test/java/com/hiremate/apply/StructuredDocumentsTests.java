@@ -1,0 +1,68 @@
+package com.hiremate.apply;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.hiremate.apply.ApplicationContent.Career;
+import com.hiremate.apply.ApplicationContent.Project;
+import com.hiremate.posting.ApplicationFormSpec;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class StructuredDocumentsTests {
+
+    @Test
+    @DisplayName("경력은 회사 · 직무 · 기간을 제목으로, 한 일을 목록으로 그린다. 끝이 비면 재직 중이다")
+    void rendersCareerAsSection() {
+        ApplicationContent content = new ApplicationContent(List.of(
+                new Career("한빛정보시스템", "백엔드 개발", "2021.03", "2023.02",
+                        List.of("주문 · 결제 서버 개발과 운영", "결제 API 응답 시간을 820ms에서 490ms로 줄임")),
+                new Career("다온커머스", "서버 개발", "2023.03", null, List.of())),
+                List.of(), List.of(), List.of(), List.of());
+        UUID id = UUID.randomUUID();
+
+        var resume = StructuredDocuments.resume(id, content, ApplicationFormSpec.defaults()).orElseThrow();
+
+        assertThat(resume.document().id()).isEqualTo(id);
+        assertThat(resume.document().type()).isEqualTo("resume");
+        assertThat(resume.readingText()).isEqualTo("""
+                이력서
+                경력
+                한빛정보시스템 · 백엔드 개발 · 2021.03 ~ 2023.02
+                - 주문 · 결제 서버 개발과 운영
+                - 결제 API 응답 시간을 820ms에서 490ms로 줄임
+                다온커머스 · 서버 개발 · 2023.03 ~ 재직 중""");
+    }
+
+    @Test
+    @DisplayName("프로젝트는 소속과 기술 · 도구를 문단으로 그리고, 빈 칸(인원)은 그리지 않는다")
+    void rendersProjectWithSkills() {
+        ApplicationContent content = new ApplicationContent(List.of(), List.of(
+                new Project("결제 API 개편", "한빛정보시스템", "2022.09", "2023.06", "",
+                        List.of("결제 승인 흐름을 Kafka 기반 비동기 구조로 개편"), List.of("Java", "Kafka"))),
+                List.of(), List.of(), List.of());
+
+        var portfolio = StructuredDocuments.portfolio(UUID.randomUUID(), content).orElseThrow();
+
+        assertThat(portfolio.readingText()).isEqualTo("""
+                포트폴리오
+                프로젝트
+                결제 API 개편 · 2022.09 ~ 2023.06
+                소속: 한빛정보시스템
+                - 결제 승인 흐름을 Kafka 기반 비동기 구조로 개편
+                기술 · 도구: Java, Kafka""");
+        assertThat(StructuredDocuments.resume(UUID.randomUUID(), content, ApplicationFormSpec.defaults())).isEmpty();
+        assertThat(StructuredDocuments.coverLetter(UUID.randomUUID(), content)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("문항 답은 문항을 제목으로, 답을 문단으로 그린다")
+    void rendersAnswers() {
+        ApplicationContent content = new ApplicationContent(List.of(), List.of(), List.of(), List.of(),
+                List.of(new ApplicationContent.Answer("q1", "지원 동기", "결제 도메인에서 일하고 싶습니다.")));
+
+        assertThat(StructuredDocuments.coverLetter(UUID.randomUUID(), content).orElseThrow().readingText())
+                .isEqualTo("자기소개서\n지원 동기\n결제 도메인에서 일하고 싶습니다.");
+    }
+}
