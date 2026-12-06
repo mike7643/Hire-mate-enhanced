@@ -55,7 +55,7 @@ public class PostingController {
     public PostingView update(AuthenticatedMember member, @PathVariable UUID recruitmentId,
             @Valid @RequestBody PostingContentRequest request) {
         return postings.updateContent(member.companyId(), recruitmentId, request.toContent(), request.required(),
-                request.blind());
+                request.blind(), request.applicationForm());
     }
 
     @PutMapping("/api/recruitments/{recruitmentId}/posting/poster")

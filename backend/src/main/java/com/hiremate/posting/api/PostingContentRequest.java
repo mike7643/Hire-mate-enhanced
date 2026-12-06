@@ -1,5 +1,6 @@
 package com.hiremate.posting.api;
 
+import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.PostingContent;
 import com.hiremate.posting.PostingRole;
 import com.hiremate.posting.RequiredCriteria;
@@ -40,7 +41,8 @@ public record PostingContentRequest(
         @Size(max = 30) List<@NotNull @Size(max = 300) String> requiredQualifications,
         @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         @Size(max = 30) List<@NotNull @Size(max = 300) String> requiredPreferred,
-        @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) Boolean blind) {
+        @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) Boolean blind,
+        @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) ApplicationFormSpec applicationForm) {
 
     /** 고를 수 있는 고용 형태. frontend EMPLOYMENT_TYPES, ai reviser와 같다. */
     static final String EMPLOYMENT_TYPES = "^(|정규직|계약직|인턴|파견직)$";

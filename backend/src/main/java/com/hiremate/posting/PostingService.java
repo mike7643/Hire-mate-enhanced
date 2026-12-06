@@ -147,15 +147,25 @@ public class PostingService {
     @Transactional
     public PostingView updateContent(UUID companyId, UUID recruitmentId, PostingContent content,
             RequiredCriteria required) {
-        return updateContent(companyId, recruitmentId, content, required, null);
+        return updateContent(companyId, recruitmentId, content, required, null, null);
     }
 
-    /** blind가 null이면 블라인드 여부를 그대로 둔다. 블라인드면 학력 칸은 비워 저장한다. */
+    /**
+     * blind가 null이면 블라인드 여부를, form이 null이면 지원서 구성을 그대로 둔다. 블라인드면 학력 칸은 비워 저장하고,
+     * 지원서 구성은 바뀐 블라인드 여부로 검사한다 (블라인드 채용은 학력 칸을 켤 수 없다).
+     */
     @Transactional
     public PostingView updateContent(UUID companyId, UUID recruitmentId, PostingContent content,
-            RequiredCriteria required, Boolean blind) {
+            RequiredCriteria required, Boolean blind, ApplicationFormSpec form) {
         JobPosting posting = posting(companyId, recruitmentId);
         requireDraft(recruits.get(companyId, recruitmentId));
+        ApplicationFormSpec checked = form == null ? posting.getApplicationForm() : form.normalized();
+        if (checked != null) {
+            checked.validate(blind == null ? posting.isBlind() : blind);
+        }
+        if (form != null) {
+            posting.changeApplicationForm(checked);
+        }
         if (blind != null) {
             posting.changeBlind(blind);
         }
@@ -254,7 +264,9 @@ public class PostingService {
         if (stages) {
             recruits.replaceStages(companyId, recruitmentId, suggestion.stages());
         }
-        if (documents) {
+        if (documents && posting.getApplicationForm() != null) {
+            posting.changeApplicationForm(withExtras(posting.getApplicationForm(), suggestion.requiredExtras()));
+        } else if (documents) {
             posting.changeRequiredExtras(suggestion.requiredExtras().stream().map(Enum::name).sorted().toList());
         }
         keepRest(posting, suggestion, chosen);
@@ -413,7 +425,7 @@ public class PostingService {
                         .map(stage -> new PublicPostingView.PublicStage(stage.name(), stage.type(), stage.icon()))
                         .toList(),
                 documents(requiredExtras(posting)), posting.getOpenAt(), posting.getCloseAt(),
-                state(posting, Instant.now()), posting.design(), company.address());
+                state(posting, Instant.now()), posting.design(), company.address(), posting.getApplicationForm());
     }
 
     /** 지원서 접수에 필요한 공고 정보. 접수 중이 아니면 409다. */
@@ -425,7 +437,8 @@ public class PostingService {
         }
         JobPosting posting = postings.findById(postingId).orElseThrow();
         return new ApplicationTarget(posting.getId(), posting.getRecruitmentId(), posting.getCompanyId(),
-                view.companyName(), posting.getTitle(), requiredExtras(posting), posting.isBlind());
+                view.companyName(), posting.getTitle(), requiredExtras(posting), posting.isBlind(),
+                posting.getApplicationForm());
     }
 
     static PublicPostingView.State state(JobPosting posting, Instant now) {
@@ -450,10 +463,38 @@ public class PostingService {
         }
     }
 
+    /**
+     * 필수로 받는 추가 서류. 지원서 구성이 있으면 구성에서 정한다: 파일 필수면 포트폴리오, 자격 칸 필수면 자격증.
+     * 공고 AI가 보는 값과 화면의 필수 서류 표시가 구성과 어긋나지 않게 한다.
+     */
     static Set<DocumentType> requiredExtras(JobPosting posting) {
         Set<DocumentType> extras = EnumSet.noneOf(DocumentType.class);
-        posting.getRequiredExtras().forEach(name -> extras.add(DocumentType.valueOf(name)));
+        ApplicationFormSpec form = posting.getApplicationForm();
+        if (form == null) {
+            posting.getRequiredExtras().forEach(name -> extras.add(DocumentType.valueOf(name)));
+            return extras;
+        }
+        if (form.files() == ApplicationFormSpec.FilePolicy.REQUIRED) {
+            extras.add(DocumentType.PORTFOLIO);
+        }
+        if (form.section(ApplicationFormSpec.SectionKind.CERTIFICATE).required()) {
+            extras.add(DocumentType.CERTIFICATE);
+        }
         return extras;
+    }
+
+    /** 공고 AI의 필수 서류 수정안을 지원서 구성에 옮긴다. 포트폴리오는 파일 필수, 자격증은 자격 칸 필수다. */
+    private static ApplicationFormSpec withExtras(ApplicationFormSpec form, Set<DocumentType> extras) {
+        ApplicationFormSpec.FilePolicy files = extras.contains(DocumentType.PORTFOLIO)
+                ? ApplicationFormSpec.FilePolicy.REQUIRED
+                : form.files() == ApplicationFormSpec.FilePolicy.REQUIRED ? ApplicationFormSpec.FilePolicy.OPTIONAL
+                : form.files();
+        boolean certificate = extras.contains(DocumentType.CERTIFICATE);
+        return new ApplicationFormSpec(form.sections().stream()
+                .map(section -> section.kind() != ApplicationFormSpec.SectionKind.CERTIFICATE ? section
+                        : new ApplicationFormSpec.FormSection(section.kind(), section.enabled() || certificate,
+                                certificate, section.skills()))
+                .toList(), files, form.questions());
     }
 
     static List<RequiredDocument> documents(Set<DocumentType> extras) {
@@ -482,6 +523,6 @@ public class PostingService {
         return new PostingView(posting.getId(), recruitment.id(), companyName, recruitment.status(),
                 posting.content(), List.copyOf(posting.getNotices()), stages, documents(requiredExtras(posting)),
                 posting.getOpenAt(), posting.getCloseAt(), posting.getPublishedAt(), posting.getClosedAt(),
-                suggestionView, posting.design(), posting.required());
+                suggestionView, posting.design(), posting.required(), posting.getApplicationForm());
     }
 }

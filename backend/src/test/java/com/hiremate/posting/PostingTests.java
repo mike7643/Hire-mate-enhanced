@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -626,5 +627,131 @@ class PostingTests extends IntegrationTest {
         assertThat(json(expect(anonymous().get("/api/public/postings/" + postingId), 200))
                 .path("state").asString()).isEqualTo("CLOSED");
         expect(newHr().get(base), 404);
+    }
+
+    @Test
+    @DisplayName("지원서 구성을 저장하면 빈 문항 ID를 채우고 다시 읽어도 같다")
+    void savesApplicationForm() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String base = "/api/recruitments/" + draft.path("recruitmentId").asString() + "/posting";
+        assertThat(draft.path("applicationForm").isNull()).isTrue();
+
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "OPTIONAL", question(null, "지원 동기", 500)));
+        JsonNode saved = json(expect(hr.put(base, content), 200)).path("applicationForm");
+        assertThat(saved.path("files").asString()).isEqualTo("OPTIONAL");
+        assertThat(saved.path("questions").get(0).path("id").asString()).isNotBlank();
+        assertThat(saved.path("sections").get(1).path("skills").asBoolean()).isTrue();
+        assertThat(json(expect(hr.get(base), 200)).path("applicationForm")).isEqualTo(saved);
+    }
+
+    @Test
+    @DisplayName("지원서 구성을 빼고 공고를 저장하면 저장된 구성을 그대로 둔다")
+    void omittedApplicationFormKeepsSaved() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String base = "/api/recruitments/" + draft.path("recruitmentId").asString() + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "REQUIRED", question("q1", "지원 동기", 500)));
+        JsonNode saved = json(expect(hr.put(base, content), 200)).path("applicationForm");
+        assertThat(saved.path("files").asString()).isEqualTo("REQUIRED");
+
+        content.remove("applicationForm");
+        assertThat(json(expect(hr.put(base, content), 200)).path("applicationForm")).isEqualTo(saved);
+    }
+
+    @Test
+    @DisplayName("개인 조건을 묻는 회사 문항은 저장하지 않는다")
+    void blockedQuestionIsRejected() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String base = "/api/recruitments/" + draft.path("recruitmentId").asString() + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "OPTIONAL", question("q1", "결혼 여부를 적어 주세요", 100)));
+
+        JsonNode rejected = json(expect(hr.put(base, content), 400));
+        assertThat(rejected.path("code").asString()).isEqualTo("BLOCKED_QUESTION");
+        assertThat(json(expect(hr.get(base), 200)).path("applicationForm").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("블라인드 채용은 지원서 구성에서 학력 칸을 켤 수 없다")
+    void blindPostingCannotTurnOnEducation() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String base = "/api/recruitments/" + draft.path("recruitmentId").asString() + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("blind", true);
+        content.put("applicationForm", form(true, "OPTIONAL"));
+
+        assertThat(json(expect(hr.put(base, content), 400)).path("code").asString()).isEqualTo("INVALID_FORM");
+        content.put("blind", false);
+        expect(hr.put(base, content), 200);
+    }
+
+    @Test
+    @DisplayName("채용 페이지는 게시한 지원서 구성을 보여 주고, 구성이 없는 공고는 null이다")
+    void publicPostingShowsForm() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String base = "/api/recruitments/" + draft.path("recruitmentId").asString() + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "NONE", question("q1", "지원 동기", 800)));
+        JsonNode saved = json(expect(hr.put(base, content), 200)).path("applicationForm");
+        Instant now = Instant.now();
+        expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
+                "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
+
+        JsonNode careers = json(expect(anonymous().get("/api/public/postings/" + draft.path("postingId").asString()),
+                200));
+        assertThat(careers.path("applicationForm")).isEqualTo(saved);
+        TestFixtures.Posting legacy = TestFixtures.publish(hr, false);
+        assertThat(json(expect(anonymous().get("/api/public/postings/" + legacy.postingId()), 200))
+                .path("applicationForm").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("구성이 있는 공고에 필수 서류 수정안을 적용하면 파일 필수와 자격 칸 필수로 옮긴다")
+    void suggestionDocumentsMoveIntoForm() throws Exception {
+        TestApi hr = newHr();
+        UUID id = UUID.fromString(json(expect(hr.post("/api/recruitments", null), 201)).path("recruitmentId")
+                .asString());
+        String base = "/api/recruitments/" + id + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "OPTIONAL"));
+        expect(hr.put(base, content), 200);
+        PostingContent current = postings.draftContext(hr.companyId(), id).content();
+        postings.suggest(hr.companyId(), id, new PostingSuggestion(current, null,
+                EnumSet.of(DocumentType.PORTFOLIO, DocumentType.CERTIFICATE), List.of("requiredDocuments")));
+
+        JsonNode applied = json(expect(hr.post(base + "/suggestion/apply", null), 200));
+        JsonNode form = applied.path("applicationForm");
+        assertThat(form.path("files").asString()).isEqualTo("REQUIRED");
+        assertThat(form.path("sections").get(3).path("kind").asString()).isEqualTo("CERTIFICATE");
+        assertThat(form.path("sections").get(3).path("enabled").asBoolean()).isTrue();
+        assertThat(form.path("sections").get(3).path("required").asBoolean()).isTrue();
+        assertThat(applied.path("documents").get(2).path("required").asBoolean()).isTrue();
+    }
+
+    private static Map<String, Object> postingBody() {
+        return new HashMap<>(Map.of("title", "백엔드 개발자", "jobCategory", "개발", "employmentType", "정규직",
+                "career", "신입", "location", "서울", "intro", "", "duties", List.of("결제 개발"),
+                "qualifications", List.of("Java 기초 지식"), "preferred", List.of(), "benefits", List.of()));
+    }
+
+    private static Map<String, Object> form(boolean education, String files, Map<?, ?>... questions) {
+        return Map.of("sections", List.of(
+                Map.of("kind", "CAREER", "enabled", true, "required", false, "skills", false),
+                Map.of("kind", "PROJECT", "enabled", true, "required", false, "skills", true),
+                Map.of("kind", "EDUCATION", "enabled", education, "required", false, "skills", false),
+                Map.of("kind", "CERTIFICATE", "enabled", true, "required", false, "skills", false)),
+                "files", files, "questions", List.of(questions));
+    }
+
+    private static Map<String, Object> question(String id, String text, int maxLength) {
+        Map<String, Object> question = new HashMap<>(Map.of("text", text, "maxLength", maxLength));
+        question.put("id", id);
+        return question;
     }
 }
