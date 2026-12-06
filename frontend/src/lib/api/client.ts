@@ -76,6 +76,9 @@ const MESSAGES: Record<string, string> = {
   INTERNAL_ERROR: '서버에서 오류가 났어요. 잠시 후 다시 시도하고, 계속되면 관리자에게 알려 주세요.',
   ALREADY_APPLIED: '이 이메일로 이미 지원했어요.',
   POSTING_NOT_OPEN: '지금은 지원을 받지 않는 공고예요. 접수 기간을 확인해 주세요.',
+  INVALID_FORM: '지원서 구성을 저장하지 못했어요. 빈 회사 문항이 있는지 확인해 주세요.',
+  BLOCKED_QUESTION:
+    '회사 문항에 지원자에게 물을 수 없는 개인 조건이 있어요. 문항을 고친 뒤 저장해 주세요.',
   INVALID_PERIOD: '접수 기간을 확인해 주세요. 마감은 시작보다 뒤여야 해요.',
   RECRUITMENT_LOCKED:
     '공고 게시 중이거나 전형 진행 중에는 수정하거나 삭제할 수 없어요. 목록을 새로고침해 주세요.',

@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -731,7 +732,35 @@ class PostingTests extends IntegrationTest {
         assertThat(form.path("sections").get(3).path("kind").asString()).isEqualTo("CERTIFICATE");
         assertThat(form.path("sections").get(3).path("enabled").asBoolean()).isTrue();
         assertThat(form.path("sections").get(3).path("required").asBoolean()).isTrue();
-        assertThat(applied.path("documents").get(2).path("required").asBoolean()).isTrue();
+        assertThat(documentRows(applied.path("documents")))
+                .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true");
+    }
+
+    @Test
+    @DisplayName("구성이 있는 공고의 제출 서류는 직접 쓰는 지원서와 구성의 파일 정책이다. 자기소개서 PDF를 받지 않는다")
+    void formPostingDocumentsFollowForm() throws Exception {
+        TestApi hr = newHr();
+        String base = "/api/recruitments/" + json(expect(hr.post("/api/recruitments", null), 201))
+                .path("recruitmentId").asString() + "/posting";
+        Map<String, Object> content = postingBody();
+
+        content.put("applicationForm", form(false, "OPTIONAL"));
+        assertThat(documentRows(json(expect(hr.put(base, content), 200)).path("documents")))
+                .containsExactly("지원서 직접 작성||true", "이력서 · 포트폴리오|PDF|false");
+        content.put("applicationForm", form(false, "REQUIRED"));
+        assertThat(documentRows(json(expect(hr.put(base, content), 200)).path("documents")))
+                .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true");
+        content.put("applicationForm", form(false, "NONE"));
+        assertThat(documentRows(json(expect(hr.put(base, content), 200)).path("documents")))
+                .containsExactly("지원서 직접 작성||true");
+    }
+
+    /** 제출 서류 한 줄을 "이름|형식|필수"로 적는다. */
+    private static List<String> documentRows(JsonNode documents) {
+        List<String> rows = new ArrayList<>();
+        documents.forEach(document -> rows.add(document.path("label").asString() + "|"
+                + document.path("format").asString() + "|" + document.path("required").asBoolean()));
+        return rows;
     }
 
     private static Map<String, Object> postingBody() {

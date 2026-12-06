@@ -424,7 +424,7 @@ public class PostingService {
                 recruitment.stages().stream()
                         .map(stage -> new PublicPostingView.PublicStage(stage.name(), stage.type(), stage.icon()))
                         .toList(),
-                documents(requiredExtras(posting)), posting.getOpenAt(), posting.getCloseAt(),
+                documents(posting), posting.getOpenAt(), posting.getCloseAt(),
                 state(posting, Instant.now()), posting.design(), company.address(), posting.getApplicationForm());
     }
 
@@ -497,6 +497,27 @@ public class PostingService {
                 .toList(), files, form.questions());
     }
 
+    /** 공고에 보이는 제출 서류. 지원서 구성이 있으면 구성을 따르고, 없으면(이전에 게시한 공고) PDF 서류 목록이다. */
+    private static List<RequiredDocument> documents(JobPosting posting) {
+        ApplicationFormSpec form = posting.getApplicationForm();
+        return form == null ? documents(requiredExtras(posting)) : documents(form);
+    }
+
+    /**
+     * 지원서 구성이 있는 공고의 제출 서류: 칸과 회사 문항을 직접 쓰는 지원서와 구성의 파일 정책이다. 자기소개서 PDF는 받지 않는다.
+     * 파일 필수는 이력서나 포트폴리오 중 하나 이상이라 한 줄로 적는다.
+     */
+    static List<RequiredDocument> documents(ApplicationFormSpec form) {
+        List<RequiredDocument> rows = new ArrayList<>();
+        rows.add(new RequiredDocument(DocumentType.COVER_LETTER, "지원서 직접 작성", "", true));
+        if (form.files() != ApplicationFormSpec.FilePolicy.NONE) {
+            boolean required = form.files() == ApplicationFormSpec.FilePolicy.REQUIRED;
+            rows.add(new RequiredDocument(DocumentType.RESUME, required ? "이력서나 포트폴리오" : "이력서 · 포트폴리오",
+                    "PDF", required));
+        }
+        return rows;
+    }
+
     static List<RequiredDocument> documents(Set<DocumentType> extras) {
         return Arrays.stream(DocumentType.values())
                 .map(type -> new RequiredDocument(type, type.label(), type.format(),
@@ -521,7 +542,7 @@ public class PostingService {
                 suggestion.requiredExtras() == null ? null : documents(suggestion.requiredExtras()),
                 suggestion.changedFields());
         return new PostingView(posting.getId(), recruitment.id(), companyName, recruitment.status(),
-                posting.content(), List.copyOf(posting.getNotices()), stages, documents(requiredExtras(posting)),
+                posting.content(), List.copyOf(posting.getNotices()), stages, documents(posting),
                 posting.getOpenAt(), posting.getCloseAt(), posting.getPublishedAt(), posting.getClosedAt(),
                 suggestionView, posting.design(), posting.required(), posting.getApplicationForm());
     }

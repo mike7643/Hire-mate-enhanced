@@ -1,9 +1,10 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
   ANSWER_LENGTHS,
@@ -41,6 +42,13 @@ const FILE_POLICIES: { value: FilePolicy; label: string; description: string }[]
 
 const MAX_QUESTIONS = 10
 
+/** 새 문항의 id. http로 연 페이지에는 crypto.randomUUID가 없어 시각과 난수로 만든다 */
+function questionId() {
+  return typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
 /**
  * 공고마다 정하는 지원서 구성. 공통 칸(경력 · 프로젝트 · 학력 · 자격)을 켜고 끄고 필수와 순서를 정하고,
  * 이력서 · 포트폴리오 파일을 받을지와 회사 문항을 정한다. 기본 정보 · 동의는 늘 받는다
@@ -57,6 +65,7 @@ export function ApplicationFormEditor({
   onChange: (form: ApplicationFormSpec) => void
 }) {
   const [newQuestion, setNewQuestion] = useState('')
+  const newQuestionId = useId()
   const [questionError, setQuestionError] = useState('')
 
   const changeSection = (kind: SectionKind, patch: Partial<FormSection>) =>
@@ -96,7 +105,7 @@ export function ApplicationFormEditor({
     }
     onChange({
       ...form,
-      questions: [...form.questions, { id: crypto.randomUUID(), text, maxLength: 100 }],
+      questions: [...form.questions, { id: questionId(), text, maxLength: 100 }],
     })
     setNewQuestion('')
     setQuestionError('')
@@ -201,6 +210,11 @@ export function ApplicationFormEditor({
         <div className="min-w-0 flex-1">
           <p className="font-medium">이력서 · 포트폴리오 파일</p>
           <p className="text-xs text-muted-foreground">{files.description}</p>
+          {form.files !== 'NONE' && (
+            <p className="text-xs text-muted-foreground">
+              올린 파일은 원본으로 보관하고, 서류 분석은 지원서 칸에 적은 글로 해요
+            </p>
+          )}
         </div>
         <div className="flex rounded-md bg-muted p-0.5 text-xs">
           {FILE_POLICIES.map((policy) => (
@@ -266,35 +280,46 @@ export function ApplicationFormEditor({
                   <X />
                 </Button>
               </div>
-              {topic && (
+              {!question.text.trim() ? (
                 <p className="pl-6 text-xs text-destructive">
-                  {topicWithParticle(topic)} 지원자에게 물을 수 없어요. 저장 전에 고쳐 주세요.
+                  문항을 적어 주세요. 저장 전에 고쳐 주세요.
                 </p>
+              ) : (
+                topic && (
+                  <p className="pl-6 text-xs text-destructive">
+                    {topicWithParticle(topic)} 지원자에게 물을 수 없어요. 저장 전에 고쳐 주세요.
+                  </p>
+                )
               )}
             </div>
           )
         })}
         {!disabled && form.questions.length < MAX_QUESTIONS && (
-          <div className="flex items-center gap-2 pl-6">
-            <Input
-              aria-label="새 회사 문항"
-              value={newQuestion}
-              maxLength={300}
-              onChange={(event) => {
-                setNewQuestion(event.target.value)
-                setQuestionError('')
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-                  addQuestion()
-                }
-              }}
-              className="h-8 text-sm"
-            />
-            <Button size="sm" variant="outline" onClick={addQuestion}>
-              문항 추가
-            </Button>
+          <div className="space-y-1 pl-6">
+            <Label htmlFor={newQuestionId} className="text-xs font-normal text-muted-foreground">
+              새 회사 문항
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id={newQuestionId}
+                value={newQuestion}
+                maxLength={300}
+                onChange={(event) => {
+                  setNewQuestion(event.target.value)
+                  setQuestionError('')
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    addQuestion()
+                  }
+                }}
+                className="h-8 text-sm"
+              />
+              <Button size="sm" variant="outline" onClick={addQuestion}>
+                문항 추가
+              </Button>
+            </div>
           </div>
         )}
         {questionError && <p className="pl-6 text-xs text-destructive">{questionError}</p>}

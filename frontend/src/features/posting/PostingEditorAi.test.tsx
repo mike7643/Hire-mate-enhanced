@@ -81,7 +81,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-function renderEditor(stream: ReturnType<typeof openStream>) {
+function renderEditor(stream: ReturnType<typeof openStream>, base: Posting = posting) {
   const requests: string[] & { puts?: Record<string, unknown>[] } = []
   const puts: Record<string, unknown>[] = []
   requests.puts = puts
@@ -95,7 +95,7 @@ function renderEditor(stream: ReturnType<typeof openStream>) {
       // 서버는 저장한 본문을 돌려준다. 본문이 바뀌면 편집 화면이 새로 열린다
       const saved = (await request.json()) as Posting['content']
       puts.push(saved)
-      return Response.json({ ...posting, content: { ...posting.content, title: saved.title } })
+      return Response.json({ ...base, content: { ...base.content, title: saved.title } })
     }
     if (request.url.endsWith('/ai-requests')) return stream.response
     throw new Error(`Unexpected request: ${request.method} ${request.url}`)
@@ -103,7 +103,7 @@ function renderEditor(stream: ReturnType<typeof openStream>) {
   const query = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
-  query.setQueryData(postingKeys.posting(posting.recruitmentId), posting)
+  query.setQueryData(postingKeys.posting(base.recruitmentId), base)
   const router = createMemoryRouter(
     [{ path: '/hr/recruitments/:recruitmentId/posting', element: <PostingEditorPage /> }],
     { initialEntries: [`/hr/recruitments/${posting.recruitmentId}/posting`] },
@@ -162,7 +162,7 @@ describe('공고 AI 수정 요청의 처리 단계', () => {
 
   it('고친 내용이 없어도 같은 처리 단계를 보인다', async () => {
     const stream = openStream()
-    const requests = renderEditor(stream)
+    const requests = renderEditor(stream, { ...posting, applicationForm: DEFAULT_APPLICATION_FORM })
 
     ask('백엔드 개발자 10년차 1명 정규직')
 
@@ -190,6 +190,57 @@ describe('지원서 구성', () => {
 
     await waitFor(() => expect(requests.puts).toHaveLength(1))
     expect(requests.puts?.[0].applicationForm).toEqual(DEFAULT_APPLICATION_FORM)
+  })
+
+  it('구성이 없던 초안은 고친 내용이 없어도 AI 요청 전에 기본 구성을 저장한다', async () => {
+    const requests = renderEditor(openStream())
+
+    ask('백엔드 개발자 10년차 1명 정규직')
+
+    await waitFor(() => expect(requests.puts).toHaveLength(1))
+    expect(requests.puts?.[0].applicationForm).toEqual(DEFAULT_APPLICATION_FORM)
+  })
+
+  it('구성이 없던 초안은 받아 둔 필수 서류를 구성에 옮겨 저장한다', async () => {
+    const requests = renderEditor(openStream(), {
+      ...posting,
+      documents: [
+        { type: 'RESUME', label: '이력서', format: 'PDF', required: true },
+        { type: 'PORTFOLIO', label: '포트폴리오', format: 'PDF', required: true },
+        { type: 'CERTIFICATE', label: '자격증', format: '텍스트', required: true },
+      ],
+    })
+
+    ask('우대 사항을 다듬어 줘')
+
+    await waitFor(() => expect(requests.puts).toHaveLength(1))
+    const form = requests.puts?.[0].applicationForm as typeof DEFAULT_APPLICATION_FORM
+    expect(form.files).toBe('REQUIRED')
+    expect(form.sections.find((section) => section.kind === 'CERTIFICATE')).toMatchObject({
+      enabled: true,
+      required: true,
+    })
+  })
+
+  it('필수 서류 수정안은 지원서 구성에서 바뀌는 칸으로 보인다', () => {
+    renderEditor(openStream(), {
+      ...posting,
+      suggestion: {
+        content: posting.content,
+        stages: null,
+        documents: [
+          { type: 'RESUME', label: '이력서', format: 'PDF', required: true },
+          { type: 'COVER_LETTER', label: '자기소개서', format: 'PDF', required: true },
+          { type: 'PORTFOLIO', label: '포트폴리오', format: 'PDF', required: true },
+          { type: 'CERTIFICATE', label: '자격증', format: '텍스트', required: false },
+        ],
+        changedFields: ['requiredDocuments'],
+      },
+    })
+
+    expect(screen.getByText('이력서나 포트폴리오 파일 필수')).toBeInTheDocument()
+    expect(screen.getByText('자격 칸 선택')).toBeInTheDocument()
+    expect(screen.queryByText('자기소개서 필수')).not.toBeInTheDocument()
   })
 
   it('구성만 바꿔도 저장한다', async () => {
