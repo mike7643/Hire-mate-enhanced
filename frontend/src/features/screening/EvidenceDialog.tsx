@@ -129,12 +129,13 @@ export function EvidenceDialog({
             )}
             {current && (
               <div className="flex justify-end text-xs text-muted-foreground">
-                {current.type !== 'CERTIFICATE' && (
-                  <OriginalPdfLink
-                    href={`/api/recruitments/${recruitmentId}/applications/${applicationId}/documents/${current.type}`}
-                    showsName={originalsWithName.includes(current.type)}
-                  />
-                )}
+                {current.type !== 'CERTIFICATE' &&
+                  documents.find((item) => item.type === current.type)?.fileId && (
+                    <OriginalPdfLink
+                      href={`/api/recruitments/${recruitmentId}/applications/${applicationId}/documents/${current.type}`}
+                      showsName={originalsWithName.includes(current.type)}
+                    />
+                  )}
               </div>
             )}
             {current && (
