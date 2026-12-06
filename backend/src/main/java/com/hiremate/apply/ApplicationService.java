@@ -235,6 +235,7 @@ public class ApplicationService {
                 .collect(Collectors.toMap(JobApplication::getId, Function.identity()));
         Identity identity = new Identity(companyId);
         return documents.findByApplicationIdIn(List.copyOf(byId.keySet())).stream()
+                .filter(document -> readable(byId.get(document.getApplicationId()), document))
                 .sorted(Comparator.comparing(ApplicationDocument::getType))
                 .collect(Collectors.groupingBy(ApplicationDocument::getApplicationId,
                         Collectors.mapping(document -> identity.document(byId.get(document.getApplicationId()),
@@ -354,7 +355,20 @@ public class ApplicationService {
     @Transactional(readOnly = true)
     public ApplicantDetail detailForAnalysis(UUID applicationId) {
         JobApplication application = applications.findById(applicationId).orElseThrow();
-        return detail(application.getCompanyId(), applicationId);
+        ApplicantDetail detail = detail(application.getCompanyId(), applicationId);
+        if (application.getContent() == null) {
+            return detail;
+        }
+        return new ApplicantDetail(detail.info(), detail.phone(), detail.certificates(),
+                detail.documents().stream().filter(document -> !document.text().isBlank()).toList());
+    }
+
+    /**
+     * AI에 줄 서류인가. 공통 칸 지원서에서 원본 파일만 남은 서류는 칸이 비어 읽을 글이 없어 뺀다.
+     * PDF 지원서는 지금처럼 모두 준다.
+     */
+    private static boolean readable(JobApplication application, ApplicationDocument document) {
+        return application.getContent() == null || !document.readingText().isBlank();
     }
 
     @Transactional(readOnly = true)
@@ -367,6 +381,10 @@ public class ApplicationService {
                 .filter(candidate -> candidate.getType() == type)
                 .findFirst()
                 .orElseThrow(ApplicationService::notFound);
+        if (document.getFileId() == null) {
+            // 공통 칸 지원서의 서류는 원본 PDF 없이 칸만 있을 수 있다
+            throw new ApiException(HttpStatus.NOT_FOUND, "DOCUMENT_NOT_FOUND", "The document has no original file.");
+        }
         FileContent content = files.read(companyId, document.getFileId());
         if (!new Identity(companyId).hides(application)) {
             return content;

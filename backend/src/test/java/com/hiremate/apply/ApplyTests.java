@@ -412,6 +412,39 @@ class ApplyTests extends IntegrationTest {
         assertThat(coverLetter).contains("○○학교 졸업 후 결제 개발").doesNotContain("한빛대학교");
     }
 
+    @Test
+    @DisplayName("원본 파일이 없는 서류는 원본을 내려받을 수 없다")
+    void documentWithoutFileHasNoOriginal() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("nooriginal@example.com", content())), 201);
+        UUID applicationId = onlyApplication(hr, posting);
+
+        JsonNode missing = json(expect(hr.get("/api/recruitments/" + posting.recruitmentId() + "/applications/"
+                + applicationId + "/documents/COVER_LETTER"), 404));
+        assertThat(missing.path("code").asString()).isEqualTo("DOCUMENT_NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("원본 파일만 있고 칸이 빈 서류는 AI가 읽을 글이 없어 분석과 Chat 자료에서 뺀다")
+    void analysisSkipsBlankDocuments() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> input = structuredForm("blankportfolio@example.com", with(content(), "projects",
+                List.of()));
+        input.put("portfolio", new TestApi.FilePart("portfolio.pdf", "application/pdf", pdf("Portfolio original")));
+        expect(anonymous().multipart(posting.applyPath(), input), 201);
+        UUID applicationId = onlyApplication(hr, posting);
+
+        assertThat(applications.detail(hr.companyId(), applicationId).documents()).extracting(ApplicantDocument::type)
+                .contains(DocumentType.PORTFOLIO);
+        assertThat(applications.detailForAnalysis(applicationId).documents()).extracting(ApplicantDocument::type)
+                .containsExactly(DocumentType.RESUME, DocumentType.COVER_LETTER);
+        assertThat(applications.documents(hr.companyId(), UUID.fromString(posting.recruitmentId()))
+                .get(applicationId)).extracting(ApplicantDocument::type)
+                .containsExactly(DocumentType.RESUME, DocumentType.COVER_LETTER);
+    }
+
     private void rejected(Posting posting, Map<String, Object> content) throws Exception {
         expect(anonymous().multipart(posting.applyPath(),
                 structuredForm("reject" + UUID.randomUUID() + "@example.com", content)), 400);

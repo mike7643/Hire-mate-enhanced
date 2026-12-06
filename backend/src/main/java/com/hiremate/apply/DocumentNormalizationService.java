@@ -42,7 +42,15 @@ public class DocumentNormalizationService {
         JobApplication application = applications.findByIdAndCompanyId(applicationId, companyId)
                 .filter(value -> recruitmentId.equals(value.getRecruitmentId())).orElseThrow();
         for (UUID id : documents.findIdsByApplicationId(applicationId)) {
-            documents.findLockedById(id).ifPresent(document -> enqueue(application, document));
+            documents.findLockedById(id).ifPresent(document -> {
+                enqueue(application, document);
+                // 공통 칸 지원서의 서류는 접수할 때 정제를 마쳤으니 바로 색인을 맡긴다
+                if (document.getNormalizationStatus() == DocumentNormalizationStatus.COMPLETED
+                        && document.getIndexStatus() == DocumentNormalizationStatus.PENDING
+                        && document.getIndexJobId() == null && document.getNormalizedDocument() != null) {
+                    events.publishEvent(new DocumentNormalized(document.getId()));
+                }
+            });
         }
         // 정제할 서류가 없거나 모두 바로 실패했으면(글이 없는 PDF 등) 기다릴 결과가 없다
         announceIfNormalized(applicationId);
