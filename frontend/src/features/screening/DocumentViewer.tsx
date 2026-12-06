@@ -135,10 +135,13 @@ export function DocumentViewer({
                     {fullText ? (hasDigest ? '정리 보기' : '문항별 요약 보기') : '원문 보기'}
                   </button>
                 )}
-                <OriginalPdfLink
-                  href={`/api/recruitments/${recruitmentId}/applications/${detail.row.applicationId}/documents/${tab}`}
-                  showsName={originalShowsName}
-                />
+                {/* 공통 칸 지원서에서 칸에 적은 글만 있는 서류는 원본 파일이 없다 */}
+                {document.fileId && (
+                  <OriginalPdfLink
+                    href={`/api/recruitments/${recruitmentId}/applications/${detail.row.applicationId}/documents/${tab}`}
+                    showsName={originalShowsName}
+                  />
+                )}
               </div>
               {hasDigest && !fullText ? (
                 digest ? (
@@ -147,7 +150,8 @@ export function DocumentViewer({
                   <p className="text-muted-foreground">서류를 정리하고 있어요.</p>
                 ) : (
                   <p className="text-muted-foreground">
-                    정리한 내용이 없어요. 원본 PDF로 확인해 주세요.
+                    정리한 내용이 없어요.{' '}
+                    {document.fileId ? '원본 PDF로 확인해 주세요.' : '원문 보기로 확인해 주세요.'}
                   </p>
                 )
               ) : showSummary ? (

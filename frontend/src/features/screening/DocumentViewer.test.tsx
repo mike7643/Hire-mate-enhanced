@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CandidateDetail } from '@/features/screening/api'
 import { DocumentViewer } from '@/features/screening/DocumentViewer'
 
+// 정리(digest)를 아직 만들지 못한 서류를 보려면 테스트가 false로 바꾼다
+const analysis = vi.hoisted(() => ({ digests: true }))
+
 vi.mock('@/features/screening/api', () => ({
   useCandidateAnalysis: () => ({
     isPending: false,
@@ -17,34 +20,36 @@ vi.mock('@/features/screening/api', () => ({
       holds: [],
       highlights: [],
       summaries: [],
-      digests: [
-        {
-          document: 'RESUME',
-          sections: [
+      digests: !analysis.digests
+        ? []
+        : [
             {
-              title: '경력',
-              layout: 'table',
-              columns: ['업무'],
-              rows: [{ title: '', cells: ['이력서 요약'], tags: [], evidence: [] }],
-              tags: [],
-              items: [],
+              document: 'RESUME',
+              sections: [
+                {
+                  title: '경력',
+                  layout: 'table',
+                  columns: ['업무'],
+                  rows: [{ title: '', cells: ['이력서 요약'], tags: [], evidence: [] }],
+                  tags: [],
+                  items: [],
+                },
+              ],
+            },
+            {
+              document: 'PORTFOLIO',
+              sections: [
+                {
+                  title: '프로젝트',
+                  layout: 'table',
+                  columns: ['이름'],
+                  rows: [{ title: '', cells: ['포트폴리오 요약'], tags: [], evidence: [] }],
+                  tags: [],
+                  items: [],
+                },
+              ],
             },
           ],
-        },
-        {
-          document: 'PORTFOLIO',
-          sections: [
-            {
-              title: '프로젝트',
-              layout: 'table',
-              columns: ['이름'],
-              rows: [{ title: '', cells: ['포트폴리오 요약'], tags: [], evidence: [] }],
-              tags: [],
-              items: [],
-            },
-          ],
-        },
-      ],
     },
   }),
 }))
@@ -58,11 +63,47 @@ vi.mock('@/features/screening/table', async (importOriginal) => ({
 const detail = {
   row: { applicationId: 'app-1', analysisStatus: 'DONE' },
   documents: [
-    { type: 'RESUME', fileName: 'resume.pdf', text: '이력서 원문입니다.' },
-    { type: 'PORTFOLIO', fileName: 'portfolio.pdf', text: '포트폴리오 원문입니다.' },
+    { type: 'RESUME', fileId: 'file-1', fileName: 'resume.pdf', text: '이력서 원문입니다.' },
+    {
+      type: 'PORTFOLIO',
+      fileId: 'file-2',
+      fileName: 'portfolio.pdf',
+      text: '포트폴리오 원문입니다.',
+    },
   ],
   normalized: [],
   originalsWithName: ['RESUME'],
+} as unknown as CandidateDetail
+
+/** 공통 칸 지원서. 이력서는 원본 PDF가 있고, 포트폴리오 · 자기소개서는 칸에 적은 글만 있다 */
+const structured = {
+  row: { applicationId: 'app-1', analysisStatus: 'DONE' },
+  documents: [
+    { type: 'RESUME', fileId: 'file-1', fileName: 'resume.pdf', text: '이력서 원문입니다.' },
+    { type: 'PORTFOLIO', fileId: null, fileName: '포트폴리오', text: '정산 배치 재작성' },
+    { type: 'COVER_LETTER', fileId: null, fileName: '자기소개서', text: '지원 동기' },
+  ],
+  normalized: [
+    {
+      type: 'COVER_LETTER',
+      document: {
+        schemaVersion: '1.0',
+        document: { id: 'doc', type: 'cover_letter', title: null, pageCount: 1 },
+        blocks: [
+          {
+            id: 'b1',
+            type: 'section',
+            title: '지원 동기',
+            pages: [1],
+            blocks: [
+              { id: 'b2', type: 'paragraph', pages: [1], text: '정산 배치를 다시 만들었어요.' },
+            ],
+          },
+        ],
+      },
+    },
+  ],
+  originalsWithName: [],
 } as unknown as CandidateDetail
 
 describe('서류 원문 보기', () => {
@@ -78,5 +119,36 @@ describe('서류 원문 보기', () => {
     expect(screen.queryByText(summary)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '정리 보기' }))
     expect(screen.getByText(summary)).toBeInTheDocument()
+  })
+})
+
+describe('원본 파일이 없는 서류', () => {
+  it('칸에 적은 글을 보이고 원본 PDF 링크는 없다', () => {
+    render(<DocumentViewer stageId="stage-1" recruitmentId="recruit-1" detail={structured} />)
+
+    fireEvent.click(screen.getByRole('tab', { name: '자기소개서' }))
+    expect(screen.getByText('정산 배치를 다시 만들었어요.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '원본 PDF' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '이력서' }))
+    expect(screen.getByRole('link', { name: '원본 PDF' })).toHaveAttribute(
+      'href',
+      '/api/recruitments/recruit-1/applications/app-1/documents/RESUME',
+    )
+  })
+
+  it('정리가 없으면 원본 PDF 대신 원문 보기로 안내한다', () => {
+    analysis.digests = false
+    try {
+      render(<DocumentViewer stageId="stage-1" recruitmentId="recruit-1" detail={structured} />)
+      fireEvent.click(screen.getByRole('tab', { name: '포트폴리오' }))
+
+      expect(
+        screen.getByText('정리한 내용이 없어요. 원문 보기로 확인해 주세요.'),
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: '원본 PDF' })).not.toBeInTheDocument()
+    } finally {
+      analysis.digests = true
+    }
   })
 })
