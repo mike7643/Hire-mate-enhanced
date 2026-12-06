@@ -2,6 +2,7 @@ package com.hiremate.posting.domain;
 
 import com.hiremate.global.JsonText;
 import com.hiremate.global.StringListConverter;
+import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.PosterDesign;
 import com.hiremate.posting.PostingContent;
 import com.hiremate.posting.PostingRole;
@@ -18,6 +19,8 @@ import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "job_postings")
@@ -111,6 +114,11 @@ public class JobPosting {
     @Convert(converter = StringListConverter.class)
     @Column(nullable = false)
     private List<String> requiredExtras = new ArrayList<>();
+
+    /** 지원서 구성. 없으면 지금까지의 PDF 지원서를 쓴다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private ApplicationFormSpec applicationForm;
 
     /** 적용 전 AI 수정안 (JSON). */
     private String pendingSuggestion;
@@ -215,6 +223,11 @@ public class JobPosting {
 
     public void changeRequiredExtras(List<String> extras) {
         this.requiredExtras = new ArrayList<>(extras);
+        this.updatedAt = Instant.now();
+    }
+
+    public void changeApplicationForm(ApplicationFormSpec form) {
+        this.applicationForm = form;
         this.updatedAt = Instant.now();
     }
 
