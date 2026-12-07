@@ -35,6 +35,6 @@ class StubIntakeAgent implements IntakeAgent {
         String reply = input.kind() == IntakeInput.Kind.START
                 ? "경력, 프로젝트, 학력, 자격을 왼쪽 칸에 채워 주세요."
                 : "개발용 응답이라 칸을 바꾸지 않았어요. 왼쪽에서 직접 고쳐 주세요.";
-        return new IntakeTurnResult(reply, slots, answers, null, 0, List.of(), List.of(), false);
+        return new IntakeTurnResult(reply, List.of(), null, 0, List.of(), false);
     }
 }

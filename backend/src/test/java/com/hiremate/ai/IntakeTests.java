@@ -61,8 +61,7 @@ class IntakeTests extends IntegrationTest {
                 List.of(new IntakeReading.ReadDocument(DocumentType.RESUME, 1, true)), IntakeSlots.empty(),
                 List.of(json.readTree("{\"id\":\"d1\"}"), json.readTree("{\"id\":\"d2\"}")))));
         when(agent.turn(any(), any(), any(), anyList(), any(), any())).thenReturn(new IntakeTurnResult(
-                "이력서 1쪽을 읽고 왼쪽처럼 정리했어요.", IntakeSlots.empty(), List.of(), null, 0, List.of(),
-                List.of(), false));
+                "이력서 1쪽을 읽고 왼쪽처럼 정리했어요.", List.of(), null, 0, List.of(), false));
         UUID readingId = UUID.fromString(json(expect(anonymous().multipart(base(posting) + "/readings",
                 Map.of("resume", new FilePart("이력서.pdf", "application/pdf", pdf("Resume Java")))), 202))
                 .path("readingId").asString());
@@ -92,8 +91,7 @@ class IntakeTests extends IntegrationTest {
     void validatesTurnInput() throws Exception {
         Posting posting = publishWithForm(newHr(), applicationForm("NONE", question("q1", "지원 동기", 500)), false);
         when(agent.turn(any(), any(), any(), anyList(), any(), any())).thenReturn(new IntakeTurnResult(
-                "말씀해 주시면 칸에 넣어 드릴게요.", IntakeSlots.empty(), List.of(), null, 0, List.of(), List.of(),
-                false));
+                "말씀해 주시면 칸에 넣어 드릴게요.", List.of(), null, 0, List.of(), false));
         String path = base(posting) + "/intake/turn";
 
         done(expect(anonymous().post(path, turn(Map.of("kind", "START"))), 200));
