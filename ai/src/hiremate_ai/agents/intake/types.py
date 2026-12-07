@@ -254,6 +254,13 @@ class IntakeQuestion(ContractModel):
     total: int
 
 
+class IntakeStatus(ContractModel):
+    """처리 단계 문구 (ai.application.ChatStatus와 같은 모양). 문구는 코드 상수다."""
+
+    text: str
+    depth: int = 0
+
+
 class IntakeTurnResult(ContractModel):
     reply: str
     ops: list[IntakeOp] = Field(default_factory=list)
