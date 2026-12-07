@@ -964,6 +964,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/postings/{postingId}/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startReading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/postings/{postingId}/intake/turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/postings/{postingId}/applications": {
         parameters: {
             query?: never;
@@ -1772,6 +1804,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["publicPosting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/postings/{postingId}/readings/{readingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["reading"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3020,6 +3068,124 @@ export interface components {
             posting: components["schemas"]["PostingView"];
             ncsSources: components["schemas"]["NcsSource"][];
         };
+        ReadingStarted: {
+            /** Format: uuid */
+            readingId: string;
+        };
+        CardSource: {
+            /** @enum {string} */
+            kind: "RESUME" | "PORTFOLIO" | "CHAT";
+            pages: number[];
+        };
+        Career: {
+            id: string;
+            company: string;
+            role: string;
+            start: string;
+            end: string;
+            current: boolean;
+            lines: components["schemas"]["Line"][];
+            source: components["schemas"]["CardSource"];
+        };
+        Certificate: {
+            id: string;
+            name: string;
+            date: string;
+            source: components["schemas"]["CardSource"];
+        };
+        Education: {
+            id: string;
+            school: string;
+            major: string;
+            degree: string;
+            start: string;
+            end: string;
+            current: boolean;
+            source: components["schemas"]["CardSource"];
+        };
+        Input: {
+            /** @enum {string} */
+            kind: "START" | "MESSAGE" | "PICK";
+            text: string | null;
+            choices: number[] | null;
+            resolved: string[] | null;
+        };
+        IntakeAnswer: {
+            questionId: string;
+            text: string;
+        };
+        IntakeSlots: {
+            careers: components["schemas"]["Career"][];
+            projects: components["schemas"]["Project"][];
+            education: components["schemas"]["Education"][];
+            certificates: components["schemas"]["Certificate"][];
+        };
+        IntakeTurnRequest: {
+            session: string;
+            /** Format: uuid */
+            readingId: string | null;
+            slots: components["schemas"]["IntakeSlots"];
+            answers: components["schemas"]["IntakeAnswer"][];
+            input: components["schemas"]["Input"];
+        };
+        Line: {
+            id: string;
+            text: string;
+        };
+        Project: {
+            id: string;
+            name: string;
+            where: string;
+            team: string;
+            start: string;
+            end: string;
+            current: boolean;
+            lines: components["schemas"]["Line"][];
+            skills: string[];
+            source: components["schemas"]["CardSource"];
+        };
+        IntakeOp: {
+            op: string;
+            card: string;
+            field: string;
+            value: string;
+            current: boolean;
+            line: string;
+            text: string;
+            to: string;
+            skill: string;
+            questionId: string;
+            career: components["schemas"]["Career"];
+            project: components["schemas"]["Project"];
+            education: components["schemas"]["Education"];
+            certificate: components["schemas"]["Certificate"];
+        };
+        IntakeQuestion: {
+            id: string;
+            text: string;
+            quote: components["schemas"]["Quote"];
+            options: string[];
+            free: boolean;
+            multiple: boolean;
+            targets: string[];
+            /** Format: int32 */
+            index: number;
+            /** Format: int32 */
+            total: number;
+        };
+        IntakeTurnResult: {
+            reply: string;
+            ops: components["schemas"]["IntakeOp"][];
+            question: components["schemas"]["IntakeQuestion"];
+            /** Format: int32 */
+            remaining: number;
+            resolved: string[];
+            sessionLost: boolean;
+        };
+        Quote: {
+            label: string;
+            text: string;
+        };
         SubmittedApplication: {
             /** Format: int32 */
             applicationNo: number;
@@ -3255,7 +3421,6 @@ export interface components {
             integralNumber: boolean;
             missingNode: boolean;
             valueNode: boolean;
-            container: boolean;
             pojo: boolean;
             floatingPointNumber: boolean;
             short: boolean;
@@ -3268,6 +3433,7 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
+            container: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -3763,6 +3929,21 @@ export interface components {
             /** @enum {string|null} */
             icon: "AUTO" | "FILE_TEXT" | "CLIPBOARD_CHECK" | "CODE" | "PRESENTATION" | "MESSAGES" | "USERS" | "VIDEO" | "BADGE_CHECK" | "CHAIR" | "HEALTH" | "NONE" | null;
         };
+        ReadDocument: {
+            /** @enum {string} */
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            /** Format: int32 */
+            pages: number;
+            read: boolean;
+        };
+        ReadingStatus: {
+            /** @enum {string} */
+            status: "READING" | "DONE" | "FAILED";
+            documents: components["schemas"]["ReadDocument"][];
+            slots: components["schemas"]["IntakeSlots"];
+            /** Format: date-time */
+            submitUntil: string;
+        };
         AssignedInterview: {
             /** Format: uuid */
             stageId: string;
@@ -3812,9 +3993,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            headerName: string;
-            parameterName: string;
             token: string;
+            parameterName: string;
+            headerName: string;
         };
         CsrfResponse: {
             token: string;
@@ -5626,6 +5807,63 @@ export interface operations {
             };
         };
     };
+    startReading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    resume?: string;
+                    /** Format: binary */
+                    portfolio?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReadingStarted"];
+                };
+            };
+        };
+    };
+    turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeTurnRequest"];
+            };
+        };
+        responses: {
+            /** @description SSE. status · done · error 이벤트 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ChatStatus"] | components["schemas"]["IntakeTurnResult"] | components["schemas"]["ChatError"];
+                };
+            };
+        };
+    };
     submit: {
         parameters: {
             query: {
@@ -5637,6 +5875,8 @@ export interface operations {
                 consentAi: boolean;
                 /** @description 공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 받는다 */
                 content?: string;
+                /** @description 제출 전 파일 읽기 ID. 마감 뒤 늦은 제출을 받을 때 쓴다 */
+                readingId?: string;
             };
             header?: never;
             path: {
@@ -7040,6 +7280,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PublicPostingView"];
+                };
+            };
+        };
+    };
+    reading: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+                readingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ReadingStatus"];
                 };
             };
         };

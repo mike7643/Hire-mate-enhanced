@@ -419,11 +419,14 @@ export function FilePicker({
   value,
   error,
   onChange,
+  onRemove,
 }: {
   label: string
   value: File | null
   error: boolean
   onChange: (file: File | null) => void
+  /** 있으면 올린 파일 옆에 빼기 단추를 둔다 */
+  onRemove?: () => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
@@ -452,6 +455,11 @@ export function FilePicker({
           <Button type="button" variant="outline" size="sm" onClick={() => input.current?.click()}>
             변경
           </Button>
+          {onRemove && (
+            <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
+              빼기
+            </Button>
+          )}
         </div>
       ) : (
         <button

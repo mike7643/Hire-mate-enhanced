@@ -12,8 +12,17 @@ import {
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { EMPTY_SLOTS, LIMITS, type StructuredValues } from '@/features/apply/structured'
+import { sourceLabel } from '@/features/apply/intake'
+import { useSlotMark } from '@/features/apply/marks'
+import {
+  LIMITS,
+  localId,
+  newCard,
+  type CardSource,
+  type StructuredValues,
+} from '@/features/apply/structured'
 import type { SectionKind } from '@/features/posting/applicationForm'
+import { cn } from '@/lib/utils'
 
 type Name = FieldPath<StructuredValues>
 
@@ -33,33 +42,44 @@ export function SlotCards({ kind, skills }: { kind: SectionKind; skills: boolean
 
 function CareerCards() {
   const { control } = useFormContext<StructuredValues>()
-  const cards = useFieldArray({ control, name: 'careers' })
+  const cards = useFieldArray({ control, name: 'careers', keyName: 'key' })
   return (
-    <CardList
-      label="경력"
-      name="careers"
-      onAdd={() => cards.append(structuredClone(EMPTY_SLOTS.careers))}
-    >
+    <CardList label="경력" name="careers" onAdd={() => cards.append(newCard('careers'))}>
       {cards.fields.map((field, index) => {
         const title = `경력 ${index + 1}`
+        const manual = !field.source
         return (
-          <Card key={field.id} title={title} onRemove={() => cards.remove(index)}>
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
             <div className="grid grid-cols-2 gap-2">
               <TextSlot
                 label="회사"
                 aria={`${title} 회사`}
                 name={`careers.${index}.company`}
+                mark={`${field.id}.company`}
                 max={LIMITS.name}
               />
-              <TextSlot
+              <OptionalSlot
+                manual={manual}
                 label="직무"
                 aria={`${title} 직무`}
                 name={`careers.${index}.role`}
+                mark={`${field.id}.role`}
                 max={LIMITS.label}
               />
             </div>
-            <PeriodSlot title={title} base={`careers.${index}`} current="재직 중" />
-            <LinesSlot title={title} name={`careers.${index}.lines`} />
+            <PeriodSlot
+              title={title}
+              base={`careers.${index}`}
+              mark={`${field.id}.period`}
+              current="재직 중"
+            />
+            <LinesSlot title={title} card={field.id} name={`careers.${index}.lines`} />
           </Card>
         )
       })}
@@ -69,40 +89,54 @@ function CareerCards() {
 
 function ProjectCards({ skills }: { skills: boolean }) {
   const { control } = useFormContext<StructuredValues>()
-  const cards = useFieldArray({ control, name: 'projects' })
+  const cards = useFieldArray({ control, name: 'projects', keyName: 'key' })
   return (
-    <CardList
-      label="프로젝트"
-      name="projects"
-      onAdd={() => cards.append(structuredClone(EMPTY_SLOTS.projects))}
-    >
+    <CardList label="프로젝트" name="projects" onAdd={() => cards.append(newCard('projects'))}>
       {cards.fields.map((field, index) => {
         const title = `프로젝트 ${index + 1}`
+        const manual = !field.source
         return (
-          <Card key={field.id} title={title} onRemove={() => cards.remove(index)}>
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
             <TextSlot
               label="이름"
               aria={`${title} 이름`}
               name={`projects.${index}.name`}
+              mark={`${field.id}.name`}
               max={LIMITS.name}
             />
-            <PeriodSlot title={title} base={`projects.${index}`} current="진행 중" />
-            <div className="grid grid-cols-[1fr_120px] gap-2">
-              <TextSlot
+            <PeriodSlot
+              title={title}
+              base={`projects.${index}`}
+              mark={`${field.id}.period`}
+              current="진행 중"
+            />
+            <div className="flex flex-wrap items-end gap-2 [&>*:first-child]:flex-1">
+              <OptionalSlot
+                manual={manual}
                 label="소속"
                 aria={`${title} 소속`}
                 name={`projects.${index}.where`}
+                mark={`${field.id}.where`}
                 max={LIMITS.label}
               />
-              <TextSlot
+              <OptionalSlot
+                manual={manual}
                 label="인원"
                 aria={`${title} 인원`}
                 name={`projects.${index}.team`}
+                mark={`${field.id}.team`}
                 max={LIMITS.team}
+                className="w-[120px]"
               />
             </div>
-            <LinesSlot title={title} name={`projects.${index}.lines`} />
-            {skills && <SkillsSlot title={title} index={index} />}
+            <LinesSlot title={title} card={field.id} name={`projects.${index}.lines`} />
+            {skills && <SkillsSlot title={title} index={index} mark={`${field.id}.skills`} />}
           </Card>
         )
       })}
@@ -112,38 +146,51 @@ function ProjectCards({ skills }: { skills: boolean }) {
 
 function EducationCards() {
   const { control } = useFormContext<StructuredValues>()
-  const cards = useFieldArray({ control, name: 'education' })
+  const cards = useFieldArray({ control, name: 'education', keyName: 'key' })
   return (
-    <CardList
-      label="학력"
-      name="education"
-      onAdd={() => cards.append(structuredClone(EMPTY_SLOTS.education))}
-    >
+    <CardList label="학력" name="education" onAdd={() => cards.append(newCard('education'))}>
       {cards.fields.map((field, index) => {
         const title = `학력 ${index + 1}`
+        const manual = !field.source
         return (
-          <Card key={field.id} title={title} onRemove={() => cards.remove(index)}>
-            <div className="grid grid-cols-[1fr_1fr_120px] gap-2">
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
+            <div className="flex flex-wrap items-end gap-2 [&>*]:flex-1">
               <TextSlot
                 label="학교"
                 aria={`${title} 학교`}
                 name={`education.${index}.school`}
+                mark={`${field.id}.school`}
                 max={LIMITS.name}
               />
-              <TextSlot
+              <OptionalSlot
+                manual={manual}
                 label="전공"
                 aria={`${title} 전공`}
                 name={`education.${index}.major`}
+                mark={`${field.id}.major`}
                 max={LIMITS.name}
               />
-              <TextSlot
+              <OptionalSlot
+                manual={manual}
                 label="학위"
                 aria={`${title} 학위`}
                 name={`education.${index}.degree`}
+                mark={`${field.id}.degree`}
                 max={LIMITS.label}
               />
             </div>
-            <PeriodSlot title={title} base={`education.${index}`} current="재학 중" />
+            <PeriodSlot
+              title={title}
+              base={`education.${index}`}
+              mark={`${field.id}.period`}
+              current="재학 중"
+            />
           </Card>
         )
       })}
@@ -153,22 +200,25 @@ function EducationCards() {
 
 function CertificateCards() {
   const { control } = useFormContext<StructuredValues>()
-  const cards = useFieldArray({ control, name: 'certificates' })
+  const cards = useFieldArray({ control, name: 'certificates', keyName: 'key' })
   return (
-    <CardList
-      label="자격"
-      name="certificates"
-      onAdd={() => cards.append(structuredClone(EMPTY_SLOTS.certificates))}
-    >
+    <CardList label="자격" name="certificates" onAdd={() => cards.append(newCard('certificates'))}>
       {cards.fields.map((field, index) => {
         const title = `자격 ${index + 1}`
         return (
-          <Card key={field.id} title={title} onRemove={() => cards.remove(index)}>
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
             <div className="grid grid-cols-[1fr_140px] gap-2">
               <TextSlot
                 label="이름"
                 aria={`${title} 이름`}
                 name={`certificates.${index}.name`}
+                mark={`${field.id}.name`}
                 max={LIMITS.name}
               />
               <TextSlot
@@ -176,6 +226,7 @@ function CertificateCards() {
                 hint="YYYY.MM"
                 aria={`${title} 취득 시기`}
                 name={`certificates.${index}.date`}
+                mark={`${field.id}.date`}
                 max={7}
               />
             </div>
@@ -212,18 +263,27 @@ function CardList({
 }
 
 function Card({
+  id,
+  source,
   title,
   onRemove,
   children,
 }: {
+  id: string
+  source: CardSource | null
   title: string
   onRemove: () => void
   children: ReactNode
 }) {
+  const mark = useSlotMark(id)
+  const label = sourceLabel(source)
   return (
-    <div className="space-y-3 rounded-lg border p-3">
+    <div className={cn('space-y-3 rounded-lg border p-3', mark)}>
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-muted-foreground">{title}</span>
+        <span className="text-xs font-semibold text-muted-foreground">
+          {title}
+          {label && <span className="ml-2 font-normal">{label}</span>}
+        </span>
         <Button
           type="button"
           variant="ghost"
@@ -245,20 +305,27 @@ function TextSlot({
   hint,
   aria,
   name,
+  mark,
   max,
   disabled,
+  className,
+  onInput,
 }: {
   label: string
   hint?: string
   aria: string
   name: Name
+  mark?: string
   max: number
   disabled?: boolean
+  className?: string
+  onInput?: () => void
 }) {
   const { register, formState } = useFormContext<StructuredValues>()
   const error = message(formState.errors, name)
+  const marked = useSlotMark(mark)
   return (
-    <label className="block space-y-1">
+    <label className={cn('block space-y-1', className)}>
       <span className="text-xs text-muted-foreground">
         {label}
         {hint && <span className="ml-1 text-muted-foreground/70">{hint}</span>}
@@ -268,6 +335,8 @@ function TextSlot({
         aria-invalid={Boolean(error)}
         maxLength={max}
         disabled={disabled}
+        className={marked}
+        onInput={onInput}
         {...register(name)}
       />
       {error && <span className="block text-xs text-destructive">{error}</span>}
@@ -275,25 +344,60 @@ function TextSlot({
   )
 }
 
+/**
+ * 비어 있으면 숨기는 칸 (직무, 소속, 인원, 전공, 학위). 파일이나 대화로 채운 카드는 값이 없는 칸을 [+ 이름]으로 연다.
+ * 직접 추가한 카드(manual)는 처음부터 보인다. 한 번 연 칸은 값을 지워도 그대로 둔다
+ */
+function OptionalSlot({ manual, ...props }: { manual: boolean } & Parameters<typeof TextSlot>[0]) {
+  const [open, setOpen] = useState(manual)
+  const value = useWatch<StructuredValues>({ name: props.name })
+  if (!open && !value) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={`${props.aria} 추가`}
+        onClick={() => setOpen(true)}
+        className="text-muted-foreground"
+      >
+        <Plus className="size-4" />
+        {props.label}
+      </Button>
+    )
+  }
+  return <TextSlot {...props} onInput={() => setOpen(true)} />
+}
+
 function PeriodSlot({
   title,
   base,
+  mark,
   current,
 }: {
   title: string
   base: `careers.${number}` | `projects.${number}` | `education.${number}`
+  mark: string
   current: string
 }) {
   const { setValue, formState } = useFormContext<StructuredValues>()
   const checked = useWatch<StructuredValues>({ name: `${base}.current` }) === true
   return (
     <div className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
-      <TextSlot label="시작" hint="YYYY.MM" aria={`${title} 시작`} name={`${base}.start`} max={7} />
+      <TextSlot
+        label="시작"
+        hint="YYYY.MM"
+        aria={`${title} 시작`}
+        name={`${base}.start`}
+        mark={mark}
+        max={7}
+      />
       <TextSlot
         label="끝"
         hint="YYYY.MM"
         aria={`${title} 끝`}
         name={`${base}.end`}
+        mark={mark}
         max={7}
         disabled={checked}
       />
@@ -315,20 +419,26 @@ function PeriodSlot({
 
 function LinesSlot({
   title,
+  card,
   name,
 }: {
   title: string
+  card: string
   name: `careers.${number}.lines` | `projects.${number}.lines`
 }) {
   const { control } = useFormContext<StructuredValues>()
-  const lines = useFieldArray({ control, name })
+  const lines = useFieldArray({ control, name, keyName: 'key' })
   return (
     <div className="space-y-1.5">
       <span className="text-xs text-muted-foreground">한 일</span>
       {lines.fields.map((field, index) => (
-        <div key={field.id} className="flex items-start gap-1.5">
+        <div key={field.key} className="flex items-start gap-1.5">
           <div className="flex-1">
-            <LineInput aria={`${title} 한 일 ${index + 1}`} name={`${name}.${index}.value`} />
+            <LineInput
+              aria={`${title} 한 일 ${index + 1}`}
+              name={`${name}.${index}.value`}
+              mark={`${card}.${field.id}`}
+            />
           </div>
           <Button
             type="button"
@@ -347,7 +457,7 @@ function LinesSlot({
           variant="ghost"
           size="sm"
           aria-label={`${title} 한 일 추가`}
-          onClick={() => lines.append({ value: '' })}
+          onClick={() => lines.append({ id: localId('l'), value: '' })}
         >
           <Plus className="size-4" />줄 추가
         </Button>
@@ -356,15 +466,17 @@ function LinesSlot({
   )
 }
 
-function LineInput({ aria, name }: { aria: string; name: Name }) {
+function LineInput({ aria, name, mark }: { aria: string; name: Name; mark: string }) {
   const { register, formState } = useFormContext<StructuredValues>()
   const error = message(formState.errors, name)
+  const marked = useSlotMark(mark)
   return (
     <>
       <Input
         aria-label={aria}
         aria-invalid={Boolean(error)}
         maxLength={LIMITS.line}
+        className={marked}
         {...register(name)}
       />
       {error && <span className="block text-xs text-destructive">{error}</span>}
@@ -373,12 +485,13 @@ function LineInput({ aria, name }: { aria: string; name: Name }) {
 }
 
 /** 기술 · 도구 칩. Enter나 쉼표, 칸을 떠날 때 적은 이름을 칩으로 더한다 */
-function SkillsSlot({ title, index }: { title: string; index: number }) {
+function SkillsSlot({ title, index, mark }: { title: string; index: number; mark: string }) {
   const { setValue } = useFormContext<StructuredValues>()
   const skills = useWatch<StructuredValues, `projects.${number}.skills`>({
     name: `projects.${index}.skills`,
   })
   const [draft, setDraft] = useState('')
+  const marked = useSlotMark(mark)
   const set = (next: string[]) => setValue(`projects.${index}.skills`, next)
   const add = () => {
     const name = draft.trim()
@@ -389,7 +502,7 @@ function SkillsSlot({ title, index }: { title: string; index: number }) {
     set([...skills, name])
   }
   return (
-    <label className="block space-y-1">
+    <label className={cn('block space-y-1 rounded-md', marked)}>
       <span className="text-xs text-muted-foreground">기술 · 도구</span>
       {skills.length > 0 && (
         <span className="flex flex-wrap gap-1.5">
