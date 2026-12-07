@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { IntakeTurnResult, ReadingStatus } from '@/features/apply/intake'
 import { StructuredApplicationForm } from '@/features/apply/StructuredApplicationForm'
 import {
   DEFAULT_APPLICATION_FORM,
@@ -66,6 +67,38 @@ function posting(form: ApplicationFormSpec, blind = false): PublicPosting {
   }
 }
 
+const INTRO = '지원서를 같이 채워 볼게요.'
+const encoder = new TextEncoder()
+
+/** 이력서 한 장을 읽은 결과. 경력 하나이고 직무는 비어 있다 */
+const READ: ReadingStatus = {
+  status: 'DONE',
+  documents: [{ type: 'RESUME', pages: 2, read: true }],
+  slots: {
+    careers: [
+      {
+        id: 'c1',
+        company: '다온커머스',
+        role: null,
+        start: '2023.02',
+        end: null,
+        current: true,
+        lines: [{ id: 'l1', text: '정산 API 개발' }],
+        source: { kind: 'RESUME', pages: [1] },
+      },
+    ],
+    projects: [],
+    education: [],
+    certificates: [],
+  },
+  submitUntil: null,
+}
+
+type TurnBody = { readingId: string | null; input: Record<string, unknown> } & Record<
+  string,
+  unknown
+>
+
 let scrolled: string[] = []
 
 beforeEach(() => {
@@ -84,46 +117,79 @@ beforeEach(() => {
   )
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
-/** 지원서를 그린다. 보낸 요청 경로와 FormData에 넣은 값을 돌려준다 */
-function renderForm(form: ApplicationFormSpec, blind = false) {
+/**
+ * 지원서를 그린다. 보낸 요청(메서드와 경로), 확인 대화 요청 본문, FormData에 넣은 값을 돌려준다.
+ * 확인 대화는 turns를 차례로 답하고, 다 쓰면 첫 인사만 답한다
+ */
+function renderForm(
+  form: ApplicationFormSpec,
+  {
+    blind = false,
+    turns = [],
+    reading = READ,
+  }: { blind?: boolean; turns?: Partial<IntakeTurnResult>[]; reading?: ReadingStatus } = {},
+) {
   const requests: string[] = []
+  /** 확인 대화 요청 본문 */
+  const bodies: TurnBody[] = []
+  const queue = [...turns]
   const append = vi.spyOn(FormData.prototype, 'append')
   /** FormData에 넣은 이름과 값 */
   const appended = () => append.mock.calls as [string, unknown][]
-  vi.stubGlobal('fetch', (input: Request | string) => {
-    const url = typeof input === 'string' ? input : input.url
-    if (url.endsWith('/csrf')) {
-      return Promise.resolve(Response.json({ token: 'test', headerName: 'X-CSRF-TOKEN' }))
+  vi.stubGlobal('fetch', async (input: Request | string) => {
+    const request =
+      typeof input === 'string' ? new Request(new URL(input, 'http://localhost')) : input
+    const path = new URL(request.url).pathname
+    if (path.endsWith('/csrf')) return Response.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })
+    requests.push(`${request.method} ${path}`)
+    if (path.endsWith('/intake/turn')) {
+      bodies.push((await request.json()) as TurnBody)
+      const result: IntakeTurnResult = {
+        reply: '',
+        ops: [],
+        question: null,
+        remaining: 0,
+        resolved: [],
+        sessionLost: false,
+        ...(queue.shift() ?? { reply: INTRO }),
+      }
+      return new Response(encoder.encode(`event: done\ndata: ${JSON.stringify(result)}\n\n`), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
     }
-    requests.push(new URL(url, 'http://localhost').pathname)
-    if (url.includes('/school-check')) return Promise.resolve(Response.json({ documents: [] }))
-    return Promise.resolve(
-      Response.json(
-        {
-          applicationNo: 1,
-          name: '정유민',
-          companyName: '테스트 기업',
-          postingTitle: '백엔드 개발자',
-        },
-        { status: 201 },
-      ),
+    if (path.endsWith('/readings')) return Response.json({ readingId: 'r1' }, { status: 202 })
+    if (path.endsWith('/readings/r1')) return Response.json(reading)
+    if (path.endsWith('/school-check')) return Response.json({ documents: [] })
+    return Response.json(
+      {
+        applicationNo: 1,
+        name: '정유민',
+        companyName: '테스트 기업',
+        postingTitle: '백엔드 개발자',
+      },
+      { status: 201 },
     )
   })
   const onSubmitted = vi.fn()
+  const onStarted = vi.fn()
   render(
     <QueryClientProvider client={new QueryClient()}>
       <StructuredApplicationForm
         posting={posting(form, blind)}
         form={form}
         onSubmitted={onSubmitted}
+        onStarted={onStarted}
       />
     </QueryClientProvider>,
   )
-  return { requests, appended, onSubmitted }
+  /** 지원서 접수 요청만 */
+  const submits = () => requests.filter((request) => request.includes('/applications'))
+  return { requests, submits, bodies, appended, onSubmitted, onStarted }
 }
 
 function fillBasicAndConsent() {
@@ -134,8 +200,20 @@ function fillBasicAndConsent() {
   fireEvent.click(screen.getByRole('checkbox', { name: 'AI 활용 안내를 확인했습니다.' }))
 }
 
+/** 1단계를 채우고 지원서 작성으로 넘어가 첫 인사를 기다린다 */
+async function toWriting(reply = INTRO) {
+  fillBasicAndConsent()
+  fireEvent.click(screen.getByRole('button', { name: '다음' }))
+  expect(await screen.findByText(reply)).toBeInTheDocument()
+}
+
 function type(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
+}
+
+function say(text: string) {
+  type('AI 확인 입력', text)
+  fireEvent.keyDown(screen.getByLabelText('AI 확인 입력'), { key: 'Enter' })
 }
 
 function submit() {
@@ -147,8 +225,32 @@ function sentContent(appended: () => [string, unknown][]) {
   return JSON.parse(String(content)) as Record<string, unknown>
 }
 
+const pdf = () => new File(['%PDF'], '이력서.pdf', { type: 'application/pdf' })
+
+/** 이력서를 고르고 읽기 상태를 한 번 본 뒤까지 기다린다 */
+async function readResume() {
+  fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+  expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+}
+
 describe('공통 칸 지원서', () => {
-  it('구성 순서대로 켠 칸만 보인다', () => {
+  it('기본 정보와 동의를 마쳐야 지원서 작성으로 넘어가고, 넘어가면 확인 대화를 연다', async () => {
+    const { requests, onStarted } = renderForm(spec())
+    const steps = within(screen.getByRole('list', { name: '단계' }))
+    fireEvent.click(screen.getByRole('button', { name: '다음' }))
+
+    expect((await screen.findAllByText('입력이 필요해요')).length).toBeGreaterThan(0)
+    expect(steps.getByText('정보 입력과 동의')).toHaveAttribute('aria-current', 'step')
+    expect(requests).toEqual([])
+
+    await toWriting()
+    expect(steps.getByText('지원서 작성')).toHaveAttribute('aria-current', 'step')
+    expect(onStarted).toHaveBeenCalled()
+    expect(requests).toEqual(['POST /api/public/postings/posting-1/intake/turn'])
+  })
+
+  it('구성 순서대로 켠 칸만 보인다', async () => {
     renderForm(
       spec({
         sections: [
@@ -159,6 +261,7 @@ describe('공통 칸 지원서', () => {
         ],
       }),
     )
+    await toWriting()
 
     const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent ?? '')
     const order = ['프로젝트', '경력', '자격'].map((label) =>
@@ -167,18 +270,11 @@ describe('공통 칸 지원서', () => {
     expect(order).not.toContain(-1)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(titles.some((title) => title.startsWith('학력'))).toBe(false)
-    const progress = within(screen.getByRole('complementary'))
-      .getAllByRole('listitem')
-      .map((item) => item.textContent ?? '')
-    expect(progress.findIndex((item) => item.startsWith('프로젝트'))).toBeLessThan(
-      progress.findIndex((item) => item.startsWith('경력')),
-    )
-    expect(progress.some((item) => item.startsWith('학력'))).toBe(false)
   })
 
   it('채운 칸과 문항 답을 content로 보내고 이력서 · 자기소개서 파일은 보내지 않는다', async () => {
-    const { appended, requests, onSubmitted } = renderForm(spec())
-    fillBasicAndConsent()
+    const { appended, submits, onSubmitted } = renderForm(spec())
+    await toWriting()
     fireEvent.click(screen.getByRole('button', { name: '경력 추가' }))
     type('경력 1 회사', '한빛정보시스템')
     type('경력 1 직무', '백엔드 개발')
@@ -189,7 +285,7 @@ describe('공통 칸 지원서', () => {
     submit()
 
     await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
-    expect(requests).toEqual(['/api/public/postings/posting-1/applications'])
+    expect(submits()).toEqual(['POST /api/public/postings/posting-1/applications'])
     expect(sentContent(appended)).toEqual({
       careers: [
         {
@@ -198,6 +294,7 @@ describe('공통 칸 지원서', () => {
           start: '2021.03',
           end: null,
           lines: ['주문 서버 개발'],
+          source: null,
         },
       ],
       projects: [],
@@ -208,11 +305,12 @@ describe('공통 칸 지원서', () => {
     const names = appended().map(([name]) => name)
     expect(names).not.toContain('resume')
     expect(names).not.toContain('coverLetter')
+    expect(names).not.toContain('readingId')
   })
 
   it('프로젝트의 기술 · 도구와 진행 중을 보낸다', async () => {
     const { appended, onSubmitted } = renderForm(spec())
-    fillBasicAndConsent()
+    await toWriting()
     fireEvent.click(screen.getByRole('button', { name: '프로젝트 추가' }))
     type('프로젝트 1 이름', '정산 배치 재작성')
     type('프로젝트 1 시작', '2024.01')
@@ -232,12 +330,13 @@ describe('공통 칸 지원서', () => {
         team: null,
         lines: [],
         skills: ['Kafka'],
+        source: null,
       },
     ])
   })
 
   it('필수 칸을 비우고 제출하면 보내지 않고 그 칸으로 이동한다', async () => {
-    const { requests } = renderForm(
+    const { submits } = renderForm(
       spec({
         sections: [
           section('CAREER', { required: true }),
@@ -247,28 +346,30 @@ describe('공통 칸 지원서', () => {
         ],
       }),
     )
-    fillBasicAndConsent()
+    await toWriting()
+    expect(screen.getByText('빈 필수 칸 2개')).toBeInTheDocument()
     type('지원 동기', '답')
+    expect(screen.getByText('빈 필수 칸 1개')).toBeInTheDocument()
     submit()
 
     const career = document.getElementById('apply-career')!
     expect(await within(career).findByText('필수 항목이에요.')).toBeInTheDocument()
-    expect(scrolled[0]).toBe('apply-career')
-    expect(requests).toEqual([])
+    expect(scrolled.at(-1)).toBe('apply-career')
+    expect(submits()).toEqual([])
   })
 
   it('문항 답이 길이를 넘으면 알리고 제출하지 않는다', async () => {
-    const { requests } = renderForm(spec())
-    fillBasicAndConsent()
+    const { submits } = renderForm(spec())
+    await toWriting()
     type('지원 동기', '가'.repeat(501))
 
     expect(screen.getByText('500자까지 쓸 수 있어요.')).toBeInTheDocument()
     submit()
-    await waitFor(() => expect(scrolled[0]).toBe('apply-answers'))
-    expect(requests).toEqual([])
+    await waitFor(() => expect(scrolled.at(-1)).toBe('apply-answers'))
+    expect(submits()).toEqual([])
   })
 
-  it('기술 · 도구 칸은 구성에서 켠 때만 보인다', () => {
+  it('기술 · 도구 칸은 구성에서 켠 때만 보인다', async () => {
     renderForm(
       spec({
         sections: [
@@ -279,6 +380,7 @@ describe('공통 칸 지원서', () => {
         ],
       }),
     )
+    await toWriting()
     fireEvent.click(screen.getByRole('button', { name: '프로젝트 추가' }))
 
     expect(screen.getByLabelText('프로젝트 1 이름')).toBeInTheDocument()
@@ -291,53 +393,245 @@ describe('공통 칸 지원서', () => {
     expect(screen.queryByLabelText('포트폴리오 파일')).not.toBeInTheDocument()
   })
 
-  it('파일 칸에 올린 파일은 원본으로만 남는다고 알린다', () => {
-    renderForm(spec())
-    expect(
-      screen.getByText('올린 파일은 원본으로 보관해요. 경력과 프로젝트는 위 칸에 적어 주세요.'),
-    ).toBeInTheDocument()
-  })
-
   it('파일이 필수면 하나 이상 올려야 제출한다', async () => {
-    const { requests } = renderForm(spec({ files: 'REQUIRED' }))
-    fillBasicAndConsent()
+    const { submits } = renderForm(spec({ files: 'REQUIRED' }))
+    await toWriting()
     type('지원 동기', '답')
     submit()
 
     expect(
       await screen.findByText('이력서나 포트폴리오 파일을 하나 이상 올려 주세요.'),
     ).toBeInTheDocument()
-    expect(requests).toEqual([])
+    expect(submits()).toEqual([])
   })
 
   it('블라인드 공고는 올린 파일이 있을 때만 학교 이름을 확인한다', async () => {
-    const withoutFile = renderForm(spec(), true)
-    fillBasicAndConsent()
+    const withoutFile = renderForm(spec(), { blind: true })
+    await toWriting()
     type('지원 동기', '답')
     submit()
     await waitFor(() => expect(withoutFile.onSubmitted).toHaveBeenCalled())
-    expect(withoutFile.requests).toEqual(['/api/public/postings/posting-1/applications'])
+    expect(withoutFile.submits()).toEqual(['POST /api/public/postings/posting-1/applications'])
   })
 
   it('블라인드 공고에 파일을 올리면 제출 전에 학교 이름을 확인한다', async () => {
-    const result = renderForm(spec(), true)
-    fillBasicAndConsent()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const result = renderForm(spec(), { blind: true })
+    await toWriting()
     type('지원 동기', '답')
-    const pdf = new File(['%PDF'], '이력서.pdf', { type: 'application/pdf' })
-    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf] } })
+    await readResume()
+    expect(await screen.findByDisplayValue('다온커머스')).toBeInTheDocument()
     submit()
     await waitFor(() => expect(result.onSubmitted).toHaveBeenCalled())
-    expect(result.requests).toEqual([
-      '/api/public/postings/posting-1/applications/school-check',
-      '/api/public/postings/posting-1/applications',
+    expect(result.submits()).toEqual([
+      'POST /api/public/postings/posting-1/applications/school-check',
+      'POST /api/public/postings/posting-1/applications',
     ])
-    expect(result.appended()).toContainEqual(['resume', pdf])
+    expect(result.appended()).toContainEqual(['resume', expect.any(File)])
   })
 
-  it('기본 구성의 회사 문항을 모두 보인다', () => {
+  it('기본 구성의 회사 문항을 모두 보인다', async () => {
     renderForm(DEFAULT_APPLICATION_FORM)
+    await toWriting()
     for (const question of DEFAULT_APPLICATION_FORM.questions) {
       expect(screen.getByLabelText(question.text)).toBeInTheDocument()
     }
+  })
+})
+
+describe('올린 파일 읽기와 확인 대화', () => {
+  const asked: Partial<IntakeTurnResult> = {
+    reply:
+      '이력서 2쪽을 읽고 왼쪽처럼 정리했어요. 읽기 애매한 곳이 1군데 있어서 하나씩 여쭤볼게요.',
+    question: {
+      id: 'd1',
+      text: '다온커머스 입사 시기가 언제인가요?',
+      quote: { label: '이력서 1쪽', text: '2023.02 ~ 현재' },
+      options: ['2023.02', '2023.03'],
+      free: true,
+      multiple: false,
+      targets: ['c1.period'],
+      index: 1,
+      total: 1,
+    },
+    remaining: 1,
+  }
+
+  it('읽는 동안 칸과 제출을 잠그고, 끝나면 칸을 채운 뒤 질문을 띄운다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { bodies, appended, onSubmitted } = renderForm(spec(), {
+      turns: [{ reply: INTRO }, asked],
+    })
+    await toWriting()
+    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+
+    expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '제출하기' })).toBeDisabled()
+    expect(screen.getByLabelText('AI 확인 입력')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '경력 추가' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('지원 동기')).toBeEnabled()
+
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(await screen.findByText(asked.reply!)).toBeInTheDocument()
+    expect(screen.getByLabelText('경력 1 회사')).toHaveValue('다온커머스')
+    expect(screen.getByText('이력서 1쪽')).toBeInTheDocument()
+    // 값이 없는 직무는 숨기고 추가 단추로 연다
+    expect(screen.queryByLabelText('경력 1 직무')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '경력 1 직무 추가' }))
+    expect(screen.getByLabelText('경력 1 직무')).toBeInTheDocument()
+
+    expect(bodies[1]).toMatchObject({ readingId: 'r1', input: { kind: 'START' } })
+    const card = within(screen.getByRole('region', { name: '질문' }))
+    expect(card.getByText('1/1')).toBeInTheDocument()
+    expect(card.getByText('원문 · 이력서 1쪽')).toBeInTheDocument()
+    expect(screen.getByLabelText('경력 1 시작')).toHaveClass('ring-ai')
+    expect(screen.getByText('남은 질문 1개 · 빈 필수 칸 1개')).toBeInTheDocument()
+    type('지원 동기', '답')
+    submit()
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+    expect(appended()).toContainEqual(['readingId', 'r1'])
+    expect((sentContent(appended).careers as unknown[])[0]).toMatchObject({
+      company: '다온커머스',
+      start: '2023.02',
+      end: null,
+      lines: ['정산 API 개발'],
+      source: { kind: 'RESUME', pages: [1] },
+    })
+  })
+
+  it('질문 카드의 번호를 누르면 고른 번호를 보내고 AI가 바꾼 칸을 초록으로 보인다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { bodies } = renderForm(spec(), {
+      turns: [
+        { reply: INTRO },
+        asked,
+        {
+          reply: '고쳤어요.',
+          ops: [{ op: 'set', card: 'c1', field: 'start', value: '2023.03' }],
+          resolved: ['d1'],
+        },
+      ],
+    })
+    await toWriting()
+    await readResume()
+    fireEvent.click(await screen.findByRole('button', { name: /2023\.03/ }))
+
+    expect(await screen.findByText('고쳤어요.')).toBeInTheDocument()
+    expect(bodies[2]).toMatchObject({ input: { kind: 'PICK', choices: [2] } })
+    expect(screen.getByText('2. 2023.03')).toBeInTheDocument()
+    expect(screen.getByLabelText('경력 1 시작')).toHaveValue('2023.03')
+    expect(screen.getByLabelText('경력 1 시작')).toHaveClass('bg-pass')
+    expect(screen.queryByRole('region', { name: '질문' })).not.toBeInTheDocument()
+  })
+
+  it('칸에 이미 내용이 있으면 파일 내용으로 바꿀지 묻는다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderForm(spec())
+    await toWriting()
+    fireEvent.click(screen.getByRole('button', { name: '경력 추가' }))
+    type('경력 1 회사', '한빛정보시스템')
+    type('지원 동기', '그대로 둘 답')
+    await readResume()
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(
+      within(dialog).getByText('경력 · 프로젝트 · 학력 · 자격 칸을 파일 내용으로 바꿀까요?'),
+    ).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))
+
+    await waitFor(() => expect(screen.getByLabelText('경력 1 회사')).toHaveValue('다온커머스'))
+    expect(screen.queryByLabelText('경력 2 회사')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('지원 동기')).toHaveValue('그대로 둘 답')
+  })
+
+  it('파일을 빼면 칸은 두고 그 파일에서 온 카드의 출처만 지운다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { appended, onSubmitted } = renderForm(spec())
+    await toWriting()
+    await readResume()
+    expect(await screen.findByText('이력서 1쪽')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '빼기' }))
+    expect(screen.queryByText('이력서 1쪽')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('경력 1 회사')).toHaveValue('다온커머스')
+    type('지원 동기', '답')
+    submit()
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+    expect((sentContent(appended).careers as { source: unknown }[])[0].source).toBeNull()
+  })
+
+  it('읽지 못하면 알리고 대화나 직접 입력으로 채우게 한다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderForm(spec(), { reading: { ...READ, status: 'FAILED', documents: [], slots: null } })
+    await toWriting()
+    await readResume()
+
+    expect(
+      await screen.findByText('파일을 읽지 못했어요. 대화나 직접 입력으로 채워 주세요.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText(INTRO)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '경력 추가' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '제출하기' })).toBeEnabled()
+  })
+
+  it('대화로 채운 카드는 출처를 대화로 적는다', async () => {
+    const { bodies } = renderForm(spec(), {
+      turns: [
+        { reply: INTRO },
+        {
+          reply: '경력에 넣었어요.',
+          ops: [
+            {
+              op: 'addCard',
+              career: {
+                id: 'c1',
+                company: '다온커머스',
+                role: '서버 개발',
+                start: '2023.03',
+                end: null,
+                current: true,
+                lines: [],
+                source: { kind: 'CHAT', pages: [] },
+              },
+            },
+          ],
+        },
+      ],
+    })
+    await toWriting()
+    type('지원 동기', '쓰던 답')
+    say('다온커머스에서 2023년 3월부터 서버 개발해요')
+
+    expect(await screen.findByText('경력에 넣었어요.')).toBeInTheDocument()
+    expect(bodies[1]).toMatchObject({
+      input: { kind: 'MESSAGE', text: '다온커머스에서 2023년 3월부터 서버 개발해요' },
+      answers: [{ questionId: 'q1', text: '쓰던 답' }],
+    })
+    expect(screen.getByLabelText('경력 1 회사')).toHaveValue('다온커머스')
+    expect(screen.getByText('대화')).toBeInTheDocument()
+  })
+
+  it('대화를 잃었으면 답한 질문을 빼고 다시 연 뒤 보낸 글을 다시 보낸다', async () => {
+    const { bodies } = renderForm(spec(), {
+      turns: [
+        { reply: INTRO },
+        { sessionLost: true },
+        { reply: '다시 연 인사' },
+        { reply: '알겠어요.' },
+      ],
+    })
+    await toWriting()
+    say('안녕하세요')
+
+    expect(await screen.findByText('알겠어요.')).toBeInTheDocument()
+    expect(bodies.map((body) => body.input)).toEqual([
+      { kind: 'START' },
+      { kind: 'MESSAGE', text: '안녕하세요' },
+      { kind: 'START', resolved: [] },
+      { kind: 'MESSAGE', text: '안녕하세요' },
+    ])
+    expect(screen.queryByText('다시 연 인사')).not.toBeInTheDocument()
   })
 })

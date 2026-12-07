@@ -17,6 +17,8 @@ export type ApplicationInput = {
   photo: File | null
   /** 공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 보낸다 */
   content?: string
+  /** 제출 전에 올린 파일을 AI가 읽은 기록. 마감 뒤 늦은 제출을 받을 때 서버가 본다 */
+  readingId?: string | null
 }
 
 /** 지원서 접수 실패를 지원자에게 보일 글 */
@@ -43,6 +45,7 @@ export function useSubmitApplication(postingId: string) {
       if (input.coverLetter) form.append('coverLetter', input.coverLetter)
       if (input.portfolio) form.append('portfolio', input.portfolio)
       if (input.photo) form.append('photo', input.photo)
+      if (input.readingId) form.append('readingId', input.readingId)
       return unwrap(
         api.POST('/api/public/postings/{postingId}/applications', {
           params: {

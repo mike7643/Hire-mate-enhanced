@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest'
+
+import { applyOps, sourceLabel, type IntakeOp } from '@/features/apply/intake'
+import type { StructuredValues } from '@/features/apply/structured'
+import type { ApplicationFormSpec } from '@/features/posting/applicationForm'
+
+const form: ApplicationFormSpec = {
+  sections: [
+    { kind: 'CAREER', enabled: true, required: false, skills: false },
+    { kind: 'PROJECT', enabled: true, required: false, skills: true },
+    { kind: 'EDUCATION', enabled: false, required: false, skills: false },
+    { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
+  ],
+  files: 'OPTIONAL',
+  questions: [{ id: 'q1', text: '지원 동기', maxLength: 500 }],
+}
+
+type Values = Pick<
+  StructuredValues,
+  'careers' | 'projects' | 'education' | 'certificates' | 'answers'
+>
+
+function values(): Values {
+  return {
+    careers: [
+      {
+        id: 'c1',
+        source: { kind: 'RESUME', pages: [1] },
+        company: '다온커머스',
+        role: '',
+        start: '2023.02',
+        end: '',
+        current: true,
+        lines: [
+          { id: 'l1', value: '정산 API 개발' },
+          { id: 'l2', value: '결제 배치 운영' },
+        ],
+      },
+    ],
+    projects: [
+      {
+        id: 'c2',
+        source: null,
+        name: '정산 배치 재작성',
+        where: '',
+        team: '',
+        start: '2024.01',
+        end: '2024.06',
+        current: false,
+        lines: [],
+        skills: ['Kafka'],
+      },
+    ],
+    education: [],
+    certificates: [],
+    answers: [{ questionId: 'q1', text: '' }],
+  }
+}
+
+describe('칸 변경 적용', () => {
+  it('값을 바꾸고 바뀐 곳을 카드 ID와 칸 이름으로 알린다', () => {
+    const result = applyOps(
+      values(),
+      [
+        { op: 'set', card: 'c1', field: 'start', value: '2023.03' },
+        { op: 'set', card: 'c1', field: 'role', value: '서버 개발' },
+        { op: 'setLine', card: 'c1', line: 'l1', text: '정산 API 설계와 개발' },
+        { op: 'addSkill', card: 'c2', skill: 'Redis' },
+        { op: 'setAnswer', questionId: 'q1', text: '정산을 다시 만든 경험을 살리고 싶어요.' },
+      ],
+      form,
+    )
+
+    expect(result.values.careers[0]).toMatchObject({ start: '2023.03', role: '서버 개발' })
+    expect(result.values.careers[0].lines[0].value).toBe('정산 API 설계와 개발')
+    expect(result.values.projects[0].skills).toEqual(['Kafka', 'Redis'])
+    expect(result.values.answers[0].text).toBe('정산을 다시 만든 경험을 살리고 싶어요.')
+    expect(result.changed).toEqual(['c1.period', 'c1.role', 'c1.l1', 'c2.skills', 'answers.q1'])
+    expect([...result.touched].sort()).toEqual(['answers', 'careers', 'projects'])
+  })
+
+  it('형식이 틀리거나 끝이 시작보다 앞서는 기간, 빈 이름은 바꾸지 않는다', () => {
+    const before = values()
+    const result = applyOps(
+      before,
+      [
+        { op: 'set', card: 'c1', field: 'start', value: '2023-03' },
+        { op: 'set', card: 'c2', field: 'end', value: '2023.12' },
+        { op: 'set', card: 'c1', field: 'company', value: ' ' },
+        { op: 'set', card: 'c1', field: 'unknown', value: '값' },
+      ],
+      form,
+    )
+
+    expect(result.values.careers[0].start).toBe('2023.02')
+    expect(result.values.projects[0].end).toBe('2024.06')
+    expect(result.values.careers[0].company).toBe('다온커머스')
+    expect(result.changed).toEqual([])
+    expect(before.careers[0].start).toBe('2023.02')
+  })
+
+  it('끝을 적으면 재직 중을 풀고, 재직 중으로 바꾸면 끝을 비운다', () => {
+    const ended = applyOps(
+      values(),
+      [{ op: 'set', card: 'c1', field: 'end', value: '2024.08' }],
+      form,
+    )
+    expect(ended.values.careers[0]).toMatchObject({ end: '2024.08', current: false })
+
+    const current = applyOps(values(), [{ op: 'setCurrent', card: 'c2', current: true }], form)
+    expect(current.values.projects[0]).toMatchObject({ end: '', current: true })
+  })
+
+  it('지원자가 그사이 지운 카드나 줄을 가리키는 변경은 건너뛴다', () => {
+    const result = applyOps(
+      values(),
+      [
+        { op: 'set', card: 'c9', field: 'company', value: '한빛' },
+        { op: 'setLine', card: 'c1', line: 'l9', text: '없는 줄' },
+      ],
+      form,
+    )
+    expect(result.values).toEqual(values())
+    expect(result.changed).toEqual([])
+  })
+
+  it('줄을 다른 카드로 옮기고, 지우기는 바뀐 곳에 넣지 않는다', () => {
+    const result = applyOps(
+      values(),
+      [
+        { op: 'moveLine', card: 'c1', line: 'l2', to: 'c2' },
+        { op: 'removeLine', card: 'c1', line: 'l1' },
+      ],
+      form,
+    )
+
+    expect(result.values.careers[0].lines).toEqual([])
+    expect(result.values.projects[0].lines).toEqual([{ id: 'l2', value: '결제 배치 운영' }])
+    expect(result.changed).toEqual(['c2.l2'])
+  })
+
+  it('카드를 더하되 꺼진 칸이나 이미 있는 ID는 넣지 않는다', () => {
+    const career: NonNullable<IntakeOp['career']> = {
+      id: 'c3',
+      company: '한빛정보시스템',
+      role: null,
+      start: '2021.03',
+      end: '2022.12',
+      current: false,
+      lines: [{ id: 'l3', text: '주문 서버 개발' }],
+      source: { kind: 'CHAT', pages: [] },
+    }
+    const result = applyOps(
+      values(),
+      [
+        { op: 'addCard', career },
+        { op: 'addCard', career: { ...career, id: 'c1' } },
+        {
+          op: 'addCard',
+          education: {
+            id: 'c4',
+            school: '한빛대학교',
+            major: null,
+            degree: null,
+            start: null,
+            end: null,
+            current: false,
+            source: { kind: 'CHAT', pages: [] },
+          },
+        },
+      ],
+      form,
+    )
+
+    expect(result.values.careers.map((card) => card.id)).toEqual(['c1', 'c3'])
+    expect(result.values.careers[1]).toMatchObject({
+      company: '한빛정보시스템',
+      role: '',
+      lines: [{ id: 'l3', value: '주문 서버 개발' }],
+      source: { kind: 'CHAT', pages: [] },
+    })
+    expect(result.values.education).toEqual([])
+    expect(result.changed).toEqual(['c3'])
+  })
+
+  it('기술 · 도구가 꺼진 공고에는 기술을 넣지 않는다', () => {
+    const off: ApplicationFormSpec = {
+      ...form,
+      sections: form.sections.map((section) => ({ ...section, skills: false })),
+    }
+    const result = applyOps(values(), [{ op: 'addSkill', card: 'c2', skill: 'Redis' }], off)
+    expect(result.values.projects[0].skills).toEqual(['Kafka'])
+  })
+})
+
+describe('출처 글', () => {
+  it('파일과 쪽, 대화를 적는다', () => {
+    expect(sourceLabel(null)).toBe('')
+    expect(sourceLabel({ kind: 'CHAT', pages: [] })).toBe('대화')
+    expect(sourceLabel({ kind: 'RESUME', pages: [1] })).toBe('이력서 1쪽')
+    expect(sourceLabel({ kind: 'PORTFOLIO', pages: [5, 3, 4] })).toBe('포트폴리오 3–5쪽')
+    expect(sourceLabel({ kind: 'PORTFOLIO', pages: [2, 7] })).toBe('포트폴리오 2, 7쪽')
+    expect(sourceLabel({ kind: 'RESUME', pages: [] })).toBe('이력서')
+  })
+})

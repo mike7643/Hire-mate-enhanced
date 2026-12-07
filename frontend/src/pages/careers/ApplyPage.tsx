@@ -13,6 +13,8 @@ export function ApplyPage() {
   const { postingId = '' } = useParams()
   const posting = usePublicPosting(postingId)
   const [submitted, setSubmitted] = useState<{ applicationNo: number; name: string } | null>(null)
+  // 지원서 작성(2단계)을 시작한 뒤에는 공고가 마감돼도 지원서를 내리지 않는다. 늦은 제출은 서버가 가린다
+  const [started, setStarted] = useState(false)
   const postingPath = `/careers/${postingId}`
 
   if (!posting.data) {
@@ -45,7 +47,7 @@ export function ApplyPage() {
               <Link to={postingPath}>공고로 돌아가기</Link>
             </Button>
           </div>
-        ) : posting.data.state !== 'OPEN' ? (
+        ) : posting.data.state !== 'OPEN' && !started ? (
           <div className="py-16 text-center">
             <h1 className="text-xl font-bold">지원서</h1>
             <p className="mt-2 text-sm text-muted-foreground">지금은 지원 접수 기간이 아니에요.</p>
@@ -59,6 +61,7 @@ export function ApplyPage() {
                 posting={posting.data}
                 form={posting.data.applicationForm}
                 onSubmitted={setSubmitted}
+                onStarted={() => setStarted(true)}
               />
             ) : (
               <ApplicationForm posting={posting.data} onSubmitted={setSubmitted} />

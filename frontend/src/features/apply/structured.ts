@@ -2,6 +2,9 @@ import { z } from 'zod'
 
 import type { ApplicationFormSpec, SectionKind } from '@/features/posting/applicationForm'
 
+/** 카드 하나의 출처. 파일이면 그 파일의 쪽(1부터), 대화면 CHAT이다. 직접 추가한 카드는 출처가 없다(null) */
+export type CardSource = { kind: 'RESUME' | 'PORTFOLIO' | 'CHAT'; pages: number[] }
+
 /** 공통 칸 지원서(backend ApplicationContent) 요청 JSON. 문항 글은 서버가 공고 구성에서 채운다 */
 export type ApplicationContent = {
   careers: {
@@ -10,6 +13,7 @@ export type ApplicationContent = {
     start: string | null
     end: string | null
     lines: string[]
+    source: CardSource | null
   }[]
   projects: {
     name: string
@@ -19,6 +23,7 @@ export type ApplicationContent = {
     team: string | null
     lines: string[]
     skills: string[]
+    source: CardSource | null
   }[]
   education: {
     school: string
@@ -26,9 +31,50 @@ export type ApplicationContent = {
     degree: string | null
     start: string | null
     end: string | null
+    source: CardSource | null
   }[]
-  certificates: { name: string; date: string | null }[]
+  certificates: { name: string; date: string | null; source: CardSource | null }[]
   answers: { questionId: string; text: string }[]
+}
+
+/**
+ * 지원서를 쓰는 동안 칸 값(확인 대화가 주고받는 모양). 카드와 한 일 줄마다 짧은 ID가 붙고,
+ * 빈 값은 null, 재직 중이면 끝이 null이다. 제출할 때는 ID를 빼고 ApplicationContent로 보낸다
+ */
+export type IntakeSlots = {
+  careers: {
+    id: string
+    company: string
+    role: string | null
+    start: string | null
+    end: string | null
+    current: boolean
+    lines: { id: string; text: string }[]
+    source: CardSource | null
+  }[]
+  projects: {
+    id: string
+    name: string
+    where: string | null
+    team: string | null
+    start: string | null
+    end: string | null
+    current: boolean
+    lines: { id: string; text: string }[]
+    skills: string[]
+    source: CardSource | null
+  }[]
+  education: {
+    id: string
+    school: string
+    major: string | null
+    degree: string | null
+    start: string | null
+    end: string | null
+    current: boolean
+    source: CardSource | null
+  }[]
+  certificates: { id: string; name: string; date: string | null; source: CardSource | null }[]
 }
 
 /** 칸 종류마다 폼 값의 이름. backend ApplicationContent의 필드 이름과 같다 */
@@ -59,19 +105,26 @@ export function tooLong(max: number) {
   return `${max}자까지 쓸 수 있어요.`
 }
 
-const line = z.object({ value: z.string() })
+const line = z.object({ id: z.string(), value: z.string() })
 const period = { start: z.string(), end: z.string(), current: z.boolean() }
 const file = z.instanceof(File).nullable()
+const card = {
+  id: z.string(),
+  source: z
+    .object({ kind: z.enum(['RESUME', 'PORTFOLIO', 'CHAT']), pages: z.array(z.number()) })
+    .nullable(),
+}
 
 const shape = z.object({
   name: z.string().trim().min(1).max(100),
   email: z.email(),
   phone: z.string().regex(/^[0-9+\-() ]{9,20}$/),
   careers: z.array(
-    z.object({ company: z.string(), role: z.string(), ...period, lines: z.array(line) }),
+    z.object({ ...card, company: z.string(), role: z.string(), ...period, lines: z.array(line) }),
   ),
   projects: z.array(
     z.object({
+      ...card,
       name: z.string(),
       where: z.string(),
       team: z.string(),
@@ -81,9 +134,9 @@ const shape = z.object({
     }),
   ),
   education: z.array(
-    z.object({ school: z.string(), major: z.string(), degree: z.string(), ...period }),
+    z.object({ ...card, school: z.string(), major: z.string(), degree: z.string(), ...period }),
   ),
-  certificates: z.array(z.object({ name: z.string(), date: z.string() })),
+  certificates: z.array(z.object({ ...card, name: z.string(), date: z.string() })),
   answers: z.array(z.object({ questionId: z.string(), text: z.string() })),
   resume: file,
   portfolio: file,
@@ -180,20 +233,45 @@ export function emptyValues(form: ApplicationFormSpec): StructuredValues {
   }
 }
 
-export const EMPTY_SLOTS = {
-  careers: { company: '', role: '', start: '', end: '', current: false, lines: [{ value: '' }] },
-  projects: {
-    name: '',
-    where: '',
-    team: '',
-    start: '',
-    end: '',
-    current: false,
-    lines: [{ value: '' }],
-    skills: [] as string[],
-  },
-  education: { school: '', major: '', degree: '', start: '', end: '', current: false },
-  certificates: { name: '', date: '' },
+let sequence = 0
+
+/**
+ * 화면에서 만든 카드(c)와 한 일 줄(l)의 ID. 파일 읽기와 대화가 만든 ID(c1, l3)와 겹치지 않게 u를 붙인다
+ */
+export function localId(prefix: 'c' | 'l') {
+  sequence += 1
+  return `${prefix}u${sequence}`
+}
+
+type Slots = Pick<StructuredValues, SlotKey>
+export type SlotKey = 'careers' | 'projects' | 'education' | 'certificates'
+
+/** 직접 추가하는 빈 카드. 출처가 없다 */
+export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
+  const period = { start: '', end: '', current: false }
+  const cards = {
+    careers: {
+      id: localId('c'),
+      source: null,
+      company: '',
+      role: '',
+      ...period,
+      lines: [{ id: localId('l'), value: '' }],
+    },
+    projects: {
+      id: localId('c'),
+      source: null,
+      name: '',
+      where: '',
+      team: '',
+      ...period,
+      lines: [{ id: localId('l'), value: '' }],
+      skills: [],
+    },
+    education: { id: localId('c'), source: null, school: '', major: '', degree: '', ...period },
+    certificates: { id: localId('c'), source: null, name: '', date: '' },
+  } satisfies { [Key in SlotKey]: Slots[Key][number] }
+  return cards[key]
 }
 
 /** 검사를 마친 값을 보낼 JSON으로 옮긴다. 꺼진 칸은 비우고, 빈 값은 null, 빈 줄은 뺀다 */
@@ -202,6 +280,11 @@ export function toContent(values: StructuredValues, form: ApplicationFormSpec): 
     form.sections.find((section) => section.kind === kind)?.enabled ?? false
   const skills = form.sections.find((section) => section.kind === 'PROJECT')?.skills ?? false
   const optional = (value: string) => value.trim() || null
+  // 함께 올리지 않은 파일을 가리키는 출처는 보내지 않는다 (파일을 뺀 뒤 남은 출처)
+  const source = (value: CardSource | null) =>
+    value && (value.kind === 'CHAT' || values[value.kind === 'RESUME' ? 'resume' : 'portfolio'])
+      ? value
+      : null
   const end = (entry: Period) => (entry.current ? null : optional(entry.end))
   const kept = (lines: { value: string }[]) =>
     lines.map((entry) => entry.value.trim()).filter(Boolean)
@@ -214,6 +297,7 @@ export function toContent(values: StructuredValues, form: ApplicationFormSpec): 
           start: optional(career.start),
           end: end(career),
           lines: kept(career.lines),
+          source: source(career.source),
         })),
     projects: !enabled('PROJECT')
       ? []
@@ -225,6 +309,7 @@ export function toContent(values: StructuredValues, form: ApplicationFormSpec): 
           team: optional(project.team),
           lines: kept(project.lines),
           skills: skills ? project.skills : [],
+          source: source(project.source),
         })),
     education: !enabled('EDUCATION')
       ? []
@@ -234,16 +319,125 @@ export function toContent(values: StructuredValues, form: ApplicationFormSpec): 
           degree: optional(entry.degree),
           start: optional(entry.start),
           end: end(entry),
+          source: source(entry.source),
         })),
     certificates: !enabled('CERTIFICATE')
       ? []
       : values.certificates.map((certificate) => ({
           name: certificate.name.trim(),
           date: optional(certificate.date),
+          source: source(certificate.source),
         })),
     answers: values.answers.map((answer) => ({
       questionId: answer.questionId,
       text: answer.text.trim(),
     })),
+  }
+}
+
+/** 지금 칸 값을 확인 대화가 주고받는 모양으로. 빈 줄은 빼고 빈 값은 null로 보낸다 */
+export function toSlots(values: Slots): IntakeSlots {
+  const optional = (value: string) => value.trim() || null
+  const end = (entry: Period) => (entry.current ? null : optional(entry.end))
+  const lines = (entries: { id: string; value: string }[]) =>
+    entries
+      .filter((entry) => entry.value.trim())
+      .map((entry) => ({ id: entry.id, text: entry.value.trim() }))
+  return {
+    careers: values.careers.map((career) => ({
+      id: career.id,
+      company: career.company.trim(),
+      role: optional(career.role),
+      start: optional(career.start),
+      end: end(career),
+      current: career.current,
+      lines: lines(career.lines),
+      source: career.source,
+    })),
+    projects: values.projects.map((project) => ({
+      id: project.id,
+      name: project.name.trim(),
+      where: optional(project.where),
+      team: optional(project.team),
+      start: optional(project.start),
+      end: end(project),
+      current: project.current,
+      lines: lines(project.lines),
+      skills: project.skills,
+      source: project.source,
+    })),
+    education: values.education.map((entry) => ({
+      id: entry.id,
+      school: entry.school.trim(),
+      major: optional(entry.major),
+      degree: optional(entry.degree),
+      start: optional(entry.start),
+      end: end(entry),
+      current: entry.current,
+      source: entry.source,
+    })),
+    certificates: values.certificates.map((certificate) => ({
+      id: certificate.id,
+      name: certificate.name.trim(),
+      date: optional(certificate.date),
+      source: certificate.source,
+    })),
+  }
+}
+
+type SlotCard<K extends SlotKey> = IntakeSlots[K][number]
+
+/** 확인 대화나 파일 읽기가 준 카드를 폼 값으로 */
+export function fromSlot<K extends SlotKey>(key: K, card: SlotCard<K>): Slots[K][number] {
+  const text = (value: string | null | undefined) => value ?? ''
+  const lines = (entries: { id: string; text: string }[]) =>
+    entries.map((entry) => ({ id: entry.id, value: entry.text }))
+  const base = { id: card.id, source: card.source ?? null }
+  const forms: { [Key in SlotKey]: (card: SlotCard<Key>) => Slots[Key][number] } = {
+    careers: (career) => ({
+      ...base,
+      company: career.company,
+      role: text(career.role),
+      start: text(career.start),
+      end: text(career.end),
+      current: career.current,
+      lines: lines(career.lines),
+    }),
+    projects: (project) => ({
+      ...base,
+      name: project.name,
+      where: text(project.where),
+      team: text(project.team),
+      start: text(project.start),
+      end: text(project.end),
+      current: project.current,
+      lines: lines(project.lines),
+      skills: project.skills,
+    }),
+    education: (entry) => ({
+      ...base,
+      school: entry.school,
+      major: text(entry.major),
+      degree: text(entry.degree),
+      start: text(entry.start),
+      end: text(entry.end),
+      current: entry.current,
+    }),
+    certificates: (certificate) => ({
+      ...base,
+      name: certificate.name,
+      date: text(certificate.date),
+    }),
+  }
+  return forms[key](card)
+}
+
+/** 파일 읽기 결과 칸 전체를 폼 값으로 */
+export function fromSlots(slots: IntakeSlots): Slots {
+  return {
+    careers: slots.careers.map((card) => fromSlot('careers', card)),
+    projects: slots.projects.map((card) => fromSlot('projects', card)),
+    education: slots.education.map((card) => fromSlot('education', card)),
+    certificates: slots.certificates.map((card) => fromSlot('certificates', card)),
   }
 }
