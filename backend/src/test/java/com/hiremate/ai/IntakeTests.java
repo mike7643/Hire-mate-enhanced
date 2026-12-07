@@ -1,0 +1,128 @@
+package com.hiremate.ai;
+
+import static com.hiremate.TestApi.done;
+import static com.hiremate.TestApi.expect;
+import static com.hiremate.TestApi.json;
+import static com.hiremate.TestFixtures.applicationForm;
+import static com.hiremate.TestFixtures.pdf;
+import static com.hiremate.TestFixtures.publishWithForm;
+import static com.hiremate.TestFixtures.question;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.hiremate.IntegrationTest;
+import com.hiremate.TestApi.FilePart;
+import com.hiremate.TestFixtures.Posting;
+import com.hiremate.ai.application.IntakeAgent;
+import com.hiremate.ai.application.IntakeInput;
+import com.hiremate.ai.application.IntakePosting;
+import com.hiremate.ai.application.IntakeTurnResult;
+import com.hiremate.apply.IntakeReadRequest;
+import com.hiremate.apply.IntakeReading;
+import com.hiremate.apply.IntakeSlots;
+import com.hiremate.posting.DocumentType;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 지원서 2단계의 파일 읽기 시작과 확인 대화 중계. Intake Agent는 가짜다. */
+class IntakeTests extends IntegrationTest {
+
+    @MockitoBean
+    private IntakeAgent agent;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private JsonMapper json;
+
+    @Test
+    @DisplayName("확인 대화를 시작하면 공고 문맥과 아직 답하지 않은 물어볼 점, 읽은 파일을 Agent에 넘기고 결과를 done으로 보낸다")
+    void startPassesPostingAndUnresolvedDoubts() throws Exception {
+        Posting posting = publishWithForm(newHr(), applicationForm("OPTIONAL", question("q1", "지원 동기", 500)),
+                false);
+        when(agent.read(any())).thenReturn(new IntakeAgent.Reading(null, new IntakeReading(
+                List.of(new IntakeReading.ReadDocument(DocumentType.RESUME, 1, true)), IntakeSlots.empty(),
+                List.of(json.readTree("{\"id\":\"d1\"}"), json.readTree("{\"id\":\"d2\"}")))));
+        when(agent.turn(any(), any(), any(), anyList(), any(), any())).thenReturn(new IntakeTurnResult(
+                "이력서 1쪽을 읽고 왼쪽처럼 정리했어요.", IntakeSlots.empty(), List.of(), null, 0, List.of(),
+                List.of(), false));
+        UUID readingId = UUID.fromString(json(expect(anonymous().multipart(base(posting) + "/readings",
+                Map.of("resume", new FilePart("이력서.pdf", "application/pdf", pdf("Resume Java")))), 202))
+                .path("readingId").asString());
+
+        JsonNode result = done(expect(anonymous().post(base(posting) + "/intake/turn", Map.of("session", "s1",
+                "readingId", readingId.toString(), "slots", Map.of(), "answers", List.of(),
+                "input", Map.of("kind", "START", "resolved", List.of("d1")))), 200));
+
+        assertThat(result.path("reply").asString()).isEqualTo("이력서 1쪽을 읽고 왼쪽처럼 정리했어요.");
+        ArgumentCaptor<IntakePosting> postingArg = ArgumentCaptor.forClass(IntakePosting.class);
+        ArgumentCaptor<IntakeInput> input = ArgumentCaptor.forClass(IntakeInput.class);
+        verify(agent).turn(eq("s1"), postingArg.capture(), any(), anyList(), input.capture(), any());
+        assertThat(postingArg.getValue().postingId()).isEqualTo(UUID.fromString(posting.postingId()));
+        assertThat(postingArg.getValue().form().questions()).hasSize(1);
+        assertThat(input.getValue().kind()).isEqualTo(IntakeInput.Kind.START);
+        assertThat(input.getValue().doubts()).extracting(doubt -> doubt.path("id").asString())
+                .containsExactly("d2");
+        assertThat(input.getValue().documents()).hasSize(1);
+        ArgumentCaptor<IntakeReadRequest> read = ArgumentCaptor.forClass(IntakeReadRequest.class);
+        verify(agent).read(read.capture());
+        assertThat(read.getValue().documents()).extracting(IntakeReadRequest.File::type)
+                .containsExactly(DocumentType.RESUME);
+    }
+
+    @Test
+    @DisplayName("파일 없이 쓰는 지원서도 대화를 시작할 수 있고, 글 없는 메시지나 번호 없는 고르기는 스트림을 열기 전에 거절한다")
+    void validatesTurnInput() throws Exception {
+        Posting posting = publishWithForm(newHr(), applicationForm("NONE", question("q1", "지원 동기", 500)), false);
+        when(agent.turn(any(), any(), any(), anyList(), any(), any())).thenReturn(new IntakeTurnResult(
+                "말씀해 주시면 칸에 넣어 드릴게요.", IntakeSlots.empty(), List.of(), null, 0, List.of(), List.of(),
+                false));
+        String path = base(posting) + "/intake/turn";
+
+        done(expect(anonymous().post(path, turn(Map.of("kind", "START"))), 200));
+        expect(anonymous().post(path, turn(Map.of("kind", "MESSAGE", "text", " "))), 400);
+        expect(anonymous().post(path, turn(Map.of("kind", "PICK", "choices", List.of()))), 400);
+        expect(anonymous().post(path, Map.of("session", "s1", "slots", Map.of(), "answers", List.of())), 400);
+    }
+
+    @Test
+    @DisplayName("마감한 공고는 늦은 제출을 받는 읽기가 없으면 대화를 받지 않는다")
+    void rejectsTurnAfterCloseWithoutGrace() throws Exception {
+        Posting posting = publishWithForm(newHr(), applicationForm("OPTIONAL", question("q1", "지원 동기", 500)),
+                false);
+        Instant close = Instant.now().minus(Duration.ofMinutes(10));
+        jdbc.update("update job_postings set open_at = ?, close_at = ? where id = ?",
+                Timestamp.from(close.minus(Duration.ofDays(3))), Timestamp.from(close),
+                UUID.fromString(posting.postingId()));
+
+        JsonNode error = json(expect(anonymous().post(base(posting) + "/intake/turn",
+                turn(Map.of("kind", "START"))), 409));
+
+        assertThat(error.path("code").asString()).isEqualTo("POSTING_NOT_OPEN");
+    }
+
+    private static Map<String, Object> turn(Map<String, Object> input) {
+        return Map.of("session", "s1", "slots", Map.of(), "answers", List.of(), "input", input);
+    }
+
+    private static String base(Posting posting) {
+        return "/api/public/postings/" + posting.postingId();
+    }
+}

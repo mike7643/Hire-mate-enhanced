@@ -4,7 +4,9 @@ import com.hiremate.apply.ApplicationContent;
 import com.hiremate.apply.ApplicationForm;
 import com.hiremate.apply.ApplicationPage;
 import com.hiremate.apply.ApplicationPhoto;
+import com.hiremate.apply.ApplicationReadingService;
 import com.hiremate.apply.ApplicationService;
+import com.hiremate.apply.ReadingStatus;
 import com.hiremate.apply.SchoolCheck;
 import com.hiremate.apply.SubmittedApplication;
 import com.hiremate.file.FileContent;
@@ -35,10 +37,12 @@ import tools.jackson.databind.json.JsonMapper;
 public class ApplyController {
 
     private final ApplicationService applications;
+    private final ApplicationReadingService readings;
     private final JsonMapper json;
 
-    public ApplyController(ApplicationService applications, JsonMapper json) {
+    public ApplyController(ApplicationService applications, ApplicationReadingService readings, JsonMapper json) {
         this.applications = applications;
+        this.readings = readings;
         this.json = json;
     }
 
@@ -53,10 +57,19 @@ public class ApplyController {
             @RequestPart(required = false) MultipartFile coverLetter,
             @RequestPart(required = false) MultipartFile portfolio, @RequestPart(required = false) MultipartFile photo,
             @Parameter(description = "공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 받는다")
-            @RequestParam(required = false) String content)
+            @RequestParam(required = false) String content,
+            @Parameter(description = "제출 전 파일 읽기 ID. 마감 뒤 늦은 제출을 받을 때 쓴다")
+            @RequestParam(required = false) UUID readingId)
             throws IOException {
         return applications.submit(postingId, new ApplicationForm(name, email, phone, certificates, consentPrivacy,
-                consentAi, upload(resume), upload(coverLetter), upload(portfolio), upload(photo), content(content)));
+                consentAi, upload(resume), upload(coverLetter), upload(portfolio), upload(photo), content(content),
+                readingId));
+    }
+
+    /** 제출 전 파일 읽기 상태 (지원서 2단계). 지원자 화면이 읽기가 끝날 때까지 묻는다. 로그인 없이 쓴다. */
+    @GetMapping("/api/public/postings/{postingId}/readings/{readingId}")
+    public ReadingStatus reading(@PathVariable UUID postingId, @PathVariable UUID readingId) {
+        return readings.status(postingId, readingId);
     }
 
     /** 블라인드 채용 지원서의 학교 이름 확인. 제출 전에 지원자에게 알리고, 제출을 막지는 않는다. 로그인 없이 쓴다. */

@@ -13,7 +13,8 @@ public enum AiAgent {
     PROFILE("profile"),
     POSTING("posting"),
     COMMUNICATION("communication"),
-    REPORT("report");
+    REPORT("report"),
+    INTAKE("intake");
 
     private final String key;
 

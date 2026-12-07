@@ -64,4 +64,26 @@ class JobQueueTests extends IntegrationTest {
         assertThat(redis.opsForStream().range(resultStream, Range.unbounded()))
                 .noneMatch(record -> String.valueOf(record.getValue().get("result")).contains(jobId.toString()));
     }
+
+    @Test
+    @DisplayName("지원자가 기다리는 작업(intake/…)은 지원자 전용 스트림에 넣고, 열린 작업 표는 같은 표를 쓴다")
+    void queuesIntakeJobsOnTheirOwnStream() throws Exception {
+        String target = UUID.randomUUID().toString();
+
+        UUID jobId = jobs.enqueue("intake/read", target, Map.of("readingId", target));
+
+        assertThat(jobs.isOpen("intake/read", target)).isTrue();
+        assertThat(redis.opsForStream().range(stream + ":intake", Range.unbounded()))
+                .anyMatch(record -> String.valueOf(record.getValue().get("job")).contains(jobId.toString()));
+        assertThat(redis.opsForStream().range(stream, Range.unbounded()))
+                .noneMatch(record -> String.valueOf(record.getValue().get("job")).contains(jobId.toString()));
+        JobResult result = new JobResult(jobId, "intake/read", target, JobStatus.FAILED, null, "boom");
+        redis.opsForStream().add(StreamRecords.string(Map.of("result", json.writeValueAsString(result)))
+                .withStreamKey(resultStream));
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(15));
+        while (jobs.isOpen("intake/read", target) && Instant.now().isBefore(deadline)) {
+            Thread.sleep(200);
+        }
+        assertThat(jobs.isOpen("intake/read", target)).isFalse();
+    }
 }
