@@ -17,6 +17,7 @@ from hiremate_ai.agents.generation.interview.types import (
 from hiremate_ai.agents.generation.posting.poster import PosterDesign, PosterProposal, PosterTurn
 from hiremate_ai.agents.generation.posting.types import NcsSource, PostingDraftContext, PostingFocus, PostingSuggestion
 from hiremate_ai.agents.generation.report import ComposedReport, ReportBundle
+from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest, IntakeTurnRequest, IntakeTurnResult
 from hiremate_ai.agents.root.types import ChatApplied, ChatContext, ChatHistoryTurn, ChatPlan, ChatStatus
 from hiremate_ai.api.profile import CandidateProfileView
 from hiremate_ai.contract import (
@@ -68,6 +69,10 @@ SAMPLES: dict[str, type[BaseModel]] = {
     "InterviewerMemo": InterviewerMemo,
     "InterviewAnalysisInput": InterviewAnalysisInput,
     "InterviewQuestionsRequest": QuestionsRequest,
+    "IntakeReading": IntakeReading,
+    "IntakeReadRequest": IntakeReadRequest,
+    "IntakeTurnRequest": IntakeTurnRequest,
+    "IntakeTurnResult": IntakeTurnResult,
     "Job": Job,
     "JobResult": JobResult,
     "NcsSource": NcsSource,

@@ -1,0 +1,74 @@
+{
+  "readingId": "8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a",
+  "companyId": "2b8e4c1d-6f3a-4e5b-9c7d-0a1b2c3d4e50",
+  "recruitmentId": "7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a51",
+  "blind": false,
+  "form": {
+    "sections": [
+      {
+        "kind": "CAREER",
+        "enabled": true,
+        "required": true,
+        "skills": false
+      },
+      {
+        "kind": "PROJECT",
+        "enabled": true,
+        "required": false,
+        "skills": true
+      },
+      {
+        "kind": "EDUCATION",
+        "enabled": true,
+        "required": false,
+        "skills": false
+      },
+      {
+        "kind": "CERTIFICATE",
+        "enabled": false,
+        "required": false,
+        "skills": false
+      }
+    ],
+    "files": "OPTIONAL",
+    "questions": [
+      {
+        "id": "q1",
+        "text": "지원 동기를 적어 주세요.",
+        "maxLength": 500
+      }
+    ]
+  },
+  "documents": [
+    {
+      "type": "RESUME",
+      "pages": [
+        {
+          "number": 1,
+          "text": "한빛카드 결제플랫폼팀 2022.03 ~ 현재\n카드 결제 승인 · 정산 API를 Java와 Spring Boot로 개발했습니다.",
+          "issues": [],
+          "spans": [
+            {
+              "text": "한빛카드",
+              "x": 40.0,
+              "y": 60.0,
+              "endX": 88.0,
+              "size": 12.0,
+              "color": "#1b1b1b"
+            }
+          ],
+          "imageCount": 0,
+          "formCount": 0,
+          "gridLines": [],
+          "layout": {
+            "width": 595.0,
+            "height": 842.0,
+            "fillRects": [],
+            "imageBoxes": [],
+            "markBoxes": []
+          }
+        }
+      ]
+    }
+  ]
+}

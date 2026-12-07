@@ -97,3 +97,11 @@ Chat 추가 요청은 기존 추가 문항 수를 따른다.
 `NcsSource`는 공고 수정(`posting/revise`) 응답의 `ncsSources` 한 항목이다. 수정안이 참고했고 원문이 받쳐 준다고
 판정한 NCS 출처이며, `field`(공고 칸의 JSON 이름) · `number`(그 칸의 몇 번째 줄, 1부터) · `line`(그 줄)과 NCS 원문 위치를 담는다.
 HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 수정안에는 저장하지 않는다. 참고하지 않았으면 빈 목록이다.
+
+`IntakeReadRequest` · `IntakeReading`은 지원서 2단계의 파일 읽기 작업(`intake/read`)의 요청 · 결과다. 지원자가 제출 전에
+올린 이력서 · 포트폴리오를 읽어 공통 칸(`IntakeSlots`)을 채우고, 지원자에게 물어볼 점(`doubts`)을 찾는다. 카드마다
+짧은 ID(c1)와 출처(`source`: 파일과 쪽, 대화면 `CHAT`)가 붙고, 한 일 줄도 ID(l1)를 가진다. backend는 `doubts`를
+그대로 보관했다가 대화를 열 때(`IntakeTurnRequest.input`의 START) 넘긴다.
+`IntakeTurnRequest` · `IntakeTurnResult`는 확인 대화 한 번(`POST /agents/intake/turn`, SSE `done`)의 요청 · 응답이다.
+칸 값은 지원자 브라우저가 들고 매번 보내며, 응답은 칸 변경 명령(`ops`)과 지금 묻는 질문 카드다.
+`sessionLost`가 `true`면 ai 서버가 대화를 잃은 것이고, 화면은 `resolved`에 모은 질문을 빼고 START부터 다시 한다.

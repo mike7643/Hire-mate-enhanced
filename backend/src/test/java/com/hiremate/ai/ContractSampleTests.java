@@ -13,6 +13,8 @@ import com.hiremate.ai.application.CitedQuestionDraft;
 import com.hiremate.ai.application.CompanyFactors;
 import com.hiremate.ai.application.ComposedReport;
 import com.hiremate.ai.application.FeatureLabels;
+import com.hiremate.ai.application.IntakeService;
+import com.hiremate.ai.application.IntakeTurnResult;
 import com.hiremate.ai.application.InterviewAnalysis;
 import com.hiremate.ai.application.InterviewAnalysisInput;
 import com.hiremate.ai.application.InterviewFollowUps;
@@ -28,6 +30,8 @@ import com.hiremate.apply.ApplicationAnalysis;
 import com.hiremate.apply.DocumentIndexRequest;
 import com.hiremate.apply.DocumentIndexResult;
 import com.hiremate.apply.DocumentNormalizationRequest;
+import com.hiremate.apply.IntakeReadRequest;
+import com.hiremate.apply.IntakeReading;
 import com.hiremate.apply.NormalizedDocument;
 import com.hiremate.company.CompanyProfile;
 import com.hiremate.interview.InterviewQuestionDraft;
@@ -94,6 +98,10 @@ class ContractSampleTests {
             Map.entry("InterviewerMemo", InterviewerMemo.class),
             Map.entry("InterviewAnalysisInput", InterviewAnalysisInput.class),
             Map.entry("InterviewQuestionsRequest", InterviewQuestionsRequest.class),
+            Map.entry("IntakeReading", IntakeReading.class),
+            Map.entry("IntakeReadRequest", IntakeReadRequest.class),
+            Map.entry("IntakeTurnRequest", IntakeService.Turn.class),
+            Map.entry("IntakeTurnResult", IntakeTurnResult.class),
             Map.entry("Job", Job.class),
             Map.entry("JobResult", JobResult.class),
             Map.entry("NcsSource", PostingAgent.NcsSource.class),

@@ -1,0 +1,89 @@
+{
+  "reply": "고쳤어요.",
+  "ops": [
+    {
+      "op": "set",
+      "card": "c2",
+      "field": "start",
+      "value": "2023.06",
+      "current": null,
+      "line": null,
+      "text": null,
+      "to": null,
+      "skill": null,
+      "questionId": null,
+      "career": null,
+      "project": null,
+      "education": null,
+      "certificate": null
+    },
+    {
+      "op": "addSkill",
+      "card": "c2",
+      "field": null,
+      "value": null,
+      "current": null,
+      "line": null,
+      "text": null,
+      "to": null,
+      "skill": "Redis",
+      "questionId": null,
+      "career": null,
+      "project": null,
+      "education": null,
+      "certificate": null
+    },
+    {
+      "op": "addCard",
+      "card": null,
+      "field": null,
+      "value": null,
+      "current": null,
+      "line": null,
+      "text": null,
+      "to": null,
+      "skill": null,
+      "questionId": null,
+      "career": {
+        "id": "c4",
+        "company": "다온커머스",
+        "role": "서버 개발",
+        "start": "2020.01",
+        "end": "2021.12",
+        "current": false,
+        "lines": [],
+        "source": {
+          "kind": "CHAT",
+          "pages": []
+        }
+      },
+      "project": null,
+      "education": null,
+      "certificate": null
+    }
+  ],
+  "question": {
+    "id": "d2",
+    "text": "'주문 서버 개발'은 어느 카드의 일인가요?",
+    "quote": {
+      "label": "이력서 1쪽",
+      "text": "주문 서버 개발"
+    },
+    "options": [
+      "한빛카드",
+      "다온커머스"
+    ],
+    "free": false,
+    "multiple": false,
+    "targets": [
+      "c1.l5"
+    ],
+    "index": 2,
+    "total": 2
+  },
+  "remaining": 0,
+  "resolved": [
+    "d1"
+  ],
+  "sessionLost": false
+}
