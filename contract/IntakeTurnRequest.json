@@ -1,0 +1,200 @@
+{
+  "session": "0f1e2d3c-4b5a-4968-8776-655443322110",
+  "posting": {
+    "postingId": "4e5f6a7b-8c9d-4e0f-a1b2-c3d4e5f6a7b8",
+    "companyName": "한빛카드",
+    "title": "결제 플랫폼 백엔드 개발자",
+    "blind": false,
+    "form": {
+      "sections": [
+        {
+          "kind": "CAREER",
+          "enabled": true,
+          "required": true,
+          "skills": false
+        },
+        {
+          "kind": "PROJECT",
+          "enabled": true,
+          "required": false,
+          "skills": true
+        },
+        {
+          "kind": "EDUCATION",
+          "enabled": true,
+          "required": false,
+          "skills": false
+        },
+        {
+          "kind": "CERTIFICATE",
+          "enabled": false,
+          "required": false,
+          "skills": false
+        }
+      ],
+      "files": "OPTIONAL",
+      "questions": [
+        {
+          "id": "q1",
+          "text": "지원 동기를 적어 주세요.",
+          "maxLength": 500
+        }
+      ]
+    }
+  },
+  "slots": {
+    "careers": [
+      {
+        "id": "c1",
+        "company": "한빛카드",
+        "role": "결제플랫폼팀 백엔드 개발",
+        "start": "2022.03",
+        "end": null,
+        "current": true,
+        "lines": [
+          {
+            "id": "l1",
+            "text": "카드 결제 승인 · 정산 API를 Java와 Spring Boot로 개발했습니다."
+          }
+        ],
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
+    "projects": [
+      {
+        "id": "c2",
+        "name": "정산 배치 재작성",
+        "where": "한빛카드",
+        "team": "4명",
+        "start": "2023.05",
+        "end": "2023.11",
+        "current": false,
+        "lines": [
+          {
+            "id": "l2",
+            "text": "정산 배치를 Kafka 기반 처리 구조로 바꿨습니다."
+          }
+        ],
+        "skills": [
+          "Kafka",
+          "Spring Batch"
+        ],
+        "source": {
+          "kind": "PORTFOLIO",
+          "pages": [
+            3,
+            4
+          ]
+        }
+      }
+    ],
+    "education": [
+      {
+        "id": "c3",
+        "school": "한빛대학교",
+        "major": "컴퓨터공학",
+        "degree": "학사",
+        "start": "2015.03",
+        "end": "2021.02",
+        "current": false,
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
+    "certificates": []
+  },
+  "answers": [
+    {
+      "questionId": "q1",
+      "text": "결제 정산을 더 안정적으로 만드는 일을 계속하고 싶습니다."
+    }
+  ],
+  "input": {
+    "kind": "START",
+    "text": null,
+    "choices": null,
+    "doubts": [
+      {
+        "id": "d1",
+        "kind": "PERIOD_CONFLICT",
+        "text": "정산 배치 재작성의 기간이 이력서와 포트폴리오에서 달라요. 어느 쪽이 맞나요?",
+        "quote": {
+          "label": "포트폴리오 3쪽",
+          "text": "2023.05 ~ 2023.11 정산 배치 재작성"
+        },
+        "targets": [
+          "c2.period"
+        ],
+        "options": [
+          {
+            "label": "2023.05 ~ 2023.11",
+            "ops": []
+          },
+          {
+            "label": "2023.06 ~ 2023.12",
+            "ops": [
+              {
+                "op": "set",
+                "card": "c2",
+                "field": "start",
+                "value": "2023.06",
+                "current": null,
+                "line": null,
+                "text": null,
+                "to": null,
+                "skill": null,
+                "questionId": null,
+                "career": null,
+                "project": null,
+                "education": null,
+                "certificate": null
+              },
+              {
+                "op": "set",
+                "card": "c2",
+                "field": "end",
+                "value": "2023.12",
+                "current": null,
+                "line": null,
+                "text": null,
+                "to": null,
+                "skill": null,
+                "questionId": null,
+                "career": null,
+                "project": null,
+                "education": null,
+                "certificate": null
+              }
+            ]
+          }
+        ],
+        "free": {
+          "card": "c2",
+          "field": "start"
+        },
+        "multiple": false
+      }
+    ],
+    "documents": [
+      {
+        "type": "RESUME",
+        "pages": 2,
+        "read": true
+      },
+      {
+        "type": "PORTFOLIO",
+        "pages": 8,
+        "read": true
+      }
+    ]
+  }
+}
