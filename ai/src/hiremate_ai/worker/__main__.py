@@ -21,7 +21,7 @@ from hiremate_ai.llm.call_log import DbCallLog
 from hiremate_ai.llm.client import get_document_normalization_llm, get_worker_llm
 from hiremate_ai.worker.batch import ApplicationBatchJobs
 from hiremate_ai.worker.batch_store import RedisBatchStore
-from hiremate_ai.worker.handlers import job_handlers
+from hiremate_ai.worker.handlers import intake_handlers, job_handlers
 from hiremate_ai.worker.runner import Worker, WorkerOptions, connect
 
 log = logging.getLogger("hiremate_ai.worker")
@@ -106,6 +106,16 @@ async def main() -> None:
             try:
                 async with asyncio.TaskGroup() as tasks:
                     tasks.create_task(worker.run(stop))
+                    # 지원자가 제출 전에 올린 파일 읽기는 전용 스트림에서 하나씩 처리한다 (HR 작업 뒤에 서지 않게)
+                    intake_options = replace(
+                        options,
+                        job_stream=f"{options.job_stream}:intake",
+                        group=f"{options.group}:intake",
+                        consumer=f"{options.consumer}:intake",
+                        concurrency=1,
+                    )
+                    readers = intake_handlers(instant_llm, normalization_llm_factory=get_document_normalization_llm)
+                    tasks.create_task(Worker(redis, readers, intake_options).run(stop))
                     if batch is not None:
                         batch_options = replace(
                             options,

@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from neo4j import AsyncDriver
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hiremate_ai.agents.analysis.application import analyze_application, index_document, normalize_document
@@ -26,12 +27,15 @@ from hiremate_ai.agents.generation.interview.router import QuestionsRequest
 from hiremate_ai.agents.generation.interview.types import InterviewQuestionDraft
 from hiremate_ai.agents.generation.report import compose_report, enrich
 from hiremate_ai.agents.generation.report.enrich import DbStageItems
+from hiremate_ai.agents.intake import read_application_files
+from hiremate_ai.agents.intake.types import IntakeReadRequest
 from hiremate_ai.api import assessment, interview, report
 from hiremate_ai.config import settings
-from hiremate_ai.contract import DocumentIndexRequest, DocumentNormalizationRequest
+from hiremate_ai.contract import DocumentIndexRequest, DocumentNormalizationRequest, NormalizedDocument
 from hiremate_ai.db.graph import graph_driver
 from hiremate_ai.db.profile_store import ProfileScopeError
 from hiremate_ai.llm.batch_state import current_batch_job
+from hiremate_ai.llm.call_log import without_bodies
 from hiremate_ai.llm.client import LlmClient, StructuredLlmClient
 from hiremate_ai.llm.tracing import traced
 from hiremate_ai.tools.embedding import Embedder, get_embedder
@@ -167,6 +171,31 @@ def job_handlers(
         "report/compose": report_compose,
     }
     return {job_type: _traced(job_type, handler) for job_type, handler in handlers.items()}
+
+
+def intake_handlers(
+    llm: StructuredLlmClient, *, normalization_llm_factory: Callable[[], StructuredLlmClient] | None = None
+) -> Mapping[str, Handler]:
+    """지원자가 제출 전에 올린 파일 읽기 (intake/read). HR 작업과 다른 스트림의 워커가 처리한다.
+
+    제출 전 자료라 모델 호출 로그에 프롬프트와 답 본문을 남기지 않는다.
+    """
+
+    async def intake_read(payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            request = IntakeReadRequest.model_validate(payload)
+        except ValidationError as error:
+            raise PermanentError("파일 읽기 요청 형식이 맞지 않는다") from error
+        normalizer = normalization_llm_factory() if normalization_llm_factory is not None else llm
+
+        async def normalize(document: DocumentNormalizationRequest) -> NormalizedDocument:
+            return await normalize_document(normalizer, document)
+
+        with without_bodies():
+            reading = await read_application_files(llm, request, normalize)
+        return reading.model_dump(mode="json", by_alias=True)
+
+    return {"intake/read": _traced("intake/read", intake_read)}
 
 
 def _traced(job_type: str, handler: Handler) -> Handler:

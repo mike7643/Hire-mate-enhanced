@@ -13,6 +13,7 @@ from hiremate_ai.agents.analysis.application.types import ApplicationReview, Scr
 from hiremate_ai.agents.analysis.assessment import AssessmentInput
 from hiremate_ai.agents.analysis.interview import InterviewAnalysisInput
 from hiremate_ai.agents.generation.report import ComposedReport, ReportBundle
+from hiremate_ai.agents.intake.reading import CareerFill, Fill
 from hiremate_ai.api import interview
 from hiremate_ai.api.assessment import AnalyzeResult
 from hiremate_ai.contract import ApplicantDetail, PostingContent
@@ -20,10 +21,11 @@ from hiremate_ai.db.analysis_store import AnalysisArtifactStore
 from hiremate_ai.db.profile import ProfileStatus
 from hiremate_ai.db.profile_store import ProfileScopeError
 from hiremate_ai.llm import tracing
+from hiremate_ai.llm.call_log import CallRecord, bodiless
 from hiremate_ai.llm.client import LlmClient
-from hiremate_ai.llm.fake import FakeLlm
+from hiremate_ai.llm.fake import FakeLlm, LlmCall
 from hiremate_ai.worker import handlers as worker_handlers
-from hiremate_ai.worker.handlers import PermanentError, job_handlers
+from hiremate_ai.worker.handlers import PermanentError, intake_handlers, job_handlers
 
 CONTRACT_DIR = Path(__file__).resolve().parents[3] / "contract"
 # DB에 붙지 않는 세션. Assessment 처리 함수는 저장 함수를 바꿔 끼워 세션을 쓰지 않는다
@@ -382,3 +384,44 @@ async def test_normalization_that_left_out_most_of_the_document_is_permanent(mon
                 ],
             }
         )
+
+
+async def test_intake_read_returns_the_reading_without_logging_bodies(
+    sample_applicants: dict[str, ApplicantDetail],
+) -> None:
+    resume = next(document.text for document in sample_applicants["정유민"].documents if document.type == "RESUME")
+
+    def fill(call: LlmCall) -> Fill:
+        # 지원자가 제출하기 전 파일이라 호출 로그에 본문을 남기지 않는다
+        assert bodiless(CallRecord(call.agent, "m", "OK", call.system, call.user, None, None, None, None, 0)).user == ""
+        return Fill(
+            careers=[CareerFill(company="한빛카드 결제플랫폼팀", period="2022.03 ~ 현재", blocks=[3], lines=[4])]
+        )
+
+    llm = FakeLlm(fill)
+    handlers = intake_handlers(llm, normalization_llm_factory=lambda: FakeLlm())
+    payload = {
+        "readingId": str(uuid4()),
+        "companyId": str(uuid4()),
+        "recruitmentId": str(uuid4()),
+        "blind": False,
+        "form": {
+            "sections": [{"kind": "CAREER", "enabled": True, "required": True, "skills": False}],
+            "files": "OPTIONAL",
+            "questions": [],
+        },
+        "documents": [{"type": "RESUME", "pages": [{"number": 1, "text": resume}]}],
+    }
+
+    result = await handlers["intake/read"](payload)
+
+    assert result["documents"] == [{"type": "RESUME", "pages": 1, "read": True}]
+    (career,) = result["slots"]["careers"]
+    assert (career["company"], career["start"], career["current"]) == ("한빛카드 결제플랫폼팀", "2022.03", True)
+    assert career["source"] == {"kind": "RESUME", "pages": [1]}
+    assert result["doubts"] == []
+
+
+async def test_intake_read_with_a_broken_payload_is_permanent() -> None:
+    with pytest.raises(PermanentError):
+        await intake_handlers(FakeLlm())["intake/read"]({"readingId": "x"})
