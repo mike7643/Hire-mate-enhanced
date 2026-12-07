@@ -1,0 +1,501 @@
+"""제출 전 파일 읽기: 이력서와 포트폴리오를 읽어 지원서 공통 칸(경력, 프로젝트, 학력, 자격)을 채운다.
+
+문서마다 기존 정제로 블록을 나누고(실패하면 쪽 글의 줄), 블록 번호를 붙여 모델에게 카드를 묻는다.
+모델은 원문 글과 블록 번호만 답하고, 칸 값은 코드가 원문에서 옮긴다. 원문에 없는 이름, 라벨, 기술은 버린다.
+이력서와 포트폴리오의 카드는 합치지 않는다. 카드마다 자기 문서와 쪽을 출처로 둔다.
+"""
+
+import logging
+import re
+from collections.abc import Awaitable, Callable, Iterable, Iterator
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import NAMESPACE_URL, uuid5
+
+from pydantic import BaseModel, Field
+
+from hiremate_ai.agents.guardrails import personal_fact
+from hiremate_ai.agents.intake.dates import Month, marks_current, parse_month, parse_period
+from hiremate_ai.agents.intake.slots import (
+    MAX_CARDS,
+    MAX_LABEL,
+    MAX_LINE,
+    MAX_LINES,
+    MAX_NAME,
+    MAX_SKILL,
+    MAX_SKILLS,
+    MAX_TEAM,
+    compact,
+    contains,
+)
+from hiremate_ai.agents.intake.types import (
+    FILE_LABELS,
+    CardSource,
+    FileType,
+    FormSpec,
+    IntakeFile,
+    IntakeReadRequest,
+    IntakeSlots,
+    ReadDocument,
+)
+from hiremate_ai.contract import (
+    DocumentBlock,
+    DocumentListItem,
+    DocumentNormalizationRequest,
+    DocumentType,
+    NormalizedDocument,
+)
+from hiremate_ai.llm.client import StructuredLlmClient
+from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
+
+logger = logging.getLogger(__name__)
+
+Normalizer = Callable[[DocumentNormalizationRequest], Awaitable[NormalizedDocument]]
+"""문서 하나를 정제하는 함수. 워커는 기존 정제(normalize_document)를 넘긴다."""
+
+CHUNK_CHARS = 16000
+"""모델 호출 한 번에 넣는 블록 글의 상한. 넘으면 블록 경계에서 나눠 여러 번 묻는다."""
+
+_BULLET = re.compile(r"^\s*(?:[-–—•·*▪◦○●■□►▶✓✔]|\d{1,2}[.)])\s+")
+_SENTENCE = re.compile(r"(?<=[.!?。])\s+|(?<=다\.)\s*|(?<=요\.)\s*")
+
+
+@dataclass(frozen=True)
+class Block:
+    number: int
+    text: str
+    pages: tuple[int, ...]
+
+
+@dataclass
+class Note:
+    """카드 하나를 읽으며 남긴 것. 확인할 점을 찾을 때 쓰고 결과에는 넣지 않는다."""
+
+    card: str
+    section: str
+    document: FileType
+    label: str
+    period: str | None = None
+    start_year: str | None = None
+    end_year: str | None = None
+    marked_current: bool = False
+    unsure: list[tuple[str, str | None]] = field(default_factory=list)
+
+
+@dataclass
+class Read:
+    """읽기 결과와 확인할 점을 찾는 데 쓸 메모."""
+
+    documents: list[ReadDocument]
+    slots: IntakeSlots
+    notes: dict[str, Note]
+    lines: dict[str, Block]
+
+
+class UnsureLine(BaseModel):
+    block: int = Field(description="이 카드에 넣었지만 다른 카드의 일일 수도 있는 줄의 블록 번호")
+    other: str | None = Field(default=None, description="그 줄이 속할 수도 있는 다른 카드의 이름 (원문 글 그대로)")
+
+
+class CareerFill(BaseModel):
+    company: str = Field(description="회사 이름. 원문 글 그대로")
+    role: str | None = Field(default=None, description="직무나 직책. 원문 글 그대로")
+    period: str | None = Field(default=None, description="재직 기간이 적힌 원문 글 그대로 (예: 2021.03 ~ 현재)")
+    current: bool = Field(default=False, description="원문에 재직 중이라고 적혀 있으면 true")
+    blocks: list[int] = Field(default_factory=list, description="회사 이름, 직무, 기간이 적힌 블록 번호")
+    lines: list[int] = Field(default_factory=list, description="이 회사에서 한 일이 적힌 블록 번호")
+    unsure: list[UnsureLine] = Field(default_factory=list)
+
+
+class ProjectFill(BaseModel):
+    name: str = Field(description="프로젝트 이름. 원문 글 그대로")
+    where: str | None = Field(default=None, description="소속 (회사, 학교, 동아리, 개인 등). 원문 글 그대로")
+    team: str | None = Field(default=None, description="인원 (예: 4명). 원문 글 그대로")
+    period: str | None = Field(default=None, description="진행 기간이 적힌 원문 글 그대로")
+    current: bool = Field(default=False, description="원문에 진행 중이라고 적혀 있으면 true")
+    blocks: list[int] = Field(default_factory=list, description="프로젝트 이름, 소속, 기간이 적힌 블록 번호")
+    lines: list[int] = Field(default_factory=list, description="이 프로젝트에서 한 일이 적힌 블록 번호")
+    skills: list[str] = Field(default_factory=list, description="쓴 기술과 도구 이름. 원문 글 그대로")
+    unsure: list[UnsureLine] = Field(default_factory=list)
+
+
+class EducationFill(BaseModel):
+    school: str = Field(description="학교 이름. 원문 글 그대로")
+    major: str | None = Field(default=None, description="전공. 원문 글 그대로")
+    degree: str | None = Field(default=None, description="학위나 과정 (학사, 석사, 고등학교 등). 원문 글 그대로")
+    period: str | None = Field(default=None, description="재학 기간이 적힌 원문 글 그대로")
+    current: bool = Field(default=False, description="원문에 재학 중이라고 적혀 있으면 true")
+    blocks: list[int] = Field(default_factory=list, description="학교, 전공, 기간이 적힌 블록 번호")
+
+
+class CertificateFill(BaseModel):
+    name: str = Field(description="자격, 면허, 어학 시험 이름. 원문 글 그대로")
+    date: str | None = Field(default=None, description="취득일이 적힌 원문 글 그대로")
+    blocks: list[int] = Field(default_factory=list, description="자격 이름과 취득일이 적힌 블록 번호")
+
+
+class Fill(BaseModel):
+    careers: list[CareerFill] = Field(default_factory=list)
+    projects: list[ProjectFill] = Field(default_factory=list)
+    education: list[EducationFill] = Field(default_factory=list)
+    certificates: list[CertificateFill] = Field(default_factory=list)
+
+
+_SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 지원서 칸을 채우는 도우미다.
+문서는 번호가 붙은 블록으로 주어진다. 카드마다 이름과 기간 같은 값은 원문 글을 그대로 옮기고,
+한 일은 블록 번호로만 답한다. 글을 고쳐 쓰거나 요약하거나 원문에 없는 값을 만들지 않는다.
+
+- careers: 회사에 다닌 경력. 인턴과 계약직도 포함한다.
+- projects: 프로젝트. 회사 안 프로젝트도 따로 적는다. 한 블록이 경력과 프로젝트 양쪽에 들어가도 된다.
+- education: 학력. certificates: 자격, 면허, 어학 시험.
+- 요청받은 칸만 채운다: {{sections}}.
+- 한 일 줄이 어느 카드의 일인지 애매하면 가장 가까운 카드에 넣고 unsure에 그 블록 번호와 다른 후보 카드 이름을 적는다.
+- 나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 어느 칸에도 넣지 않는다.
+- 모르는 값은 비운다.
+
+{UNTRUSTED_RULE}"""
+
+_SECTION_NAMES = {"CAREER": "careers", "PROJECT": "projects", "EDUCATION": "education", "CERTIFICATE": "certificates"}
+
+
+async def read_files(llm: StructuredLlmClient, request: IntakeReadRequest, normalize: Normalizer | None = None) -> Read:
+    """올린 파일을 읽어 칸을 채운다. 글이 없는 문서는 읽지 않은 것으로 둔다."""
+    builder = _Builder(request.form, request.blind)
+    documents: list[ReadDocument] = []
+    for file in request.documents:
+        blocks = await _blocks(request, file, normalize)
+        documents.append(ReadDocument(type=file.type, pages=len(file.pages), read=bool(blocks)))
+        if not blocks:
+            continue
+        text = "\n".join(block.text for block in blocks)
+        for chunk in _chunks(blocks):
+            fill = await llm.structured(
+                Fill,
+                agent="intake.read",
+                system=_SYSTEM.format(sections=_sections(request.form)),
+                user=data_block(
+                    "document",
+                    "\n".join(f"[{block.number}] {block.text}" for block in chunk),
+                    type=file.type,
+                    label=FILE_LABELS[file.type],
+                ),
+            )
+            builder.add(file.type, fill, {block.number: block for block in chunk}, text)
+    return Read(documents, builder.slots(), builder.notes, builder.line_blocks)
+
+
+def _sections(form: FormSpec) -> str:
+    return ", ".join(_SECTION_NAMES[section.kind] for section in form.sections if section.enabled) or "없음"
+
+
+async def _blocks(request: IntakeReadRequest, file: IntakeFile, normalize: Normalizer | None) -> list[Block]:
+    if not any(page.text.strip() for page in file.pages):
+        return []
+    if normalize is not None:
+        try:
+            document = await normalize(
+                DocumentNormalizationRequest(
+                    company_id=request.company_id,
+                    recruitment_id=request.recruitment_id,
+                    application_id=request.reading_id,
+                    document_id=uuid5(NAMESPACE_URL, f"intake:{request.reading_id}:{file.type}"),
+                    revision=1,
+                    document_type=DocumentType(file.type),
+                    pages=file.pages,
+                )
+            )
+            blocks = _numbered(_document_blocks(document.blocks))
+            if blocks:
+                return blocks
+        except Exception as error:  # 정제가 실패하면 쪽 글의 줄로 읽는다
+            logger.warning("지원자 파일 정제 실패, 쪽 글로 읽는다 type=%s reason=%s", file.type, type(error).__name__)
+    return _numbered(
+        (line.strip(), (page.number,)) for page in file.pages for line in page.text.splitlines() if line.strip()
+    )
+
+
+def _numbered(items: Iterable[tuple[str, tuple[int, ...]]]) -> list[Block]:
+    return [Block(number, text, pages) for number, (text, pages) in enumerate(items, start=1)]
+
+
+def _document_blocks(blocks: list[DocumentBlock]) -> Iterator[tuple[str, tuple[int, ...]]]:
+    for block in blocks:
+        pages = tuple(block.pages)
+        match block.type:
+            case "section":
+                if block.title and block.title.strip():
+                    yield block.title.strip(), pages
+                yield from _document_blocks(block.blocks)
+            case "paragraph":
+                if block.text.strip():
+                    yield block.text.strip(), pages
+            case "list":
+                yield from _items(block.items)
+            case "table":
+                if block.title and block.title.strip():
+                    yield block.title.strip(), pages
+                for row in ([block.headers] if block.headers else []) + block.rows:
+                    cells = [cell.strip() for cell in row if cell.strip()]
+                    if cells:
+                        yield " | ".join(cells), pages
+            case _:
+                continue
+
+
+def _items(items: list[DocumentListItem]) -> Iterator[tuple[str, tuple[int, ...]]]:
+    for item in items:
+        if item.text.strip():
+            yield item.text.strip(), tuple(item.pages)
+        yield from _items(item.items)
+
+
+def _chunks(blocks: list[Block]) -> Iterator[list[Block]]:
+    chunk: list[Block] = []
+    size = 0
+    for block in blocks:
+        if chunk and size + len(block.text) > CHUNK_CHARS:
+            yield chunk
+            chunk, size = [], 0
+        chunk.append(block)
+        size += len(block.text) + 8
+    if chunk:
+        yield chunk
+
+
+def split_line(text: str) -> list[str]:
+    """한 일 줄의 글머리표를 떼고, 300자를 넘으면 문장 단위로 나눈다. 한 문장이 넘으면 300자에서 자른다."""
+    text = _BULLET.sub("", " ".join(text.split()))
+    if len(text) <= MAX_LINE:
+        return [text] if text else []
+    parts: list[str] = []
+    current = ""
+    for sentence in (part.strip() for part in _SENTENCE.split(text) if part.strip()):
+        while len(sentence) > MAX_LINE:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(sentence[:MAX_LINE])
+            sentence = sentence[MAX_LINE:].strip()
+        if current and len(current) + 1 + len(sentence) > MAX_LINE:
+            parts.append(current)
+            current = ""
+        current = f"{current} {sentence}".strip()
+    if current:
+        parts.append(current)
+    return parts
+
+
+class _Builder:
+    """모델 답을 원문과 맞춰 카드로 만든다. 같은 문서의 같은 이름 카드(나눠 읽은 쪽 묶음 사이)는 하나로 둔다."""
+
+    def __init__(self, form: FormSpec, blind: bool) -> None:
+        self._form = form
+        self._blind = blind
+        self._cards: dict[str, list[dict[str, Any]]] = {key: [] for key in _SECTION_NAMES.values()}
+        self._keys: dict[tuple[str, FileType, str], dict[str, Any]] = {}
+        self._used_lines: dict[tuple[str, FileType, int], str] = {}
+        self._count = 0
+        self._line_count = 0
+        self.notes: dict[str, Note] = {}
+        self.line_blocks: dict[str, Block] = {}
+
+    def slots(self) -> IntakeSlots:
+        return IntakeSlots.model_validate(self._cards)
+
+    def add(self, document: FileType, fill: Fill, blocks: dict[int, Block], text: str) -> None:
+        if self._form.enabled("CAREER"):
+            for career in fill.careers:
+                self._career(document, career, blocks, text)
+        if self._form.enabled("PROJECT"):
+            for project in fill.projects:
+                self._project(document, project, blocks, text)
+        if self._form.enabled("EDUCATION"):
+            for education in fill.education:
+                self._education(document, education, blocks, text)
+        if self._form.enabled("CERTIFICATE"):
+            for certificate in fill.certificates:
+                self._certificate(document, certificate, blocks, text)
+
+    def _value(self, value: str | None, text: str, limit: int) -> str | None:
+        clean = " ".join((value or "").split())
+        if not clean or len(clean) > limit or not contains(text, clean) or personal_fact(clean, blind=self._blind):
+            return None
+        return clean
+
+    def _card(self, key: str, document: FileType, name: str) -> tuple[dict[str, Any], Note] | None:
+        found = self._keys.get((key, document, compact(name)))
+        if found is not None:
+            return found, self.notes[found["id"]]
+        if len(self._cards[key]) >= MAX_CARDS[key]:
+            return None
+        self._count += 1
+        card: dict[str, Any] = {"id": f"c{self._count}", "source": {"kind": document, "pages": []}}
+        self._cards[key].append(card)
+        self._keys[(key, document, compact(name))] = card
+        note = Note(card=card["id"], section=key, document=document, label=FILE_LABELS[document])
+        self.notes[card["id"]] = note
+        return card, note
+
+    def _pages(self, card: dict[str, Any], numbers: list[int], blocks: dict[int, Block]) -> None:
+        pages = set(card["source"]["pages"])
+        pages.update(page for number in numbers if number in blocks for page in blocks[number].pages)
+        card["source"]["pages"] = sorted(pages)
+        source = CardSource.model_validate(card["source"])
+        note = self.notes[card["id"]]
+        if source.pages:
+            note.label = f"{FILE_LABELS[note.document]} {source.pages[0]}쪽"
+
+    def _period(
+        self,
+        card: dict[str, Any],
+        note: Note,
+        period: str | None,
+        current: bool,
+        numbers: list[int],
+        blocks: dict[int, Block],
+        text: str,
+    ) -> None:
+        raw = " ".join((period or "").split())
+        if raw and contains(text, raw):
+            read = parse_period(raw)
+            note.period = note.period or raw
+            self._month(card, note, "start", read.start)
+            if read.current:
+                card["current"], card["end"] = True, None
+                note.marked_current = True
+            else:
+                self._month(card, note, "end", read.end)
+        card_text = " ".join(blocks[number].text for number in numbers if number in blocks)
+        if current and not card.get("end") and (marks_current(raw) or marks_current(card_text)):
+            card["current"] = True
+            note.marked_current = True
+        if card.get("start") and card.get("end") and card["end"] < card["start"]:
+            card["end"] = None
+
+    @staticmethod
+    def _month(card: dict[str, Any], note: Note, field_name: str, month: Month | None) -> None:
+        if month is None or card.get(field_name):
+            return
+        if month.value is None:
+            setattr(note, f"{field_name}_year", month.year)
+            return
+        card[field_name] = month.value
+
+    def _lines(
+        self,
+        key: str,
+        document: FileType,
+        card: dict[str, Any],
+        numbers: list[int],
+        blocks: dict[int, Block],
+    ) -> None:
+        lines: list[dict[str, str]] = card.setdefault("lines", [])
+        for number in numbers:
+            block = blocks.get(number)
+            if block is None or personal_fact(block.text, blind=self._blind):
+                continue
+            owner = self._used_lines.get((key, document, number))
+            if owner is not None:
+                if owner != card["id"]:
+                    # 같은 칸의 두 카드가 같은 줄을 가져가면 앞 카드에 두고 어느 쪽인지 묻는다
+                    self._doubt_owner(owner, block, _name(key, card))
+                continue
+            self._used_lines[(key, document, number)] = card["id"]
+            for text in split_line(block.text):
+                if len(lines) >= MAX_LINES:
+                    break
+                self._line_count += 1
+                lines.append({"id": f"l{self._line_count}", "text": text})
+                self.line_blocks[f"l{self._line_count}"] = block
+        self._pages(card, numbers, blocks)
+
+    def _doubt_owner(self, card_id: str, block: Block, other: str | None) -> None:
+        note = self.notes[card_id]
+        asked = {line_id for line_id, _ in note.unsure}
+        for line_id, line_block in self.line_blocks.items():
+            if line_block == block and line_id not in asked and self._owner(line_id) == card_id:
+                note.unsure.append((line_id, other))
+
+    def _owner(self, line_id: str) -> str | None:
+        return next(
+            (
+                card["id"]
+                for cards in self._cards.values()
+                for card in cards
+                if any(line["id"] == line_id for line in card.get("lines", []))
+            ),
+            None,
+        )
+
+    def _unsure(self, card: dict[str, Any], unsure: list[UnsureLine], blocks: dict[int, Block], text: str) -> None:
+        for item in unsure:
+            block = blocks.get(item.block)
+            if block is not None:
+                self._doubt_owner(card["id"], block, self._value(item.other, text, MAX_NAME))
+
+    def _career(self, document: FileType, fill: CareerFill, blocks: dict[int, Block], text: str) -> None:
+        name = self._value(fill.company, text, MAX_NAME)
+        found = self._card("careers", document, name) if name else None
+        if found is None or name is None:
+            return
+        card, note = found
+        card.setdefault("company", name)
+        card.setdefault("current", False)
+        card["role"] = card.get("role") or self._value(fill.role, text, MAX_LABEL)
+        self._pages(card, fill.blocks, blocks)
+        self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
+        self._lines("careers", document, card, fill.lines, blocks)
+        self._unsure(card, fill.unsure, blocks, text)
+
+    def _project(self, document: FileType, fill: ProjectFill, blocks: dict[int, Block], text: str) -> None:
+        name = self._value(fill.name, text, MAX_NAME)
+        found = self._card("projects", document, name) if name else None
+        if found is None or name is None:
+            return
+        card, note = found
+        card.setdefault("name", name)
+        card.setdefault("current", False)
+        card["where"] = card.get("where") or self._value(fill.where, text, MAX_LABEL)
+        card["team"] = card.get("team") or self._value(fill.team, text, MAX_TEAM)
+        skills: list[str] = card.setdefault("skills", [])
+        if self._form.skills():
+            for skill in fill.skills:
+                value = self._value(skill, text, MAX_SKILL)
+                if value and len(skills) < MAX_SKILLS and all(value.casefold() != item.casefold() for item in skills):
+                    skills.append(value)
+        self._pages(card, fill.blocks, blocks)
+        self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
+        self._lines("projects", document, card, fill.lines, blocks)
+        self._unsure(card, fill.unsure, blocks, text)
+
+    def _education(self, document: FileType, fill: EducationFill, blocks: dict[int, Block], text: str) -> None:
+        name = self._value(fill.school, text, MAX_NAME)
+        found = self._card("education", document, name) if name else None
+        if found is None or name is None:
+            return
+        card, note = found
+        card.setdefault("school", name)
+        card.setdefault("current", False)
+        card["major"] = card.get("major") or self._value(fill.major, text, MAX_NAME)
+        card["degree"] = card.get("degree") or self._value(fill.degree, text, MAX_LABEL)
+        self._pages(card, fill.blocks, blocks)
+        self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
+
+    def _certificate(self, document: FileType, fill: CertificateFill, blocks: dict[int, Block], text: str) -> None:
+        name = self._value(fill.name, text, MAX_NAME)
+        found = self._card("certificates", document, name) if name else None
+        if found is None or name is None:
+            return
+        card, _ = found
+        card.setdefault("name", name)
+        raw = " ".join((fill.date or "").split())
+        month = parse_month(raw) if raw and contains(text, raw) else None
+        if not card.get("date") and month is not None and month.value is not None:
+            card["date"] = month.value
+        card.setdefault("date", None)
+        self._pages(card, fill.blocks, blocks)
+
+
+def _name(key: str, card: dict[str, Any]) -> str | None:
+    value = card.get({"careers": "company", "projects": "name", "education": "school", "certificates": "name"}[key])
+    return str(value) if value else None

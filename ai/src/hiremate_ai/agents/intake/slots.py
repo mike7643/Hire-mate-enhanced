@@ -1,0 +1,249 @@
+"""지원서 칸 변경(IntakeOp)을 칸 값에 적용한다. 화면과 같은 규칙으로, 적용할 수 없는 변경은 건너뛴다.
+
+꺼진 칸, 없는 카드나 줄, 형식이 틀린 기간, 길이 상한을 넘는 값, 끝이 시작보다 앞선 기간은 적용하지 않는다.
+상한은 backend ApplicationContent와 같다.
+"""
+
+import re
+import unicodedata
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from hiremate_ai.agents.intake.types import FormSpec, IntakeAnswer, IntakeOp, IntakeSlots
+
+PERIOD = re.compile(r"^(19|20)\d{2}\.(0[1-9]|1[0-2])$")
+MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "certificates": 30}
+MAX_LINES = 20
+MAX_LINE = 300
+MAX_SKILLS = 20
+MAX_SKILL = 50
+MAX_NAME = 100
+MAX_LABEL = 50
+MAX_TEAM = 20
+
+SECTION_KEYS = {"CAREER": "careers", "PROJECT": "projects", "EDUCATION": "education", "CERTIFICATE": "certificates"}
+KEY_SECTIONS = {key: kind for kind, key in SECTION_KEYS.items()}
+NAME_FIELDS = {"careers": "company", "projects": "name", "education": "school", "certificates": "name"}
+# 칸마다 글 칸과 길이 상한. None은 기간(YYYY.MM)이다.
+FIELDS: dict[str, dict[str, int | None]] = {
+    "careers": {"company": MAX_NAME, "role": MAX_LABEL, "start": None, "end": None},
+    "projects": {"name": MAX_NAME, "where": MAX_LABEL, "team": MAX_TEAM, "start": None, "end": None},
+    "education": {"school": MAX_NAME, "major": MAX_NAME, "degree": MAX_LABEL, "start": None, "end": None},
+    "certificates": {"name": MAX_NAME, "date": None},
+}
+_OP_CARDS = {"career": "careers", "project": "projects", "education": "education", "certificate": "certificates"}
+_SPACE = re.compile(r"\s+")
+
+
+def compact(text: str) -> str:
+    """공백과 대소문자를 무시하고 견줄 글."""
+    return _SPACE.sub("", unicodedata.normalize("NFKC", text)).casefold()
+
+
+def contains(haystack: str, needle: str) -> bool:
+    """needle이 haystack에 있는가 (공백, 대소문자 무시). 빈 글은 없다고 본다."""
+    small = compact(needle)
+    return bool(small) and small in compact(haystack)
+
+
+@dataclass(frozen=True)
+class Applied:
+    slots: IntakeSlots
+    answers: list[IntakeAnswer]
+    ops: list[IntakeOp]
+
+
+def cards(data: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """(칸 키, 카드) 화면 순서대로."""
+    for key in ("careers", "projects", "education", "certificates"):
+        for card in data[key]:
+            yield key, card
+
+
+def used_ids(slots: IntakeSlots) -> set[str]:
+    data = slots.model_dump()
+    ids = {card["id"] for _, card in cards(data)}
+    ids |= {line["id"] for _, card in cards(data) for line in card.get("lines", [])}
+    return ids
+
+
+def new_id(used: set[str], prefix: str) -> str:
+    """used에 없는 prefix 번호 ID. 고른 ID를 used에 더한다."""
+    number = 1
+    while f"{prefix}{number}" in used:
+        number += 1
+    used.add(f"{prefix}{number}")
+    return f"{prefix}{number}"
+
+
+def card_label(key: str, card: dict[str, Any]) -> str:
+    return str(card.get(NAME_FIELDS[key]) or "")
+
+
+def apply_ops(slots: IntakeSlots, answers: list[IntakeAnswer], ops: list[IntakeOp], form: FormSpec) -> Applied:
+    """적용할 수 있는 변경만 차례로 적용한다. 적용한 변경 목록을 함께 돌려준다."""
+    data = slots.model_dump()
+    texts = {answer.question_id: answer.text for answer in answers}
+    applied = [op for op in ops if _apply(data, texts, op, form)]
+    order = [question.id for question in form.questions]
+    kept = [question_id for question_id in order if question_id in texts]
+    kept += [question_id for question_id in texts if question_id not in order]
+    return Applied(
+        IntakeSlots.model_validate(data),
+        [IntakeAnswer(question_id=question_id, text=texts[question_id]) for question_id in kept],
+        applied,
+    )
+
+
+def _find(data: dict[str, Any], card_id: str | None) -> tuple[str, dict[str, Any]] | None:
+    return next(((key, card) for key, card in cards(data) if card["id"] == card_id), None)
+
+
+def _apply(data: dict[str, Any], texts: dict[str, str], op: IntakeOp, form: FormSpec) -> bool:
+    if op.op == "setAnswer":
+        question = next((question for question in form.questions if question.id == op.question_id), None)
+        text = (op.text or "").strip()
+        if question is None or not text or len(text) > question.max_length:
+            return False
+        texts[question.id] = text
+        return True
+    if op.op == "addCard":
+        return _add_card(data, op, form)
+    found = _find(data, op.card)
+    if found is None:
+        return False
+    key, card = found
+    match op.op:
+        case "set":
+            return _set(key, card, op.field, op.value)
+        case "setCurrent":
+            if key == "certificates" or op.current is None:
+                return False
+            card["current"] = op.current
+            if op.current:
+                card["end"] = None
+            return True
+        case "removeCard":
+            data[key].remove(card)
+            return True
+        case "setLine" | "addLine" | "removeLine" | "moveLine":
+            return _line(data, key, card, op)
+        case "addSkill" | "removeSkill":
+            return _skill(key, card, op, form)
+    return False
+
+
+def _set(key: str, card: dict[str, Any], field: str | None, value: str | None) -> bool:
+    limits = FIELDS[key]
+    if field not in limits:
+        return False
+    clean = value.strip() if value is not None else None
+    if not clean:
+        if field == NAME_FIELDS[key]:
+            return False
+        card[field] = None
+        return True
+    limit = limits[field]
+    if limit is None and not PERIOD.match(clean) or limit is not None and len(clean) > limit:
+        return False
+    before = card[field]
+    card[field] = clean
+    if card.get("start") and card.get("end") and card["end"] < card["start"]:
+        card[field] = before
+        return False
+    if field == "end":
+        card["current"] = False
+    return True
+
+
+def _line(data: dict[str, Any], key: str, card: dict[str, Any], op: IntakeOp) -> bool:
+    if key not in ("careers", "projects"):
+        return False
+    lines: list[dict[str, Any]] = card["lines"]
+    line = next((line for line in lines if line["id"] == op.line), None)
+    text = (op.text or "").strip()
+    if op.op == "addLine":
+        ids = {item["id"] for _, other in cards(data) for item in other.get("lines", [])}
+        if line is not None or not op.line or op.line in ids or not text or len(text) > MAX_LINE:
+            return False
+        if len(lines) >= MAX_LINES:
+            return False
+        lines.append({"id": op.line, "text": text})
+        return True
+    if line is None:
+        return False
+    if op.op == "setLine":
+        if not text or len(text) > MAX_LINE:
+            return False
+        line["text"] = text
+        return True
+    if op.op == "removeLine":
+        lines.remove(line)
+        return True
+    target = _find(data, op.to)
+    if target is None or target[0] not in ("careers", "projects") or target[1] is card:
+        return False
+    if len(target[1]["lines"]) >= MAX_LINES:
+        return False
+    lines.remove(line)
+    target[1]["lines"].append(line)
+    return True
+
+
+def _skill(key: str, card: dict[str, Any], op: IntakeOp, form: FormSpec) -> bool:
+    if key != "projects" or not op.skill:
+        return False
+    skill = op.skill.strip()
+    skills: list[str] = card["skills"]
+    same = next((value for value in skills if value.casefold() == skill.casefold()), None)
+    if op.op == "removeSkill":
+        if same is None:
+            return False
+        skills.remove(same)
+        return True
+    if not form.skills() or same is not None or not skill or len(skill) > MAX_SKILL or len(skills) >= MAX_SKILLS:
+        return False
+    skills.append(skill)
+    return True
+
+
+def _add_card(data: dict[str, Any], op: IntakeOp, form: FormSpec) -> bool:
+    given = [(name, getattr(op, name)) for name in _OP_CARDS if getattr(op, name) is not None]
+    if len(given) != 1:
+        return False
+    name, model = given[0]
+    key = _OP_CARDS[name]
+    if not form.enabled(KEY_SECTIONS[key]) or len(data[key]) >= MAX_CARDS[key]:
+        return False
+    card = model.model_dump()
+    ids = {item["id"] for _, item in cards(data)} | {
+        line["id"] for _, item in cards(data) for line in item.get("lines", [])
+    }
+    line_ids = [line["id"] for line in card.get("lines", [])]
+    if card["id"] in ids or any(line_id in ids for line_id in line_ids) or len(set(line_ids)) != len(line_ids):
+        return False
+    if not _valid_card(key, card, form):
+        return False
+    data[key].append(card)
+    return True
+
+
+def _valid_card(key: str, card: dict[str, Any], form: FormSpec) -> bool:
+    for field, limit in FIELDS[key].items():
+        value = card.get(field)
+        if field == NAME_FIELDS[key] and not (value or "").strip():
+            return False
+        if value is None:
+            continue
+        if limit is None and not PERIOD.match(value) or limit is not None and len(value) > limit:
+            return False
+    if card.get("start") and card.get("end") and card["end"] < card["start"]:
+        return False
+    lines = card.get("lines", [])
+    if len(lines) > MAX_LINES or any(not line["text"].strip() or len(line["text"]) > MAX_LINE for line in lines):
+        return False
+    skills = card.get("skills", [])
+    if skills and not form.skills():
+        return False
+    return len(skills) <= MAX_SKILLS and all(0 < len(skill) <= MAX_SKILL for skill in skills)

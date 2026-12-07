@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from hiremate_ai.config import Settings, settings
 from hiremate_ai.db.llm_call import LlmCallLog
 from hiremate_ai.llm import chat, client
-from hiremate_ai.llm.call_log import CallRecord, DbCallLog
+from hiremate_ai.llm.call_log import CallRecord, DbCallLog, without_bodies
 from hiremate_ai.llm.chat import (
     LAST_CALL,
     SHORTER,
@@ -543,6 +543,17 @@ async def test_db_call_log_saves_record(db_session: AsyncSession) -> None:
     saved = (await db_session.scalars(select(LlmCallLog))).one()
     assert (saved.agent, saved.status, saved.output, saved.latency_ms) == ("root", "OK", {"intent": "FIND"}, 120)
     assert saved.created_at is not None
+
+
+async def test_db_call_log_leaves_out_bodies_while_an_applicant_writes(db_session: AsyncSession) -> None:
+    sessions = async_sessionmaker(bind=db_session.bind, join_transaction_mode="create_savepoint")
+    record = CallRecord("intake.turn", "m", "OK", "지시", "지원자 글", {"reply": "답"}, None, 5, 2, 30)
+
+    with without_bodies():
+        await DbCallLog(sessions).record(record)
+
+    saved = (await db_session.scalars(select(LlmCallLog))).one()
+    assert (saved.agent, saved.system_prompt, saved.user_prompt, saved.output) == ("intake.turn", "", "", None)
 
 
 async def test_db_call_log_failure_does_not_raise() -> None:

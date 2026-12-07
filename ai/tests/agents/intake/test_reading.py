@@ -1,0 +1,221 @@
+from uuid import uuid4
+
+import pytest
+
+from hiremate_ai.agents.intake import read_application_files
+from hiremate_ai.agents.intake.reading import (
+    CareerFill,
+    Fill,
+    ProjectFill,
+    UnsureLine,
+    read_files,
+    split_line,
+)
+from hiremate_ai.agents.intake.types import FormSection, FormSpec, IntakeFile, IntakeReadRequest
+from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, NormalizedDocument, PdfPage
+from hiremate_ai.llm.fake import FakeLlm, LlmCall
+
+
+def form(*, skills: bool = True, project: bool = True) -> FormSpec:
+    return FormSpec(
+        sections=[
+            FormSection(kind="CAREER", enabled=True, required=True, skills=False),
+            FormSection(kind="PROJECT", enabled=project, required=False, skills=skills),
+            FormSection(kind="EDUCATION", enabled=False, required=False, skills=False),
+            FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
+        ],
+        files="OPTIONAL",
+    )
+
+
+def request(*files: IntakeFile, spec: FormSpec | None = None) -> IntakeReadRequest:
+    return IntakeReadRequest(
+        reading_id=uuid4(),
+        company_id=uuid4(),
+        recruitment_id=uuid4(),
+        blind=False,
+        form=spec or form(),
+        documents=list(files),
+    )
+
+
+def resume_of(applicant: ApplicantDetail) -> IntakeFile:
+    text = next(document.text for document in applicant.documents if document.type == "RESUME")
+    return IntakeFile(type="RESUME", pages=[PdfPage(number=1, text=text)])
+
+
+PORTFOLIO = IntakeFile(
+    type="PORTFOLIO",
+    pages=[
+        PdfPage(number=1, text="포트폴리오"),
+        PdfPage(
+            number=2,
+            text="승인 서버 응답 개선\n2022.06 ~ 2022.12 · 3명\n• 승인 서버 응답 시간을 180ms에서 90ms로 줄였습니다.",
+        ),
+    ],
+)
+
+
+@pytest.fixture
+def yumin(sample_applicants: dict[str, ApplicantDetail]) -> IntakeFile:
+    return resume_of(sample_applicants["정유민"])
+
+
+async def test_card_values_come_from_the_document_text(yumin: IntakeFile) -> None:
+    # 블록: 1 정유민 | 백엔드 개발자, 2 경력, 3 한빛카드 결제플랫폼팀 2022.03 ~ 현재, 4~6 한 일, 7 기술, 8 기술 목록
+    llm = FakeLlm(
+        Fill(
+            careers=[
+                CareerFill(
+                    company="한빛카드 결제플랫폼팀",
+                    role="백엔드 개발자",
+                    period="2022.03 ~ 현재",
+                    blocks=[3],
+                    lines=[4, 5],
+                )
+            ],
+            projects=[
+                ProjectFill(name="정산 배치 개선", lines=[6]),
+                ProjectFill(name="MySQL 정산 테이블", skills=["MySQL", "Rust"], blocks=[6], lines=[6]),
+            ],
+        )
+    )
+
+    read = await read_files(llm, request(yumin))
+
+    career = read.slots.careers[0]
+    assert (career.company, career.role, career.start, career.end, career.current) == (
+        "한빛카드 결제플랫폼팀",
+        "백엔드 개발자",
+        "2022.03",
+        None,
+        True,
+    )
+    assert [line.text for line in career.lines] == [
+        "카드 결제 승인 · 정산 API를 Java와 Spring Boot로 개발했습니다.",
+        "하루 120만 건 승인 트랜잭션을 처리하는 승인 서버의 응답 시간을 180ms에서 90ms로 줄였습니다.",
+    ]
+    assert career.source is not None and (career.source.kind, career.source.pages) == ("RESUME", [1])
+    # 원문에 없는 프로젝트 이름과 기술은 버린다
+    assert [project.name for project in read.slots.projects] == ["MySQL 정산 테이블"]
+    assert read.slots.projects[0].skills == ["MySQL"]
+    assert "[3] 한빛카드 결제플랫폼팀 2022.03 ~ 현재" in llm.calls[0].user
+    assert llm.calls[0].agent == "intake.read"
+
+
+async def test_resume_and_portfolio_cards_are_never_merged(yumin: IntakeFile) -> None:
+    llm = FakeLlm(
+        Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.03 ~ 2022.09", lines=[5])]),
+        Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.06 ~ 2022.12", team="3명", lines=[4])]),
+    )
+    yumin = IntakeFile(
+        type="RESUME", pages=[PdfPage(number=1, text=yumin.pages[0].text + "\n승인 서버 응답 개선 2022.03 ~ 2022.09")]
+    )
+
+    reading = await read_application_files(llm, request(yumin, PORTFOLIO))
+
+    resume, portfolio = reading.slots.projects
+    assert resume.source is not None and resume.source.kind == "RESUME"
+    assert portfolio.source is not None and (portfolio.source.kind, portfolio.source.pages) == ("PORTFOLIO", [2])
+    assert (portfolio.start, portfolio.end, portfolio.team) == ("2022.06", "2022.12", "3명")
+    assert [line.text for line in portfolio.lines] == ["승인 서버 응답 시간을 180ms에서 90ms로 줄였습니다."]
+    assert [doubt.kind for doubt in reading.doubts] == ["PERIOD_CONFLICT"]
+    assert [document.read for document in reading.documents] == [True, True]
+
+
+async def test_current_needs_a_marker_in_the_document() -> None:
+    file = IntakeFile(type="RESUME", pages=[PdfPage(number=1, text="다온커머스 2021.03 ~\n- 주문 API 개발")])
+    llm = FakeLlm(Fill(careers=[CareerFill(company="다온커머스", period="2021.03 ~", current=True, blocks=[1])]))
+
+    read = await read_files(llm, request(file))
+
+    assert (read.slots.careers[0].start, read.slots.careers[0].current) == ("2021.03", False)
+
+
+async def test_disabled_sections_and_skills_are_dropped(yumin: IntakeFile) -> None:
+    llm = FakeLlm(
+        Fill(
+            careers=[CareerFill(company="한빛카드", blocks=[3])],
+            projects=[ProjectFill(name="정산 테이블", skills=["MySQL"], lines=[6])],
+        )
+    )
+    read = await read_files(llm, request(yumin, spec=form(project=False)))
+    assert read.slots.projects == []
+
+    llm = FakeLlm(Fill(projects=[ProjectFill(name="정산 테이블", skills=["MySQL"], lines=[6])]))
+    read = await read_files(llm, request(yumin, spec=form(skills=False)))
+    assert read.slots.projects[0].skills == []
+
+
+async def test_two_cards_claiming_one_line_keep_it_in_the_first(yumin: IntakeFile) -> None:
+    llm = FakeLlm(
+        Fill(
+            projects=[
+                ProjectFill(name="승인 서버", lines=[5]),
+                ProjectFill(name="정산 API", lines=[5, 4], unsure=[UnsureLine(block=4, other="승인 서버")]),
+            ]
+        )
+    )
+
+    read = await read_files(llm, request(yumin))
+
+    first, second = read.slots.projects
+    assert len(first.lines) == 1
+    assert len(second.lines) == 1
+    assert read.notes[first.id].unsure == [(first.lines[0].id, "정산 API")]
+    assert read.notes[second.id].unsure == [(second.lines[0].id, "승인 서버")]
+
+
+async def test_normalized_blocks_are_numbered_and_failure_falls_back_to_page_lines(yumin: IntakeFile) -> None:
+    async def normalize(document: DocumentNormalizationRequest) -> NormalizedDocument:
+        return NormalizedDocument.model_validate(
+            {
+                "document": {"id": str(document.document_id), "type": "resume", "title": None, "pageCount": 1},
+                "blocks": [
+                    {
+                        "id": "s1",
+                        "type": "section",
+                        "title": "경력",
+                        "pages": [1],
+                        "blocks": [
+                            {"id": "p1", "type": "paragraph", "pages": [1], "text": "한빛카드 2022.03 ~ 현재"},
+                            {"id": "a1", "type": "artifact", "pages": [1], "role": "page_number", "text": "1"},
+                            {
+                                "id": "l1",
+                                "type": "list",
+                                "pages": [1],
+                                "items": [{"id": "i1", "text": "정산 API 개발", "pages": [1], "items": []}],
+                            },
+                        ],
+                    }
+                ],
+            }
+        )
+
+    def check(call: LlmCall) -> Fill:
+        assert "[1] 경력\n[2] 한빛카드 2022.03 ~ 현재\n[3] 정산 API 개발" in call.user
+        return Fill()
+
+    await read_files(FakeLlm(check), request(yumin), normalize)
+
+    async def broken(document: DocumentNormalizationRequest) -> NormalizedDocument:
+        raise RuntimeError("정제 실패")
+
+    def lines(call: LlmCall) -> Fill:
+        assert "[2] 경력" in call.user
+        return Fill()
+
+    await read_files(FakeLlm(lines), request(yumin), broken)
+
+
+async def test_document_without_text_is_not_read() -> None:
+    empty = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="  ")])
+    reading = await read_application_files(FakeLlm(), request(empty))
+    assert [(document.type, document.read) for document in reading.documents] == [("PORTFOLIO", False)]
+
+
+def test_long_line_is_split_by_sentence() -> None:
+    sentence = "가" * 200 + "했습니다."
+    parts = split_line(f"- {sentence} {sentence}")
+    assert parts == [sentence, sentence]
+    assert all(len(part) <= 300 for part in split_line("나" * 700))
