@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 
 /**
  * 공통 칸 지원서를 서류 행에 넣을 정제 문서로 그린다. 경력과 학력은 이력서, 프로젝트는 포트폴리오, 문항 답은 자기소개서다.
+ * 이력서 파일에서 읽은 프로젝트(출처 RESUME)는 지원자가 이력서에 쓴 것이라 이력서에 그린다.
  * 그래서 분석 Agent, AI Chat, 검색, 서류 보기 화면이 PDF 정제 문서와 같은 길로 지원서를 읽는다. 쪽은 모두 1쪽이다.
  * 빈 칸은 그리지 않는다.
  */
@@ -31,14 +32,18 @@ final class StructuredDocuments {
     private StructuredDocuments() {
     }
 
-    /** 경력과 학력을 구성 순서대로. 둘 다 비면 empty다. */
+    /** 경력, 이력서에서 읽은 프로젝트, 학력을 구성 순서대로. 모두 비면 empty다. */
     static Optional<NormalizedDocument> resume(UUID documentId, ApplicationContent content, ApplicationFormSpec form) {
         Ids ids = new Ids();
         List<Block> blocks = new ArrayList<>();
+        List<Project> projects = content.projects().stream().filter(StructuredDocuments::fromResume).toList();
         for (ApplicationFormSpec.FormSection section : form.sections()) {
             if (section.kind() == SectionKind.CAREER && !content.careers().isEmpty()) {
                 blocks.add(new Section(ids.block(), PAGE, SectionKind.CAREER.label(),
                         content.careers().stream().map(career -> career(career, ids)).toList()));
+            } else if (section.kind() == SectionKind.PROJECT && !projects.isEmpty()) {
+                blocks.add(new Section(ids.block(), PAGE, SectionKind.PROJECT.label(),
+                        projects.stream().map(project -> project(project, ids)).toList()));
             } else if (section.kind() == SectionKind.EDUCATION && !content.education().isEmpty()) {
                 blocks.add(new Section(ids.block(), PAGE, SectionKind.EDUCATION.label(),
                         content.education().stream().map(entry -> education(entry, ids)).toList()));
@@ -47,14 +52,15 @@ final class StructuredDocuments {
         return document(documentId, "resume", "이력서", blocks);
     }
 
-    /** 프로젝트. 비면 empty다. */
+    /** 이력서에서 읽지 않은 프로젝트. 없으면 empty다. */
     static Optional<NormalizedDocument> portfolio(UUID documentId, ApplicationContent content) {
-        if (content.projects().isEmpty()) {
+        List<Project> drawn = content.projects().stream().filter(project -> !fromResume(project)).toList();
+        if (drawn.isEmpty()) {
             return Optional.empty();
         }
         Ids ids = new Ids();
         Block projects = new Section(ids.block(), PAGE, SectionKind.PROJECT.label(),
-                content.projects().stream().map(project -> project(project, ids)).toList());
+                drawn.stream().map(project -> project(project, ids)).toList());
         return document(documentId, "portfolio", "포트폴리오", List.of(projects));
     }
 
@@ -73,6 +79,10 @@ final class StructuredDocuments {
             return Optional.empty();
         }
         return Optional.of(new NormalizedDocument("1.0", new Metadata(documentId, type, title, 1), blocks));
+    }
+
+    private static boolean fromResume(Project project) {
+        return project.source() != null && project.source().kind() == CardSource.Kind.RESUME;
     }
 
     private static Block career(Career career, Ids ids) {

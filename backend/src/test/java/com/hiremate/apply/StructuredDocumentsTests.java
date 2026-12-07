@@ -17,8 +17,8 @@ class StructuredDocumentsTests {
     void rendersCareerAsSection() {
         ApplicationContent content = new ApplicationContent(List.of(
                 new Career("한빛정보시스템", "백엔드 개발", "2021.03", "2023.02",
-                        List.of("주문 · 결제 서버 개발과 운영", "결제 API 응답 시간을 820ms에서 490ms로 줄임")),
-                new Career("다온커머스", "서버 개발", "2023.03", null, List.of())),
+                        List.of("주문 · 결제 서버 개발과 운영", "결제 API 응답 시간을 820ms에서 490ms로 줄임"), null),
+                new Career("다온커머스", "서버 개발", "2023.03", null, List.of(), null)),
                 List.of(), List.of(), List.of(), List.of());
         UUID id = UUID.randomUUID();
 
@@ -40,7 +40,7 @@ class StructuredDocumentsTests {
     void rendersProjectWithSkills() {
         ApplicationContent content = new ApplicationContent(List.of(), List.of(
                 new Project("결제 API 개편", "한빛정보시스템", "2022.09", "2023.06", "",
-                        List.of("결제 승인 흐름을 Kafka 기반 비동기 구조로 개편"), List.of("Java", "Kafka"))),
+                        List.of("결제 승인 흐름을 Kafka 기반 비동기 구조로 개편"), List.of("Java", "Kafka"), null)),
                 List.of(), List.of(), List.of());
 
         var portfolio = StructuredDocuments.portfolio(UUID.randomUUID(), content).orElseThrow();
@@ -54,6 +54,40 @@ class StructuredDocumentsTests {
                 기술 · 도구: Java, Kafka""");
         assertThat(StructuredDocuments.resume(UUID.randomUUID(), content, ApplicationFormSpec.defaults())).isEmpty();
         assertThat(StructuredDocuments.coverLetter(UUID.randomUUID(), content)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이력서에서 읽은 프로젝트는 이력서의 프로젝트 칸 자리에 그리고, 포트폴리오 · 대화 · 직접 쓴 프로젝트만 포트폴리오에 그린다")
+    void resumeProjectsRenderInResume() {
+        ApplicationContent content = new ApplicationContent(
+                List.of(new Career("한빛정보시스템", null, "2021.03", "2023.02", List.of(),
+                        new CardSource(CardSource.Kind.RESUME, List.of(1)))),
+                List.of(new Project("주문 서버 이전", null, "2022.01", "2022.06", null, List.of(), List.of(),
+                                new CardSource(CardSource.Kind.RESUME, List.of(1))),
+                        new Project("결제 API 개편", null, "2022.09", "2023.06", null, List.of(), List.of(),
+                                new CardSource(CardSource.Kind.PORTFOLIO, List.of(2, 3))),
+                        new Project("사내 스터디 봇", null, null, null, null, List.of(), List.of(),
+                                new CardSource(CardSource.Kind.CHAT, List.of())),
+                        new Project("개인 블로그", null, null, null, null, List.of(), List.of(), null)),
+                List.of(new ApplicationContent.Education("한빛대학교", null, null, null, null, null)),
+                List.of(), List.of());
+
+        assertThat(StructuredDocuments.resume(UUID.randomUUID(), content, ApplicationFormSpec.defaults())
+                .orElseThrow().readingText()).isEqualTo("""
+                        이력서
+                        경력
+                        한빛정보시스템 · 2021.03 ~ 2023.02
+                        프로젝트
+                        주문 서버 이전 · 2022.01 ~ 2022.06
+                        학력
+                        한빛대학교""");
+        assertThat(StructuredDocuments.portfolio(UUID.randomUUID(), content).orElseThrow().readingText())
+                .isEqualTo("""
+                        포트폴리오
+                        프로젝트
+                        결제 API 개편 · 2022.09 ~ 2023.06
+                        사내 스터디 봇
+                        개인 블로그""");
     }
 
     @Test

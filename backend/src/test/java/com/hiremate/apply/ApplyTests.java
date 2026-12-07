@@ -22,6 +22,7 @@ import com.hiremate.TestApi;
 import com.hiremate.TestApi.FilePart;
 import com.hiremate.TestFixtures.Posting;
 import com.hiremate.TestMailConfiguration;
+import com.hiremate.apply.domain.JobApplicationRepository;
 import com.hiremate.file.application.FileStorage;
 import com.hiremate.posting.DocumentType;
 import java.time.Duration;
@@ -50,6 +51,9 @@ class ApplyTests extends IntegrationTest {
 
     @Autowired
     private TestMailConfiguration.RecordingMailClient mail;
+
+    @Autowired
+    private JobApplicationRepository applicationRows;
 
     @Test
     void storesPhotoAndRestrictsAccessToItsCompany() throws Exception {
@@ -459,6 +463,54 @@ class ApplyTests extends IntegrationTest {
         assertThat(applications.documents(hr.companyId(), UUID.fromString(posting.recruitmentId()))
                 .get(applicationId)).extracting(ApplicantDocument::type)
                 .containsExactly(DocumentType.RESUME, DocumentType.COVER_LETTER);
+    }
+
+    @Test
+    @DisplayName("카드 출처는 지원서와 함께 남고, 이력서에서 읽은 프로젝트는 이력서 서류에 그린다")
+    void contentKeepsCardSource() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> project = Map.of("name", "주문 서버 이전", "where", "", "start", "2022.01",
+                "end", "2022.06", "team", "", "lines", List.of("주문 서버를 새 클러스터로 이전"), "skills", List.of(),
+                "source", Map.of("kind", "RESUME", "pages", List.of(1, 1)));
+        Map<String, Object> input = structuredForm("source@example.com", with(content(), "projects", List.of(project)));
+        input.put("resume", new TestApi.FilePart("이력서.pdf", "application/pdf", pdf("Resume")));
+
+        expect(anonymous().multipart(posting.applyPath(), input), 201);
+
+        UUID applicationId = onlyApplication(hr, posting);
+        ApplicationContent saved = applicationRows.findById(applicationId).orElseThrow().getContent();
+        assertThat(saved.projects().getFirst().source())
+                .isEqualTo(new CardSource(CardSource.Kind.RESUME, List.of(1)));
+        assertThat(saved.careers().getFirst().source()).isNull();
+        List<ApplicantDocument> documents = applications.detail(hr.companyId(), applicationId).documents();
+        assertThat(documents.getFirst().text()).contains("주문 서버 이전");
+        assertThat(documents).extracting(ApplicantDocument::type).doesNotContain(DocumentType.PORTFOLIO);
+    }
+
+    @Test
+    @DisplayName("함께 올리지 않은 파일이나 그 파일에 없는 쪽을 가리키는 출처, 쪽이 있는 대화 출처는 받지 않는다")
+    void rejectsInvalidCardSource() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        FilePart resume = new TestApi.FilePart("이력서.pdf", "application/pdf", pdf("Resume"));
+
+        for (Map<String, ?> source : List.<Map<String, ?>>of(Map.of("kind", "PORTFOLIO", "pages", List.of(1)),
+                Map.of("kind", "RESUME", "pages", List.of(2)), Map.of("kind", "RESUME", "pages", List.of(0)),
+                Map.of("kind", "CHAT", "pages", List.of(1)), Map.of("pages", List.of()))) {
+            Map<String, Object> career = new HashMap<>(career("2021.03", null));
+            career.put("source", source);
+            Map<String, Object> input = structuredForm("badsource" + UUID.randomUUID() + "@example.com",
+                    with(content(), "careers", List.of(career)));
+            input.put("resume", resume);
+            expect(anonymous().multipart(posting.applyPath(), input), 400);
+        }
+        Map<String, Object> career = new HashMap<>(career("2021.03", null));
+        career.put("source", Map.of("kind", "RESUME", "pages", List.of(1)));
+        Map<String, Object> valid = structuredForm("goodsource@example.com", with(content(), "careers",
+                List.of(career)));
+        valid.put("resume", resume);
+        expect(anonymous().multipart(posting.applyPath(), valid), 201);
     }
 
     private void rejected(Posting posting, Map<String, Object> content) throws Exception {
