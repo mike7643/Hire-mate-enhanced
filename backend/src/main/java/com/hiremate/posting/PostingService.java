@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -58,10 +59,11 @@ public class PostingService {
     private final ApplicationEventPublisher events;
     private final DummyScreeningRubric dummyRubric;
     private final FileService files;
+    private final ObjectProvider<PostingCloseHold> closeHolds;
 
     public PostingService(JobPostingRepository postings, RecruitService recruits, CompanyService companies,
             MailStyleService mailStyles, ReceiptTemplateService receiptTemplates, ApplicationEventPublisher events,
-            DummyScreeningRubric dummyRubric, FileService files) {
+            DummyScreeningRubric dummyRubric, FileService files, ObjectProvider<PostingCloseHold> closeHolds) {
         this.postings = postings;
         this.recruits = recruits;
         this.companies = companies;
@@ -70,6 +72,7 @@ public class PostingService {
         this.events = events;
         this.dummyRubric = dummyRubric;
         this.files = files;
+        this.closeHolds = closeHolds;
     }
 
     @Transactional
@@ -403,10 +406,13 @@ public class PostingService {
         return view(companyId, recruitmentId);
     }
 
-    /** 접수 기간이 끝난 공고를 찾아 마감한다. */
+    /** 접수 기간이 끝난 공고를 찾아 마감한다. 마감을 미룰 이유(PostingCloseHold)가 있는 공고는 다음에 다시 본다. */
     @Transactional
     public int closeExpired(Instant now) {
-        List<JobPosting> expired = postings.findByClosedAtIsNullAndCloseAtBefore(now);
+        List<JobPosting> expired = postings.findByClosedAtIsNullAndCloseAtBefore(now).stream()
+                .filter(posting -> closeHolds.orderedStream()
+                        .noneMatch(hold -> hold.holds(posting.getId(), posting.getCloseAt(), now)))
+                .toList();
         expired.forEach(posting -> close(posting.getCompanyId(), posting.getRecruitmentId()));
         return expired.size();
     }
@@ -431,14 +437,22 @@ public class PostingService {
     /** 지원서 접수에 필요한 공고 정보. 접수 중이 아니면 409다. */
     @Transactional(readOnly = true)
     public ApplicationTarget openTarget(UUID postingId) {
-        PublicPostingView view = publicView(postingId);
-        if (view.state() != PublicPostingView.State.OPEN) {
+        ApplicationWindow window = applicationWindow(postingId);
+        if (window.state() != PublicPostingView.State.OPEN) {
             throw new ApiException(HttpStatus.CONFLICT, "POSTING_NOT_OPEN", "The posting is not open.");
         }
+        return window.target();
+    }
+
+    /** 지원서 접수에 필요한 공고 정보와 접수 기간. 게시하지 않은 공고는 404다. */
+    @Transactional(readOnly = true)
+    public ApplicationWindow applicationWindow(UUID postingId) {
+        PublicPostingView view = publicView(postingId);
         JobPosting posting = postings.findById(postingId).orElseThrow();
-        return new ApplicationTarget(posting.getId(), posting.getRecruitmentId(), posting.getCompanyId(),
-                view.companyName(), posting.getTitle(), requiredExtras(posting), posting.isBlind(),
-                posting.getApplicationForm());
+        return new ApplicationWindow(new ApplicationTarget(posting.getId(), posting.getRecruitmentId(),
+                posting.getCompanyId(), view.companyName(), posting.getTitle(), requiredExtras(posting),
+                posting.isBlind(), posting.getApplicationForm()), view.state(), posting.getCloseAt(),
+                posting.getClosedAt());
     }
 
     static PublicPostingView.State state(JobPosting posting, Instant now) {

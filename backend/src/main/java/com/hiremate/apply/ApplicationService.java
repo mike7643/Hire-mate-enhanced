@@ -53,10 +53,11 @@ public class ApplicationService {
     private final ApplicationEventPublisher events;
     private final RecruitService recruits;
     private final DemoApplicantPhotos demoPhotos;
+    private final ApplicationReadingService readings;
 
     public ApplicationService(JobApplicationRepository applications, ApplicationDocumentRepository documents,
             PostingService postings, FileService files, ApplicationEventPublisher events, RecruitService recruits,
-            DemoApplicantPhotos demoPhotos) {
+            DemoApplicantPhotos demoPhotos, ApplicationReadingService readings) {
         this.applications = applications;
         this.documents = documents;
         this.postings = postings;
@@ -64,15 +65,18 @@ public class ApplicationService {
         this.events = events;
         this.recruits = recruits;
         this.demoPhotos = demoPhotos;
+        this.readings = readings;
     }
 
     /**
      * 필수 항목이 비면 접수하지 않는다. 같은 채용에 같은 이메일로 두 번 지원할 수 없다 (NFR-06).
      * 지원서 구성이 있는 공고는 공통 칸 지원서를 받아 서류 행으로 그리고, 없는 공고는 PDF 이력서 · 자기소개서를 받는다.
+     * 마감한 공고는 마감 전에 시작한 파일 읽기가 마감 뒤에 끝난 지원자에게만 늦은 제출을 받는다 (ApplicationReadingService).
      */
     @Transactional
     public SubmittedApplication submit(UUID postingId, ApplicationForm form) {
-        ApplicationTarget target = postings.openTarget(postingId);
+        ApplicationTarget target = readings.submitTarget(postingId, form.readingId(), form.resume(),
+                form.portfolio());
         String email = form.email() == null ? "" : form.email().trim().toLowerCase(Locale.ROOT);
         String name = form.name() == null ? "" : form.name().trim();
         String phone = form.phone() == null ? "" : form.phone().trim();
@@ -115,6 +119,7 @@ public class ApplicationService {
                 saveDocument(application, DocumentType.PORTFOLIO, form.portfolio(), target.blind());
             }
         }
+        readings.finish(postingId, form.readingId());
         events.publishEvent(new ApplicationSubmitted(application.getId(), target.recruitmentId(), target.companyId()));
         return new SubmittedApplication(application.getApplicationNo(), name, target.companyName(),
                 target.postingTitle());
