@@ -38,6 +38,15 @@ public final class PdfText {
         return parse(pdf, false).text();
     }
 
+    /** 쪽 수. 읽지 못한 문서는 0이다. */
+    public static int pageCount(byte[] pdf) {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return document.getNumberOfPages();
+        } catch (IOException | RuntimeException exception) {
+            return 0;
+        }
+    }
+
     /** 페이지별 텍스트와 재검토 사유. 텍스트 추출 여부는 내용의 완전성을 보증하지 않는다. */
     public static Result parse(byte[] pdf) {
         return parse(pdf, true);

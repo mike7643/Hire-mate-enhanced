@@ -132,7 +132,11 @@ public class ApplicationService {
                 || files == ApplicationFormSpec.FilePolicy.REQUIRED && !hasFile) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
         }
-        return form.content().checked(target.form());
+        return form.content().checked(target.form(), pages(form.resume()), pages(form.portfolio()));
+    }
+
+    private static int pages(ApplicationForm.Upload upload) {
+        return upload == null ? 0 : PdfText.pageCount(upload.content());
     }
 
     /** 구성이 없는 공고의 PDF 지원서에서 빠진 필수 항목이 있는가. 공통 칸 지원서는 받지 않는다. */

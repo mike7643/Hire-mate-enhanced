@@ -9,8 +9,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 
 /**
@@ -32,21 +34,27 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     static final int MAX_NAME = 100;
     static final int MAX_LABEL = 50;
     static final int MAX_TEAM = 20;
+    static final int MAX_SOURCE_PAGES = 50;
 
     private static final Pattern PERIOD = Pattern.compile("^(19|20)\\d{2}\\.(0[1-9]|1[0-2])$");
 
-    public record Career(String company, String role, String start, String end, List<String> lines) {
+    public record Career(String company, String role, String start, String end, List<String> lines,
+            CardSource source) {
     }
 
-    /** where는 프로젝트를 한 곳(회사, 학교, 개인 등), team은 적혀 있으면 인원이다. */
+    /**
+     * where는 프로젝트를 한 곳(회사, 학교, 개인 등), team은 적혀 있으면 인원이다.
+     * 이력서에서 읽은 프로젝트(출처 RESUME)는 이력서 서류에, 나머지는 포트폴리오 서류에 그린다.
+     */
     public record Project(String name, String where, String start, String end, String team, List<String> lines,
-            List<String> skills) {
+            List<String> skills, CardSource source) {
     }
 
-    public record Education(String school, String major, String degree, String start, String end) {
+    public record Education(String school, String major, String degree, String start, String end,
+            CardSource source) {
     }
 
-    public record Certificate(String name, String date) {
+    public record Certificate(String name, String date, CardSource source) {
     }
 
     /** question은 제출할 때의 문항 글 사본이다. 서버가 공고 구성에서 채운다. */
@@ -55,9 +63,10 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
 
     /**
      * 공고 구성에 맞는지 보고 앞뒤 공백과 빈 줄을 정리한 지원서. 답은 구성의 문항 순서로, 문항 글을 붙여 둔다.
-     * 어기면 INVALID_INPUT이다: 꺼진 칸의 값, 비운 필수 칸, 구성에 없거나 빠진 문항, 길이 초과, 기간 형식, 끝이 시작보다 앞선 기간.
+     * 어기면 INVALID_INPUT이다: 꺼진 칸의 값, 비운 필수 칸, 구성에 없거나 빠진 문항, 길이 초과, 기간 형식, 끝이 시작보다 앞선 기간,
+     * 함께 올리지 않은 파일이나 그 파일에 없는 쪽을 가리키는 출처. resumePages, portfolioPages는 올린 파일의 쪽 수이고 0이면 파일이 없다.
      */
-    ApplicationContent checked(ApplicationFormSpec form) {
+    ApplicationContent checked(ApplicationFormSpec form, int resumePages, int portfolioPages) {
         List<Career> cleanCareers = list(careers).stream().map(ApplicationContent::clean).toList();
         List<Project> cleanProjects = list(projects).stream().map(ApplicationContent::clean).toList();
         List<Education> cleanEducation = list(education).stream().map(ApplicationContent::clean).toList();
@@ -80,6 +89,10 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 && within(entry.degree(), MAX_LABEL) && period(entry.start(), entry.end(), false)));
         cleanCertificates.forEach(certificate -> require(filled(certificate.name(), MAX_NAME)
                 && (certificate.date() == null || PERIOD.matcher(certificate.date()).matches())));
+        Stream.of(cleanCareers.stream().map(Career::source), cleanProjects.stream().map(Project::source),
+                cleanEducation.stream().map(Education::source), cleanCertificates.stream().map(Certificate::source))
+                .flatMap(Function.identity())
+                .forEach(source -> require(source(source, resumePages, portfolioPages)));
         return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, cleanCertificates,
                 checkedAnswers(form.questions()));
     }
@@ -122,6 +135,20 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 && (end == null || PERIOD.matcher(end).matches() && end.compareTo(start) >= 0);
     }
 
+    private static boolean source(CardSource source, int resumePages, int portfolioPages) {
+        if (source == null) {
+            return true;
+        }
+        int pages = switch (source.kind()) {
+            case RESUME -> resumePages;
+            case PORTFOLIO -> portfolioPages;
+            case CHAT -> 0;
+        };
+        boolean file = source.kind() == CardSource.Kind.CHAT || pages > 0;
+        return file && source.pages().size() <= MAX_SOURCE_PAGES
+                && source.pages().stream().allMatch(page -> page >= 1 && page <= pages);
+    }
+
     private static boolean lines(List<String> lines) {
         return lines.size() <= MAX_LINES && lines.stream().allMatch(line -> line.length() <= MAX_LINE);
     }
@@ -137,24 +164,34 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     private static Career clean(Career career) {
         require(career != null);
         return new Career(trim(career.company()), trim(career.role()), trim(career.start()), trim(career.end()),
-                kept(career.lines()));
+                kept(career.lines()), clean(career.source()));
     }
 
     private static Project clean(Project project) {
         require(project != null);
         return new Project(trim(project.name()), trim(project.where()), trim(project.start()), trim(project.end()),
-                trim(project.team()), kept(project.lines()), List.copyOf(new LinkedHashSet<>(kept(project.skills()))));
+                trim(project.team()), kept(project.lines()), List.copyOf(new LinkedHashSet<>(kept(project.skills()))),
+                clean(project.source()));
     }
 
     private static Education clean(Education entry) {
         require(entry != null);
         return new Education(trim(entry.school()), trim(entry.major()), trim(entry.degree()), trim(entry.start()),
-                trim(entry.end()));
+                trim(entry.end()), clean(entry.source()));
     }
 
     private static Certificate clean(Certificate certificate) {
         require(certificate != null);
-        return new Certificate(trim(certificate.name()), trim(certificate.date()));
+        return new Certificate(trim(certificate.name()), trim(certificate.date()), clean(certificate.source()));
+    }
+
+    /** 쪽을 오름차순으로 한 번씩 둔 출처. 종류가 없으면 INVALID_INPUT이다. */
+    private static CardSource clean(CardSource source) {
+        if (source == null) {
+            return null;
+        }
+        require(source.kind() != null && list(source.pages()).stream().allMatch(Objects::nonNull));
+        return new CardSource(source.kind(), list(source.pages()).stream().distinct().sorted().toList());
     }
 
     /** 앞뒤 공백을 지운 글. 비면 null이다. */
