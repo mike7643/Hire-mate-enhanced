@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import type { ApplicationContent } from '@/features/apply/structured'
 import { api, ApiError, errorMessage, unwrap, type Schemas } from '@/lib/api/client'
 
 export type ApplicationPage = Schemas['ApplicationPage']
@@ -67,6 +68,117 @@ export function useSubmitApplication(postingId: string) {
         }),
       )
     },
+  })
+}
+
+/**
+ * 다시 연 지원서. content는 서버의 ApplicationContent인데, OpenAPI 문서에서 같은 이름의 확인 대화 칸(IntakeSlots.Career 등)과
+ * 섞여 생성 타입이 맞지 않는다. 그래서 같은 모양을 적은 ApplicationContent에 서버가 붙이는 문항 글(question)을 더해 쓴다
+ */
+export type MyApplication = Omit<Schemas['MyApplication'], 'content'> & {
+  content: Omit<ApplicationContent, 'answers'> & {
+    answers: { questionId: string; question: string | null; text: string }[]
+  }
+}
+
+const mineKey = (postingId: string) => ['my-application', postingId]
+const asMine = (value: Schemas['MyApplication']) => value as unknown as MyApplication
+
+/**
+ * 이메일과 비밀번호로 다시 연 지원서. 다시 열지 않았거나 30분이 지나면 null이다(로그인 화면을 보인다)
+ */
+export function useMyApplication(postingId: string) {
+  return useQuery({
+    queryKey: mineKey(postingId),
+    queryFn: async () => {
+      try {
+        return asMine(
+          await unwrap(
+            api.GET('/api/public/postings/{postingId}/applications/mine', {
+              params: { path: { postingId } },
+            }),
+          ),
+        )
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'APPLICANT_SIGN_IN_REQUIRED') return null
+        throw error
+      }
+    },
+    retry: false,
+  })
+}
+
+/** 지원서 다시 열기. 맞으면 다시 연 지원서를 바로 보인다 */
+export function useApplicationLookup(postingId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { email: string; password: string }) =>
+      asMine(
+        await unwrap(
+          api.POST('/api/public/postings/{postingId}/applications/lookup', {
+            params: { path: { postingId } },
+            body: input,
+          }),
+        ),
+      ),
+    onSuccess: (mine: MyApplication) => client.setQueryData(mineKey(postingId), mine),
+  })
+}
+
+/** 다시 열기 실패를 지원자에게 보일 글. 이메일이 있는지 드러내지 않게 서버도 화면도 같은 글이다 */
+export function lookupError(error: unknown) {
+  return error instanceof ApiError && error.code === 'INVALID_CREDENTIALS'
+    ? '이메일이나 비밀번호가 맞지 않아요. 여러 번 틀리면 잠시 뒤에 다시 시도해 주세요.'
+    : errorMessage(error)
+}
+
+/** 다시 연 지원서 고치기. 파일은 새로 고른 것만 보내고, 보내지 않으면 먼저 올린 원본이 남는다 */
+export function useReviseApplication(postingId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async (
+      input: Pick<ApplicationInput, 'resume' | 'portfolio' | 'readingId'> & { content: string },
+    ) => {
+      const form = new FormData()
+      form.append('content', input.content)
+      if (input.resume) form.append('resume', input.resume)
+      if (input.portfolio) form.append('portfolio', input.portfolio)
+      if (input.readingId) form.append('readingId', input.readingId)
+      return asMine(
+        await unwrap(
+          api.POST('/api/public/postings/{postingId}/applications/mine', {
+            params: { path: { postingId }, query: { content: '' } },
+            // 지원서 내용이 주소에 남지 않도록 모든 값은 multipart 본문으로만 보낸다
+            querySerializer: () => '',
+            body: form as unknown as { resume?: string },
+          }),
+        ),
+      )
+    },
+    onSuccess: (mine: MyApplication) => client.setQueryData(mineKey(postingId), mine),
+  })
+}
+
+/** 고치기 실패를 지원자에게 보일 글 */
+export function reviseError(error: unknown) {
+  return error instanceof ApiError && error.code === 'APPLICATION_LOCKED'
+    ? '접수가 마감됐거나 전형이 시작돼 더 고칠 수 없어요.'
+    : error instanceof ApiError && error.code === 'APPLICANT_SIGN_IN_REQUIRED'
+      ? '다시 연 지 30분이 지났어요. 이메일과 비밀번호로 다시 열어 주세요.'
+      : errorMessage(error)
+}
+
+/** 다시 연 지원서 닫기. 같은 기기를 다른 사람이 쓸 수 있어 세션에서 지운다 */
+export function useApplicationSignOut(postingId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/public/postings/{postingId}/applications/mine/sign-out', {
+          params: { path: { postingId } },
+        }),
+      ),
+    onSuccess: () => client.setQueryData(mineKey(postingId), null),
   })
 }
 

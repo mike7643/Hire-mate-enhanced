@@ -19,10 +19,13 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  reviseError,
   submitError,
+  useReviseApplication,
   useSchoolCheck,
   useSubmitApplication,
   type ApplicationInput,
+  type MyApplication,
   type SchoolCheck,
 } from '@/features/apply/api'
 import { Consent, Field, FilePicker, SchoolNameDialog } from '@/features/apply/ApplicationForm'
@@ -39,12 +42,14 @@ import { SlotMarksContext, useSlotMark } from '@/features/apply/marks'
 import { PhotoField } from '@/features/apply/PhotoField'
 import {
   emptyValues,
+  fromContent,
   PASSWORD,
   SLOT_KEYS,
   structuredSchema,
   toContent,
   tooLong,
   type IntakeSlots,
+  type Originals,
   type StructuredValues,
 } from '@/features/apply/structured'
 import {
@@ -83,25 +88,41 @@ function examples(spec: ApplicationFormSpec): string[] {
   ].filter((example): example is string => example !== null)
 }
 
+/** 제출한 지원서를 고칠 때 넘기는 값 */
+type Revision = {
+  application: MyApplication
+  onRevised: (result: MyApplication) => void
+  onCancel: () => void
+}
+
 /**
  * 공고마다 HR이 정한 구성의 지원서. 1단계에서 기본 정보와 동의를 받고, 2단계에서 올린 파일을 AI가 읽어 칸을 채운 뒤
- * 지원자가 오른쪽 확인 패널의 질문에 답하거나 직접 고친다. 칸에 채운 글이 지원서이고, 올린 파일은 원본으로 남는다
+ * 지원자가 오른쪽 확인 패널의 질문에 답하거나 직접 고친다. 칸에 채운 글이 지원서이고, 올린 파일은 원본으로 남는다.
+ * revision을 넘기면 제출한 지원서를 값이 채워진 2단계로 열어 고친다. 기본 정보 · 비밀번호 · 동의 · 사진은 고치지 않는다
  */
 export function StructuredApplicationForm({
   posting,
   form: spec,
   onSubmitted,
   onStarted,
+  revision,
 }: {
   posting: PublicPosting
   form: ApplicationFormSpec
-  onSubmitted: (result: { applicationNo: number; name: string }) => void
+  onSubmitted?: (result: { applicationNo: number; name: string }) => void
   /** 2단계로 넘어갔을 때. 공고가 그사이 마감돼도 화면은 지원서를 그대로 둔다 */
   onStarted?: () => void
+  revision?: Revision
 }) {
   const submit = useSubmitApplication(posting.postingId)
+  const revise = useReviseApplication(posting.postingId)
   const checkSchools = useSchoolCheck(posting.postingId)
-  const [step, setStep] = useState<1 | 2>(1)
+  // 고치는 지원서에 먼저 올린 원본. 새로 고르지 않으면 그대로 남는다
+  const originals: Originals | undefined = revision && {
+    resume: revision.application.files.some((file) => file.type === 'RESUME'),
+    portfolio: revision.application.files.some((file) => file.type === 'PORTFOLIO'),
+  }
+  const [step, setStep] = useState<1 | 2>(revision ? 2 : 1)
   const started = useRef(false)
   const [found, setFound] = useState<{
     input: ApplicationInput
@@ -113,8 +134,10 @@ export function StructuredApplicationForm({
   const [reading, setReading] = useState<{ id: string; submitUntil: string | null } | null>(null)
   const [replacing, setReplacing] = useState<{ id: string; slots: IntakeSlots } | null>(null)
   const form = useForm<StructuredValues>({
-    resolver: zodResolver(structuredSchema(spec)),
-    defaultValues: emptyValues(spec),
+    resolver: zodResolver(structuredSchema(spec, originals)),
+    defaultValues: revision
+      ? fromContent(revision.application.content, spec, revision.application)
+      : emptyValues(spec),
   })
   // 읽기를 시작할 때 칸이 비어 있었으면 다 읽은 파일의 카드를 바로 채워 보인다. 끝날 때까지는 고치지 못하게 잠근다
   const [fillWhileReading, setFillWhileReading] = useState(false)
@@ -137,6 +160,13 @@ export function StructuredApplicationForm({
     .map((field) => (field === 'resume' ? '이력서' : '포트폴리오'))
   const wide = useMediaQuery('(min-width: 1024px)')
 
+  // 고치는 지원서는 바로 2단계로 열어 확인 대화를 시작한다
+  useEffect(() => {
+    if (!revision || started.current) return
+    started.current = true
+    intake.start(null)
+  }, [revision, intake])
+
   // 2단계에서 화면을 떠나면 적은 내용과 대화가 사라진다
   useEffect(() => {
     if (step !== 2) return
@@ -150,7 +180,13 @@ export function StructuredApplicationForm({
       (section) => section.required && (values[SLOT_KEYS[section.kind]]?.length ?? 0) === 0,
     ).length +
     (values.answers ?? []).filter((answer) => !answer?.text?.trim()).length +
-    (spec.files === 'REQUIRED' && !values.resume && !values.portfolio ? 1 : 0)
+    (spec.files === 'REQUIRED' &&
+    !values.resume &&
+    !values.portfolio &&
+    !originals?.resume &&
+    !originals?.portfolio
+      ? 1
+      : 0)
   const status = [
     intake.remaining > 0 ? `남은 질문 ${intake.remaining}개` : null,
     empty > 0 ? `빈 필수 칸 ${empty}개` : null,
@@ -210,15 +246,32 @@ export function StructuredApplicationForm({
   /** 파일을 빼면 칸은 그대로 두고 그 파일에서 온 카드의 출처만 지운다. 읽는 중이면 남은 파일로 다시 읽는다 */
   const removeFile = (field: FileField) => {
     form.setValue(field, null, validate)
-    clearSources(form, FILE_KINDS[field])
+    // 고치는 지원서는 새 파일을 빼면 먼저 올린 원본이 남으니 그 원본의 카드 출처는 둔다
+    if (!originals?.[field]) clearSources(form, FILE_KINDS[field])
     if (readingNow) read()
   }
 
-  const send = (input: ApplicationInput) =>
+  const send = (input: ApplicationInput) => {
+    if (revision) {
+      revise.mutate(
+        {
+          content: input.content ?? '',
+          resume: input.resume,
+          portfolio: input.portfolio,
+          readingId: input.readingId,
+        },
+        {
+          onSuccess: (result) => revision.onRevised(result),
+          onError: (error) => setServerError(reviseError(error)),
+        },
+      )
+      return
+    }
     submit.mutate(input, {
-      onSuccess: (result) => onSubmitted(result),
+      onSuccess: (result) => onSubmitted?.(result),
       onError: (error) => setServerError(submitError(error)),
     })
+  }
 
   const onValid = (data: StructuredValues) => {
     setServerError('')
@@ -233,7 +286,7 @@ export function StructuredApplicationForm({
       coverLetter: null,
       portfolio: data.portfolio,
       photo: posting.content.blind ? null : photo,
-      content: JSON.stringify(toContent(data, spec)),
+      content: JSON.stringify(toContent(data, spec, originals)),
       readingId: reading?.id ?? null,
       password: data.password,
     }
@@ -278,14 +331,18 @@ export function StructuredApplicationForm({
   const header = (
     <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-6 py-3">
       <div className="flex min-w-0 items-center gap-3">
-        <h1 className="shrink-0 text-xl font-bold">지원서 작성</h1>
+        <h1 className="shrink-0 text-xl font-bold">{revision ? '지원서 고치기' : '지원서 작성'}</h1>
         <span className="truncate text-sm text-muted-foreground">
           {posting.content.title} · 마감 {formatDateTime(posting.closeAt)}
           {reading?.submitUntil &&
             ` · 이 파일로 ${formatDateTime(reading.submitUntil)}까지 제출할 수 있어요`}
         </span>
       </div>
-      <ol aria-label="단계" className="flex items-center gap-1.5 text-sm">
+      <ol
+        aria-label="단계"
+        hidden={Boolean(revision)}
+        className="flex items-center gap-1.5 text-sm"
+      >
         {STEPS.map((label, index) => (
           <li key={label} className="flex items-center gap-1.5">
             {index > 0 && <ChevronRight className="size-4 text-muted-foreground/60" />}
@@ -317,12 +374,19 @@ export function StructuredApplicationForm({
         ) : (
           <>
             {status && <span className="text-sm text-muted-foreground">{status}</span>}
+            {revision && (
+              <Button type="button" variant="outline" onClick={revision.onCancel}>
+                취소
+              </Button>
+            )}
             <Button
               type="submit"
               className="min-w-20"
-              disabled={readingNow || submit.isPending || checkSchools.isPending}
+              disabled={
+                readingNow || submit.isPending || revise.isPending || checkSchools.isPending
+              }
             >
-              제출하기
+              {revision ? '고친 내용 제출' : '제출하기'}
             </Button>
           </>
         )}
@@ -333,7 +397,7 @@ export function StructuredApplicationForm({
   const content = (
     <div className="mx-auto max-w-[760px] space-y-6 px-6 py-6">
       {posting.content.blind && <BlindNotice />}
-      {!posting.content.blind && (
+      {!posting.content.blind && !revision && (
         <Field id="photo" label="증명사진" required={false}>
           <PhotoField onChange={setPhoto} />
         </Field>
@@ -356,8 +420,16 @@ export function StructuredApplicationForm({
               <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
             </div>
           </div>
+          {revision?.application.files.map((file) => (
+            <p key={file.type} className="text-xs text-muted-foreground">
+              제출한 {file.type === 'RESUME' ? '이력서' : '포트폴리오'}: {file.fileName}
+              {values[file.type === 'RESUME' ? 'resume' : 'portfolio'] ? ' → 새 파일로 바꿔요' : ''}
+            </p>
+          ))}
           <p className="text-xs text-muted-foreground">
-            고르면 바로 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.
+            {revision
+              ? '새로 고르면 바로 읽고 원본을 그 파일로 바꿔요. 고르지 않으면 제출한 파일이 그대로 남아요.'
+              : '고르면 바로 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.'}
           </p>
           {errors.resume?.message && (
             <p className="text-xs text-destructive">{errors.resume.message}</p>
