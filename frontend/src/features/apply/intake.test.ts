@@ -43,7 +43,6 @@ function values(): Values {
         source: null,
         name: '정산 배치 재작성',
         where: '',
-        team: '',
         start: '2024.01',
         end: '2024.06',
         current: false,

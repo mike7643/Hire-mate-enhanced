@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ChevronRight, LoaderCircle } from 'lucide-react'
+import { ArrowRight, ChevronRight, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FormProvider, useForm, useFormContext, useWatch, type FieldErrors } from 'react-hook-form'
 
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -38,6 +39,7 @@ import { SlotMarksContext, useSlotMark } from '@/features/apply/marks'
 import { PhotoField } from '@/features/apply/PhotoField'
 import {
   emptyValues,
+  PASSWORD,
   SLOT_KEYS,
   structuredSchema,
   toContent,
@@ -51,13 +53,23 @@ import {
   type SectionKind,
 } from '@/features/posting/applicationForm'
 import type { PublicPosting } from '@/features/posting/api'
+import { BlindNotice } from '@/features/posting/CareersPosting'
 import { formatDateTime } from '@/lib/format'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { cn } from '@/lib/utils'
 
-const STEP_ONE = ['name', 'email', 'phone', 'consentPrivacy'] as const
+const STEP_ONE = [
+  'name',
+  'email',
+  'phone',
+  'password',
+  'passwordConfirm',
+  'consentPrivacy',
+] as const
 const STEPS = ['정보 입력과 동의', '지원서 작성', '제출'] as const
 type FileField = 'resume' | 'portfolio'
 const FILE_KINDS = { resume: 'RESUME', portfolio: 'PORTFOLIO' } as const
+type FileKind = (typeof FILE_KINDS)[FileField]
 
 /** 대화를 처음 열 때 입력창에 넣어 볼 수 있는 글. 누르면 입력창에 들어가고 보내지는 않는다 */
 function examples(spec: ApplicationFormSpec): string[] {
@@ -89,7 +101,6 @@ export function StructuredApplicationForm({
 }) {
   const submit = useSubmitApplication(posting.postingId)
   const checkSchools = useSchoolCheck(posting.postingId)
-  const fileReading = useFileReading(posting.postingId)
   const [step, setStep] = useState<1 | 2>(1)
   const started = useRef(false)
   const [found, setFound] = useState<{
@@ -105,6 +116,14 @@ export function StructuredApplicationForm({
     resolver: zodResolver(structuredSchema(spec)),
     defaultValues: emptyValues(spec),
   })
+  // 읽기를 시작할 때 칸이 비어 있었으면 다 읽은 파일의 카드를 바로 채워 보인다. 끝날 때까지는 고치지 못하게 잠근다
+  const [fillWhileReading, setFillWhileReading] = useState(false)
+  const [readSoFar, setReadSoFar] = useState<FileKind[]>([])
+  const fileReading = useFileReading(posting.postingId, (progress) => {
+    if (!fillWhileReading || !progress.slots) return
+    replaceSlots(form, progress.slots)
+    setReadSoFar(progress.documents.map((document) => document.type))
+  })
   const intake = useIntake(posting.postingId, spec, form)
   const values = useWatch({ control: form.control })
   const errors = form.formState.errors
@@ -112,6 +131,11 @@ export function StructuredApplicationForm({
   const skills = spec.sections.find((section) => section.kind === 'PROJECT')?.skills ?? false
   const validate = { shouldValidate: form.formState.isSubmitted }
   const readingNow = fileReading.isPending
+  // 아직 읽는 파일 (이력서를 먼저 다 읽었으면 포트폴리오)
+  const rest = (['resume', 'portfolio'] as const)
+    .filter((field) => values[field] && !readSoFar.includes(FILE_KINDS[field]))
+    .map((field) => (field === 'resume' ? '이력서' : '포트폴리오'))
+  const wide = useMediaQuery('(min-width: 1024px)')
 
   // 2단계에서 화면을 떠나면 적은 내용과 대화가 사라진다
   useEffect(() => {
@@ -153,17 +177,21 @@ export function StructuredApplicationForm({
     }
     setReading(null)
     setReadingKey((key) => key + 1)
+    setReadSoFar([])
+    const current = form.getValues()
+    const filled = Object.values(SLOT_KEYS).some((key) => current[key].length > 0)
+    setFillWhileReading(!filled)
     fileReading.mutate(files, {
       onSuccess: (result) => {
         if (!result) return
+        setReadSoFar([])
         const { readingId, status: read } = result
         if (read.status !== 'DONE' || !read.slots) {
           intake.notify(READ_FAILED)
           return
         }
         setReading({ id: readingId, submitUntil: read.submitUntil })
-        const current = form.getValues()
-        if (Object.values(SLOT_KEYS).some((key) => current[key].length > 0)) {
+        if (filled) {
           setReplacing({ id: readingId, slots: read.slots })
           return
         }
@@ -207,6 +235,7 @@ export function StructuredApplicationForm({
       photo: posting.content.blind ? null : photo,
       content: JSON.stringify(toContent(data, spec)),
       readingId: reading?.id ?? null,
+      password: data.password,
     }
     // 학교 이름은 올린 파일에서만 찾는다. 칸에 적은 글은 서버가 가려 저장한다
     if (!posting.content.blind || (!input.resume && !input.portfolio)) {
@@ -246,204 +275,280 @@ export function StructuredApplicationForm({
     onRemove: () => removeFile(field),
   })
 
+  const header = (
+    <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b px-6 py-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <h1 className="shrink-0 text-xl font-bold">지원서 작성</h1>
+        <span className="truncate text-sm text-muted-foreground">
+          {posting.content.title} · 마감 {formatDateTime(posting.closeAt)}
+          {reading?.submitUntil &&
+            ` · 이 파일로 ${formatDateTime(reading.submitUntil)}까지 제출할 수 있어요`}
+        </span>
+      </div>
+      <ol aria-label="단계" className="flex items-center gap-1.5 text-sm">
+        {STEPS.map((label, index) => (
+          <li key={label} className="flex items-center gap-1.5">
+            {index > 0 && <ChevronRight className="size-4 text-muted-foreground/60" />}
+            {index === 0 && step === 2 ? (
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="text-muted-foreground underline-offset-2 hover:underline"
+              >
+                {label}
+              </button>
+            ) : (
+              <span
+                aria-current={index + 1 === step ? 'step' : undefined}
+                className={cn(index + 1 === step ? 'font-semibold' : 'text-muted-foreground')}
+              >
+                {label}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        {step === 1 ? (
+          <Button type="button" className="min-w-20" onClick={() => void next()}>
+            다음
+            <ArrowRight />
+          </Button>
+        ) : (
+          <>
+            {status && <span className="text-sm text-muted-foreground">{status}</span>}
+            <Button
+              type="submit"
+              className="min-w-20"
+              disabled={readingNow || submit.isPending || checkSchools.isPending}
+            >
+              제출하기
+            </Button>
+          </>
+        )}
+      </div>
+    </header>
+  )
+
+  const content = (
+    <div className="mx-auto max-w-[760px] space-y-6 px-6 py-6">
+      {posting.content.blind && <BlindNotice />}
+      {!posting.content.blind && (
+        <Field id="photo" label="증명사진" required={false}>
+          <PhotoField onChange={setPhoto} />
+        </Field>
+      )}
+      {spec.files !== 'NONE' && (
+        <Field
+          id="files"
+          label="파일"
+          required={spec.files === 'REQUIRED'}
+          format="PDF"
+          error={Boolean(errors.resume)}
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">이력서</span>
+              <FilePicker label="이력서" {...fileProps('resume')} />
+            </div>
+            <div className="space-y-1">
+              <span className="text-xs text-muted-foreground">포트폴리오</span>
+              <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            고르면 바로 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.
+          </p>
+          {errors.resume?.message && (
+            <p className="text-xs text-destructive">{errors.resume.message}</p>
+          )}
+        </Field>
+      )}
+      <SlotMarksContext
+        value={{ changed: intake.changed, targets: new Set(intake.question?.targets) }}
+      >
+        {enabled.map((section) => (
+          <Field
+            key={section.kind}
+            id={section.kind.toLowerCase()}
+            label={SECTION_LABELS[section.kind]}
+            required={section.required}
+            error={Boolean(errors[SLOT_KEYS[section.kind]])}
+          >
+            {!readingNow ? (
+              <SlotCards kind={section.kind} skills={skills} />
+            ) : readSoFar.length > 0 && (values[SLOT_KEYS[section.kind]]?.length ?? 0) > 0 ? (
+              <div className="space-y-2">
+                <fieldset disabled aria-busy className="opacity-90">
+                  <SlotCards kind={section.kind} skills={skills} />
+                </fieldset>
+                <ReadingNote rest={rest} />
+              </div>
+            ) : (
+              <ReadingSlot label={SECTION_LABELS[section.kind]} />
+            )}
+          </Field>
+        ))}
+        {spec.questions.length > 0 && (
+          <Field id="answers" label="회사 문항" required error={Boolean(errors.answers)}>
+            <div className="space-y-4">
+              {spec.questions.map((question, index) => (
+                <Answer
+                  key={question.id}
+                  index={index}
+                  question={question}
+                  length={values.answers?.[index]?.text?.length ?? 0}
+                  error={errors.answers?.[index]?.text?.message}
+                />
+              ))}
+            </div>
+          </Field>
+        )}
+      </SlotMarksContext>
+      {serverError && (
+        <p role="alert" className="text-sm text-destructive">
+          {serverError}
+        </p>
+      )}
+    </div>
+  )
+
+  const panel = (
+    <IntakePanel
+      messages={intake.messages}
+      question={intake.question}
+      pending={intake.pending}
+      steps={intake.steps}
+      reading={readingNow ? readingKey : null}
+      examples={examples(spec)}
+      onSend={intake.say}
+      onPick={intake.pick}
+    />
+  )
+
   return (
     <FormProvider {...form}>
       <form
         noValidate
         onSubmit={(event) => void form.handleSubmit(onValid, onInvalid)(event)}
-        className="space-y-6"
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold">지원서 작성</h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {posting.content.title} · 마감 {formatDateTime(posting.closeAt)}
-              {reading?.submitUntil &&
-                ` · 이 파일로 ${formatDateTime(reading.submitUntil)}까지 제출할 수 있어요`}
-            </p>
-          </div>
-          {step === 2 && (
-            <>
-              {status && <span className="text-sm text-muted-foreground">{status}</span>}
-              <Button
-                type="submit"
-                className="h-10 px-6"
-                disabled={readingNow || submit.isPending || checkSchools.isPending}
-              >
-                제출하기
-              </Button>
-            </>
-          )}
-        </div>
-        <ol aria-label="단계" className="flex items-center gap-1.5 text-sm">
-          {STEPS.map((label, index) => (
-            <li key={label} className="flex items-center gap-1.5">
-              {index > 0 && <ChevronRight className="size-4 text-muted-foreground/60" />}
-              {index === 0 && step === 2 ? (
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  className="text-muted-foreground underline-offset-2 hover:underline"
-                >
-                  {label}
-                </button>
-              ) : (
-                <span
-                  aria-current={index + 1 === step ? 'step' : undefined}
-                  className={cn(index + 1 === step ? 'font-semibold' : 'text-muted-foreground')}
-                >
-                  {label}
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
+        {header}
 
-        <div hidden={step !== 1} className="max-w-[640px] space-y-6">
-          {!posting.content.blind && (
-            <Field id="photo" label="증명사진" required={false}>
-              <PhotoField onChange={setPhoto} />
-            </Field>
-          )}
-          <Field
-            id="basic"
-            label="기본 정보"
-            required
-            error={Boolean(errors.name || errors.email || errors.phone)}
-          >
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  ['name', '이름', 'text'],
-                  ['email', '이메일', 'email'],
-                  ['phone', '연락처', 'tel'],
-                ] as const
-              ).map(([name, label, type]) => (
-                <label key={name} className="block space-y-1">
-                  <span className="text-xs text-muted-foreground">{label}</span>
-                  <Input
-                    aria-label={label}
-                    type={type}
-                    aria-invalid={Boolean(errors[name])}
-                    {...form.register(name)}
-                  />
-                </label>
-              ))}
-            </div>
-          </Field>
-          <Field id="consent" label="동의" required error={Boolean(errors.consentPrivacy)}>
-            <div className="space-y-2.5">
-              <Consent
-                checked={Boolean(values.consentPrivacy)}
-                onChange={(checked) =>
-                  form.setValue('consentPrivacy', checked, {
-                    shouldValidate: Boolean(errors.consentPrivacy),
-                  })
-                }
-                label="개인정보 수집·이용에 동의합니다."
-                title="개인정보 수집·이용 안내"
-                body={`수집 항목: 이름, 이메일, 연락처, 지원서에 적은 내용, 올린 파일, 선택한 증명사진\n이용 목적: ${posting.companyName} 채용 전형 진행과 결과 안내\n보관 기간: 채용 종료 후 회사가 정한 기간까지 보관한 뒤 파기합니다.\n동의하지 않으면 지원할 수 없어요.`}
-              />
-              <Consent
-                checked={Boolean(values.consentAi)}
-                onChange={(checked) =>
-                  form.setValue('consentAi', checked, {
-                    shouldValidate: Boolean(errors.consentPrivacy),
-                  })
-                }
-                label="AI 활용 안내를 확인했습니다."
-                title="AI 활용 안내"
-                body={`올린 파일은 지원서 칸을 채우려고 AI가 먼저 읽어요. 제출 전에 직접 확인하고 고칠 수 있어요.\n제출한 자료는 채용 담당자의 검토를 돕기 위해 AI가 분석해요.\nAI는 근거를 정리하고 검토 순서를 제안할 뿐이며, 합격 · 불합격은 채용 담당자가 직접 결정합니다.\n나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 분석과 탐색에 쓰지 않아요.`}
-              />
-            </div>
-          </Field>
-          <div className="flex justify-end">
-            <Button type="button" className="h-10 px-6" onClick={() => void next()}>
-              다음
-            </Button>
-          </div>
-        </div>
-
-        <div hidden={step !== 2} className="lg:flex lg:items-start lg:gap-6">
-          <div className="min-w-0 flex-1 space-y-6">
-            {spec.files !== 'NONE' && (
-              <Field
-                id="files"
-                label="파일"
-                required={spec.files === 'REQUIRED'}
-                format="PDF"
-                error={Boolean(errors.resume)}
-              >
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <span className="text-xs text-muted-foreground">이력서</span>
-                    <FilePicker label="이력서" {...fileProps('resume')} />
-                  </div>
-                  <div className="space-y-1">
-                    <span className="text-xs text-muted-foreground">포트폴리오</span>
-                    <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  고르면 바로 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.
-                </p>
-                {errors.resume?.message && (
-                  <p className="text-xs text-destructive">{errors.resume.message}</p>
-                )}
-              </Field>
-            )}
-            <SlotMarksContext
-              value={{ changed: intake.changed, targets: new Set(intake.question?.targets) }}
+        <div hidden={step !== 1} className="min-h-0 flex-1 overflow-auto">
+          <div className="mx-auto max-w-[760px] space-y-6 px-6 py-6">
+            <Field
+              id="basic"
+              label="기본 정보"
+              required
+              error={Boolean(errors.name || errors.email || errors.phone)}
             >
-              {enabled.map((section) => (
-                <Field
-                  key={section.kind}
-                  id={section.kind.toLowerCase()}
-                  label={SECTION_LABELS[section.kind]}
-                  required={section.required}
-                  error={Boolean(errors[SLOT_KEYS[section.kind]])}
-                >
-                  {readingNow ? (
-                    <ReadingSlot label={SECTION_LABELS[section.kind]} />
-                  ) : (
-                    <SlotCards kind={section.kind} skills={skills} />
-                  )}
-                </Field>
-              ))}
-              {spec.questions.length > 0 && (
-                <Field id="answers" label="회사 문항" required error={Boolean(errors.answers)}>
-                  <div className="space-y-4">
-                    {spec.questions.map((question, index) => (
-                      <Answer
-                        key={question.id}
-                        index={index}
-                        question={question}
-                        length={values.answers?.[index]?.text?.length ?? 0}
-                        error={errors.answers?.[index]?.text?.message}
-                      />
-                    ))}
-                  </div>
-                </Field>
-              )}
-            </SlotMarksContext>
-            {serverError && (
-              <p role="alert" className="text-sm text-destructive">
-                {serverError}
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ['name', '이름', 'text'],
+                    ['email', '이메일', 'email'],
+                    ['phone', '연락처', 'tel'],
+                  ] as const
+                ).map(([name, label, type]) => (
+                  <label key={name} className="block space-y-1">
+                    <span className="text-xs text-muted-foreground">{label}</span>
+                    <Input
+                      aria-label={label}
+                      type={type}
+                      aria-invalid={Boolean(errors[name])}
+                      {...form.register(name)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </Field>
+            <Field
+              id="password"
+              label="비밀번호"
+              required
+              error={Boolean(errors.password || errors.passwordConfirm)}
+            >
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ['password', '비밀번호', 'new-password'],
+                    ['passwordConfirm', '비밀번호 확인', 'new-password'],
+                  ] as const
+                ).map(([name, label, autoComplete]) => (
+                  <label key={name} className="block space-y-1">
+                    <span className="text-xs text-muted-foreground">{label}</span>
+                    <Input
+                      aria-label={label}
+                      type="password"
+                      autoComplete={autoComplete}
+                      maxLength={PASSWORD.max}
+                      aria-invalid={Boolean(errors[name])}
+                      {...form.register(name)}
+                    />
+                    {errors[name]?.message && (
+                      <span className="block text-xs text-destructive">{errors[name].message}</span>
+                    )}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                제출한 지원서를 이메일과 이 비밀번호로 다시 보고 고칠 수 있어요. {PASSWORD.min}자
+                이상 적어 주세요.
               </p>
-            )}
+            </Field>
+            <Field id="consent" label="동의" required error={Boolean(errors.consentPrivacy)}>
+              <div className="space-y-2.5">
+                <Consent
+                  checked={Boolean(values.consentPrivacy)}
+                  onChange={(checked) =>
+                    form.setValue('consentPrivacy', checked, {
+                      shouldValidate: Boolean(errors.consentPrivacy),
+                    })
+                  }
+                  label="개인정보 수집·이용에 동의합니다."
+                  title="개인정보 수집·이용 안내"
+                  body={`수집 항목: 이름, 이메일, 연락처, 비밀번호(암호화해 보관), 지원서에 적은 내용, 올린 파일, 선택한 증명사진\n이용 목적: ${posting.companyName} 채용 전형 진행과 결과 안내\n보관 기간: 채용 종료 후 회사가 정한 기간까지 보관한 뒤 파기합니다.\n동의하지 않으면 지원할 수 없어요.`}
+                />
+                <Consent
+                  checked={Boolean(values.consentAi)}
+                  onChange={(checked) =>
+                    form.setValue('consentAi', checked, {
+                      shouldValidate: Boolean(errors.consentPrivacy),
+                    })
+                  }
+                  label="AI 활용 안내를 확인했습니다."
+                  title="AI 활용 안내"
+                  body={`올린 파일은 지원서 칸을 채우려고 AI가 먼저 읽어요. 제출 전에 직접 확인하고 고칠 수 있어요.\n제출한 자료는 채용 담당자의 검토를 돕기 위해 AI가 분석해요.\nAI는 근거를 정리하고 검토 순서를 제안할 뿐이며, 합격 · 불합격은 채용 담당자가 직접 결정합니다.\n나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 분석과 탐색에 쓰지 않아요.`}
+                />
+              </div>
+            </Field>
           </div>
-          <div className="mt-6 h-[560px] lg:sticky lg:top-6 lg:mt-0 lg:h-[calc(100vh-3rem)] lg:w-[360px] lg:shrink-0">
-            <IntakePanel
-              messages={intake.messages}
-              question={intake.question}
-              pending={intake.pending}
-              steps={intake.steps}
-              reading={readingNow ? readingKey : null}
-              examples={examples(spec)}
-              onSend={intake.say}
-              onPick={intake.pick}
-            />
-          </div>
+        </div>
+
+        {/* 공고 작성 화면처럼 왼쪽은 지원서, 오른쪽은 AI 확인. 넓은 화면에서는 경계를 끌어 너비를 바꾼다 */}
+        <div hidden={step !== 2} className="min-h-0 flex-1">
+          {wide ? (
+            <ResizablePanelGroup id="apply-editor" className="h-full">
+              <ResizablePanel id="apply-content" minSize={420} className="overflow-auto">
+                {content}
+              </ResizablePanel>
+              <ResizableHandle withHandle aria-label="AI 확인 너비 조절" />
+              <ResizablePanel
+                id="apply-intake"
+                defaultSize={360}
+                minSize={300}
+                groupResizeBehavior="preserve-pixel-size"
+              >
+                {panel}
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          ) : (
+            <div className="h-full overflow-auto">
+              {content}
+              <div className="h-[560px] border-t">{panel}</div>
+            </div>
+          )}
         </div>
 
         <AlertDialog open={replacing !== null} onOpenChange={(open) => !open && setReplacing(null)}>
@@ -524,6 +629,17 @@ function Answer({
         </span>
       </div>
     </div>
+  )
+}
+
+/** 먼저 읽은 파일의 카드 아래에 남은 파일을 읽고 있다고 알린다 */
+function ReadingNote({ rest }: { rest: string[] }) {
+  return (
+    <p className="flex items-center gap-2 text-xs text-ai">
+      <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+      {rest.length > 0 ? `${rest.join(' · ')}도 읽고 있어요.` : '마저 읽고 있어요.'} 다 읽으면 고칠
+      수 있어요.
+    </p>
   )
 }
 

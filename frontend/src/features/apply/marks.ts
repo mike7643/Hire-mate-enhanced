@@ -11,8 +11,12 @@ export const SlotMarksContext = createContext<SlotMarks>(NO_MARKS)
 
 /** 이름에 맞는 표시 클래스. 묻는 곳이 바뀐 곳보다 앞선다 */
 export function useSlotMark(name: string | undefined) {
+  return useSlotMarks(name ? [name] : [])
+}
+
+/** 여러 이름을 한 칸에 보일 때(한 일 줄들) 하나라도 걸리면 그 표시를 쓴다 */
+export function useSlotMarks(names: readonly string[]) {
   const marks = useContext(SlotMarksContext)
-  if (!name) return ''
-  if (marks.targets.has(name)) return 'ring-2 ring-ai'
-  return marks.changed.has(name) ? 'bg-pass' : ''
+  if (names.some((name) => marks.targets.has(name))) return 'ring-2 ring-ai'
+  return names.some((name) => marks.changed.has(name)) ? 'bg-pass' : ''
 }

@@ -12,8 +12,9 @@ import {
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { sourceLabel } from '@/features/apply/intake'
-import { useSlotMark } from '@/features/apply/marks'
+import { useSlotMark, useSlotMarks } from '@/features/apply/marks'
 import {
   LIMITS,
   localId,
@@ -110,31 +111,15 @@ function ProjectCards({ skills }: { skills: boolean }) {
               mark={`${field.id}.name`}
               max={LIMITS.name}
             />
-            <PeriodSlot
-              title={title}
-              base={`projects.${index}`}
-              mark={`${field.id}.period`}
-              current="진행 중"
+            <PeriodSlot title={title} base={`projects.${index}`} mark={`${field.id}.period`} />
+            <OptionalSlot
+              manual={manual}
+              label="소속"
+              aria={`${title} 소속`}
+              name={`projects.${index}.where`}
+              mark={`${field.id}.where`}
+              max={LIMITS.label}
             />
-            <div className="flex flex-wrap items-end gap-2 [&>*:first-child]:flex-1">
-              <OptionalSlot
-                manual={manual}
-                label="소속"
-                aria={`${title} 소속`}
-                name={`projects.${index}.where`}
-                mark={`${field.id}.where`}
-                max={LIMITS.label}
-              />
-              <OptionalSlot
-                manual={manual}
-                label="인원"
-                aria={`${title} 인원`}
-                name={`projects.${index}.team`}
-                mark={`${field.id}.team`}
-                max={LIMITS.team}
-                className="w-[120px]"
-              />
-            </div>
             <LinesSlot title={title} card={field.id} name={`projects.${index}.lines`} />
             {skills && <SkillsSlot title={title} index={index} mark={`${field.id}.skills`} />}
           </Card>
@@ -378,12 +363,15 @@ function PeriodSlot({
   title: string
   base: `careers.${number}` | `projects.${number}` | `education.${number}`
   mark: string
-  current: string
+  /** 재직 중, 재학 중처럼 끝 대신 고르는 칸. 없으면(프로젝트) 끝을 비워 두면 진행 중이다 */
+  current?: string
 }) {
   const { setValue, formState } = useFormContext<StructuredValues>()
-  const checked = useWatch<StructuredValues>({ name: `${base}.current` }) === true
+  const checked = useWatch<StructuredValues>({ name: `${base}.current` }) === true && !!current
   return (
-    <div className="grid grid-cols-[1fr_1fr_auto] items-start gap-2">
+    <div
+      className={cn('grid items-start gap-2', current ? 'grid-cols-[1fr_1fr_auto]' : 'grid-cols-2')}
+    >
       <TextSlot
         label="시작"
         hint="YYYY.MM"
@@ -401,22 +389,28 @@ function PeriodSlot({
         max={7}
         disabled={checked}
       />
-      <label className="mt-6 flex h-8 items-center gap-1.5 text-sm">
-        <Checkbox
-          aria-label={`${title} ${current}`}
-          checked={checked}
-          onCheckedChange={(value) =>
-            setValue(`${base}.current`, value === true, {
-              shouldValidate: formState.isSubmitted,
-            })
-          }
-        />
-        {current}
-      </label>
+      {current && (
+        <label className="mt-6 flex h-8 items-center gap-1.5 text-sm">
+          <Checkbox
+            aria-label={`${title} ${current}`}
+            checked={checked}
+            onCheckedChange={(value) =>
+              setValue(`${base}.current`, value === true, {
+                shouldValidate: formState.isSubmitted,
+              })
+            }
+          />
+          {current}
+        </label>
+      )}
     </div>
   )
 }
 
+/**
+ * 한 일. 줄마다 칸을 두지 않고 "- " 목록 한 칸에 모두 보인다. 폼 값은 줄 배열(ID가 붙은 줄)로 두고
+ * 대화가 줄을 바꾸면 글을 다시 그린다. Enter는 새 "- " 줄을 연다
+ */
 function LinesSlot({
   title,
   card,
@@ -426,62 +420,74 @@ function LinesSlot({
   card: string
   name: `careers.${number}.lines` | `projects.${number}.lines`
 }) {
-  const { control } = useFormContext<StructuredValues>()
-  const lines = useFieldArray({ control, name, keyName: 'key' })
+  const { setValue, formState } = useFormContext<StructuredValues>()
+  const lines = useWatch<StructuredValues, typeof name>({ name })
+  const [text, setText] = useState(() => toBullets(lines))
+  const marked = useSlotMarks(lines.map((line) => `${card}.${line.id}`))
+  const error =
+    message(formState.errors, `${name}.root`) ??
+    lines.map((_, index) => message(formState.errors, `${name}.${index}.value`)).find(Boolean)
+
+  // 파일 읽기나 확인 대화가 줄을 바꾸면 그 줄로 다시 그린다. 직접 적은 글이 만든 값이면 그대로 둔다
+  const [seen, setSeen] = useState(lines)
+  if (lines !== seen) {
+    setSeen(lines)
+    const written = fromBullets(text)
+    if (
+      written.length !== lines.length ||
+      written.some((value, index) => value !== lines[index]?.value)
+    ) {
+      setText(toBullets(lines))
+    }
+  }
+
+  const change = (next: string) => {
+    setText(next)
+    const values = fromBullets(next)
+    setValue(
+      name,
+      values.map((value, index) => ({ id: lines[index]?.id ?? localId('l'), value })),
+      { shouldValidate: formState.isSubmitted },
+    )
+  }
+
   return (
     <div className="space-y-1.5">
       <span className="text-xs text-muted-foreground">한 일</span>
-      {lines.fields.map((field, index) => (
-        <div key={field.key} className="flex items-start gap-1.5">
-          <div className="flex-1">
-            <LineInput
-              aria={`${title} 한 일 ${index + 1}`}
-              name={`${name}.${index}.value`}
-              mark={`${card}.${field.id}`}
-            />
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`${title} 한 일 ${index + 1} 빼기`}
-            onClick={() => lines.remove(index)}
-          >
-            <X className="size-4" />
-          </Button>
-        </div>
-      ))}
-      {lines.fields.length < LIMITS.lines && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`${title} 한 일 추가`}
-          onClick={() => lines.append({ id: localId('l'), value: '' })}
-        >
-          <Plus className="size-4" />줄 추가
-        </Button>
-      )}
+      <Textarea
+        aria-label={`${title} 한 일`}
+        aria-invalid={Boolean(error)}
+        value={text}
+        placeholder="- 맡은 일과 결과를 한 줄씩 적어 주세요"
+        className={cn('min-h-20 leading-6', marked)}
+        onChange={(event) => change(event.target.value)}
+        onFocus={() => {
+          if (!text) change('- ')
+        }}
+        onKeyDown={(event) => {
+          // 한글을 조합하는 중의 Enter는 글자를 마치는 것이라 줄을 열지 않는다
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          const target = event.currentTarget
+          const at = target.selectionStart
+          const next = `${text.slice(0, at)}\n- ${text.slice(target.selectionEnd)}`
+          change(next)
+          requestAnimationFrame(() => target.setSelectionRange(at + 3, at + 3))
+        }}
+      />
+      {error && <span className="block text-xs text-destructive">{error}</span>}
     </div>
   )
 }
 
-function LineInput({ aria, name, mark }: { aria: string; name: Name; mark: string }) {
-  const { register, formState } = useFormContext<StructuredValues>()
-  const error = message(formState.errors, name)
-  const marked = useSlotMark(mark)
-  return (
-    <>
-      <Input
-        aria-label={aria}
-        aria-invalid={Boolean(error)}
-        maxLength={LIMITS.line}
-        className={marked}
-        {...register(name)}
-      />
-      {error && <span className="block text-xs text-destructive">{error}</span>}
-    </>
-  )
+/** 줄 배열을 "- " 목록 글로 */
+function toBullets(lines: { value: string }[]) {
+  return lines.map((line) => `- ${line.value}`).join('\n')
+}
+
+/** "- " 목록 글을 줄 배열로. 줄 앞의 -, *, • 표시는 떼어 낸다 */
+function fromBullets(text: string) {
+  return text.split('\n').map((line) => line.replace(/^\s*[-*•]\s?/, ''))
 }
 
 /** 기술 · 도구 칩. Enter나 쉼표, 칸을 떠날 때 적은 이름을 칩으로 더한다 */

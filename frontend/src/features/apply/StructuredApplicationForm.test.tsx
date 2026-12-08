@@ -132,8 +132,14 @@ function renderForm(
     blind = false,
     turns = [],
     reading = READ,
-  }: { blind?: boolean; turns?: Partial<IntakeTurnResult>[]; reading?: ReadingStatus } = {},
+  }: {
+    blind?: boolean
+    turns?: Partial<IntakeTurnResult>[]
+    /** 읽기 상태. 여럿이면 물을 때마다 차례로 답하고 마지막 것을 계속 답한다 */
+    reading?: ReadingStatus | ReadingStatus[]
+  } = {},
 ) {
+  const readings = Array.isArray(reading) ? [...reading] : [reading]
   const requests: string[] = []
   /** 확인 대화 요청 본문 */
   const bodies: TurnBody[] = []
@@ -163,7 +169,9 @@ function renderForm(
       })
     }
     if (path.endsWith('/readings')) return Response.json({ readingId: 'r1' }, { status: 202 })
-    if (path.endsWith('/readings/r1')) return Response.json(reading)
+    if (path.endsWith('/readings/r1')) {
+      return Response.json(readings.length > 1 ? readings.shift() : readings[0])
+    }
     if (path.endsWith('/school-check')) return Response.json({ documents: [] })
     return Response.json(
       {
@@ -196,6 +204,8 @@ function fillBasicAndConsent() {
   fireEvent.change(screen.getByLabelText('이름'), { target: { value: '정유민' } })
   fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'a@example.com' } })
   fireEvent.change(screen.getByLabelText('연락처'), { target: { value: '010-0000-0000' } })
+  fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'secret-pass' } })
+  fireEvent.change(screen.getByLabelText('비밀번호 확인'), { target: { value: 'secret-pass' } })
   fireEvent.click(screen.getByRole('checkbox', { name: '개인정보 수집·이용에 동의합니다.' }))
   fireEvent.click(screen.getByRole('checkbox', { name: 'AI 활용 안내를 확인했습니다.' }))
 }
@@ -235,6 +245,30 @@ async function readResume() {
 }
 
 describe('공통 칸 지원서', () => {
+  it('비밀번호가 짧거나 확인과 다르면 넘어가지 않고, 맞으면 제출할 때 보낸다', async () => {
+    const { appended, onSubmitted } = renderForm(spec())
+    fillBasicAndConsent()
+    type('비밀번호', 'short')
+    type('비밀번호 확인', 'short')
+    fireEvent.click(screen.getByRole('button', { name: '다음' }))
+    expect(await screen.findByText('8~64자로 적어 주세요.')).toBeInTheDocument()
+
+    type('비밀번호', 'secret-pass')
+    type('비밀번호 확인', 'secret-pazz')
+    fireEvent.click(screen.getByRole('button', { name: '다음' }))
+    expect(await screen.findByText('비밀번호가 서로 달라요.')).toBeInTheDocument()
+
+    type('비밀번호 확인', 'secret-pass')
+    fireEvent.click(screen.getByRole('button', { name: '다음' }))
+    expect(await screen.findByText(INTRO)).toBeInTheDocument()
+    type('지원 동기', '답')
+    submit()
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+    expect(appended()).toContainEqual(['password', 'secret-pass'])
+    expect(appended().map(([name]) => name)).not.toContain('passwordConfirm')
+  })
+
   it('기본 정보와 동의를 마쳐야 지원서 작성으로 넘어가고, 넘어가면 확인 대화를 연다', async () => {
     const { requests, onStarted } = renderForm(spec())
     const steps = within(screen.getByRole('list', { name: '단계' }))
@@ -280,7 +314,7 @@ describe('공통 칸 지원서', () => {
     type('경력 1 직무', '백엔드 개발')
     type('경력 1 시작', '2021.03')
     fireEvent.click(screen.getByRole('checkbox', { name: '경력 1 재직 중' }))
-    type('경력 1 한 일 1', '주문 서버 개발')
+    type('경력 1 한 일', '- 주문 서버 개발\n- 배포 자동화\n- ')
     type('지원 동기', '정산 배치를 다시 만든 경험을 살리고 싶어요.')
     submit()
 
@@ -293,7 +327,7 @@ describe('공통 칸 지원서', () => {
           role: '백엔드 개발',
           start: '2021.03',
           end: null,
-          lines: ['주문 서버 개발'],
+          lines: ['주문 서버 개발', '배포 자동화'],
           source: null,
         },
       ],
@@ -308,13 +342,14 @@ describe('공통 칸 지원서', () => {
     expect(names).not.toContain('readingId')
   })
 
-  it('프로젝트의 기술 · 도구와 진행 중을 보낸다', async () => {
+  it('프로젝트의 기술 · 도구를 보내고 끝을 비우면 진행 중으로 보낸다', async () => {
     const { appended, onSubmitted } = renderForm(spec())
     await toWriting()
     fireEvent.click(screen.getByRole('button', { name: '프로젝트 추가' }))
     type('프로젝트 1 이름', '정산 배치 재작성')
     type('프로젝트 1 시작', '2024.01')
-    fireEvent.click(screen.getByRole('checkbox', { name: '프로젝트 1 진행 중' }))
+    expect(screen.queryByRole('checkbox', { name: '프로젝트 1 진행 중' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('프로젝트 1 인원')).not.toBeInTheDocument()
     type('프로젝트 1 기술 · 도구', 'Kafka')
     fireEvent.keyDown(screen.getByLabelText('프로젝트 1 기술 · 도구'), { key: 'Enter' })
     type('지원 동기', '답')
@@ -456,6 +491,32 @@ describe('올린 파일 읽기와 확인 대화', () => {
     },
     remaining: 1,
   }
+
+  it('파일이 여럿이면 먼저 다 읽은 파일의 카드를 잠근 채 보이고, 다 읽으면 고칠 수 있다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const both = (type: 'RESUME' | 'PORTFOLIO') => ({ type, pages: 1, read: true })
+    renderForm(spec(), {
+      reading: [
+        { ...READ, status: 'READING', documents: [both('RESUME')] },
+        { ...READ, documents: [both('RESUME'), both('PORTFOLIO')] },
+      ],
+    })
+    await toWriting()
+    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+    fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    expect(await screen.findByLabelText('경력 1 회사')).toHaveValue('다온커머스')
+    expect(screen.getByLabelText('경력 1 회사')).toBeDisabled()
+    expect(screen.getByText(/포트폴리오도 읽고 있어요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '제출하기' })).toBeDisabled()
+
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    await waitFor(() => expect(screen.getByLabelText('경력 1 회사')).toBeEnabled())
+    // 먼저 채운 카드가 있어도 이 읽기가 채운 것이라 바꿀지 묻지 않는다
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.queryByText(/포트폴리오도 읽고 있어요/)).not.toBeInTheDocument()
+  })
 
   it('읽는 동안 칸과 제출을 잠그고, 끝나면 칸을 채운 뒤 질문을 띄운다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

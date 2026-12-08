@@ -52,7 +52,7 @@ export function IntakePanel({
   const asked = messages.some((message) => message.role === 'user')
 
   return (
-    <aside aria-label="AI 확인" className="flex h-full min-h-0 w-full flex-col rounded-xl border">
+    <aside aria-label="AI 확인" className="flex h-full min-h-0 w-full flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 px-4 text-sm font-semibold">
         <Sparkles className="size-4 text-ai" />
         AI 확인

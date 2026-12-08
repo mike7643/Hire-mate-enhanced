@@ -30,9 +30,25 @@ export function ApplyPage() {
     )
   }
 
+  const header = <CareersHeader companyName={posting.data.companyName} postingPath={postingPath} />
+  // 지원서 구성이 있는 공고는 공고 작성 화면처럼 화면 높이를 다 쓰는 편집 화면으로 연다
+  if (!submitted && posting.data.applicationForm && (posting.data.state === 'OPEN' || started)) {
+    return (
+      <div className="flex h-dvh flex-col">
+        {header}
+        <StructuredApplicationForm
+          posting={posting.data}
+          form={posting.data.applicationForm}
+          onSubmitted={setSubmitted}
+          onStarted={() => setStarted(true)}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="min-h-screen">
-      <CareersHeader companyName={posting.data.companyName} postingPath={postingPath} />
+      {header}
       <main className="mx-auto max-w-[1040px] px-6 py-8">
         {submitted ? (
           <div className="mx-auto max-w-md space-y-3 py-16 text-center">
@@ -53,19 +69,10 @@ export function ApplyPage() {
             <p className="mt-2 text-sm text-muted-foreground">지금은 지원 접수 기간이 아니에요.</p>
           </div>
         ) : (
+          // 지원서 구성이 없는 공고(이전에 게시한 공고)는 PDF 지원서를 그대로 받는다
           <div className="space-y-4">
             {posting.data.content.blind && <BlindNotice />}
-            {/* 지원서 구성이 없는 공고(이전에 게시한 공고)는 PDF 지원서를 그대로 받는다 */}
-            {posting.data.applicationForm ? (
-              <StructuredApplicationForm
-                posting={posting.data}
-                form={posting.data.applicationForm}
-                onSubmitted={setSubmitted}
-                onStarted={() => setStarted(true)}
-              />
-            ) : (
-              <ApplicationForm posting={posting.data} onSubmitted={setSubmitted} />
-            )}
+            <ApplicationForm posting={posting.data} onSubmitted={setSubmitted} />
           </div>
         )}
       </main>
