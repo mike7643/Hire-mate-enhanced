@@ -4,6 +4,7 @@ import com.hiremate.apply.domain.ApplicationReading;
 import com.hiremate.apply.domain.ApplicationReadingRepository;
 import com.hiremate.file.PdfText;
 import com.hiremate.global.ApiException;
+import com.hiremate.job.JobQueue;
 import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.ApplicationTarget;
 import com.hiremate.posting.ApplicationWindow;
@@ -37,11 +38,14 @@ public class ApplicationReadingService {
 
     private final ApplicationReadingRepository readings;
     private final PostingService postings;
+    private final JobQueue jobs;
     private final JsonMapper json;
 
-    public ApplicationReadingService(ApplicationReadingRepository readings, PostingService postings, JsonMapper json) {
+    public ApplicationReadingService(ApplicationReadingRepository readings, PostingService postings, JobQueue jobs,
+            JsonMapper json) {
         this.readings = readings;
         this.postings = postings;
+        this.jobs = jobs;
         this.json = json;
     }
 
@@ -101,6 +105,11 @@ public class ApplicationReadingService {
         ApplicationWindow window = postings.applicationWindow(postingId);
         Instant submitUntil = window.state() == PublicPostingView.State.OPEN ? null
                 : graceUntil(window, reading, now).orElse(null);
+        if (status == ReadingStatus.Status.READING) {
+            // 파일이 여럿이면 워커가 한 파일을 다 읽을 때마다 채운 칸을 알린다. 화면은 그 칸을 먼저 보여 준다
+            return progress(readingId).map(partial -> new ReadingStatus(status, partial.documents(), partial.slots(),
+                    submitUntil)).orElseGet(() -> new ReadingStatus(status, List.of(), null, submitUntil));
+        }
         if (status != ReadingStatus.Status.DONE) {
             return new ReadingStatus(status, List.of(), null, submitUntil);
         }
@@ -171,6 +180,16 @@ public class ApplicationReadingService {
 
     private static Optional<Instant> graceUntil(ApplicationWindow window, ApplicationReading reading, Instant now) {
         return reading.submitUntil(window.closeAt(), window.closedAt()).filter(until -> !now.isAfter(until));
+    }
+
+    private Optional<IntakeReading> progress(UUID readingId) {
+        return jobs.progress(JOB, readingId.toString()).flatMap(node -> {
+            try {
+                return Optional.of(json.treeToValue(node, IntakeReading.class));
+            } catch (RuntimeException exception) {
+                return Optional.empty();
+            }
+        });
     }
 
     private IntakeReading result(ApplicationReading reading) {

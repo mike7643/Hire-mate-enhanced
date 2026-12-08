@@ -28,6 +28,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -50,6 +52,12 @@ class ApplicationReadingTests extends IntegrationTest {
     @Autowired
     private JsonMapper json;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Value("${hiremate.jobs.stream}")
+    private String stream;
+
     @Test
     @DisplayName("올린 파일을 읽기 시작하고, 끝나면 칸과 읽은 파일을 보여 준다. 물어볼 점은 주지 않는다")
     void startsReadingAndShowsResult() throws Exception {
@@ -66,6 +74,27 @@ class ApplicationReadingTests extends IntegrationTest {
         assertThat(status.path("submitUntil").isNull()).isTrue();
         Posting other = formPosting("OPTIONAL");
         expect(anonymous().get(readingsPath(other) + "/" + readingId), 404);
+    }
+
+    @Test
+    @DisplayName("읽는 중에는 워커가 먼저 알린 파일의 칸을 보여 주고, 알린 것이 없으면 비워 둔다")
+    void showsCardsOfFilesReadSoFar() throws Exception {
+        Posting posting = formPosting("OPTIONAL");
+        ApplicationReading reading = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), "x", 1,
+                "y", 2, Instant.now()));
+        String path = readingsPath(posting) + "/" + reading.getId();
+
+        JsonNode before = json(expect(anonymous().get(path), 200));
+        assertThat(before.path("status").asString()).isEqualTo("READING");
+        assertThat(before.path("slots").isNull()).isTrue();
+
+        redis.opsForValue().set(stream + ":intake:progress:intake/read:" + reading.getId(), json.writeValueAsString(
+                new IntakeReading(List.of(new IntakeReading.ReadDocument(DocumentType.RESUME, 1, true)),
+                        IntakeSlots.empty(), List.of())));
+        JsonNode partial = json(expect(anonymous().get(path), 200));
+        assertThat(partial.path("status").asString()).isEqualTo("READING");
+        assertThat(partial.path("documents").get(0).path("type").asString()).isEqualTo("RESUME");
+        assertThat(partial.path("slots").path("careers").isArray()).isTrue();
     }
 
     @Test
