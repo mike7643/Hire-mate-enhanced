@@ -89,7 +89,6 @@ export const SLOT_KEYS = {
 export const LIMITS = {
   name: 100,
   label: 50,
-  team: 20,
   lines: 20,
   line: 300,
   skills: 20,
@@ -97,6 +96,8 @@ export const LIMITS = {
 }
 
 export const REQUIRED = '필수 항목이에요.'
+/** 지원서를 조회하고 고칠 때 쓸 비밀번호 길이. backend ApplicationService와 같다 */
+export const PASSWORD = { min: 8, max: 64 }
 export const FILE_REQUIRED = '이력서나 포트폴리오 파일을 하나 이상 올려 주세요.'
 const PERIOD = /^(19|20)\d{2}\.(0[1-9]|1[0-2])$/
 const PERIOD_FORMAT = 'YYYY.MM 형식으로 적어 주세요.'
@@ -119,6 +120,8 @@ const shape = z.object({
   name: z.string().trim().min(1).max(100),
   email: z.email(),
   phone: z.string().regex(/^[0-9+\-() ]{9,20}$/),
+  password: z.string(),
+  passwordConfirm: z.string(),
   careers: z.array(
     z.object({ ...card, company: z.string(), role: z.string(), ...period, lines: z.array(line) }),
   ),
@@ -127,7 +130,6 @@ const shape = z.object({
       ...card,
       name: z.string(),
       where: z.string(),
-      team: z.string(),
       ...period,
       lines: z.array(line),
       skills: z.array(z.string()),
@@ -161,7 +163,8 @@ export function structuredSchema(form: ApplicationFormSpec) {
     }
     const lines = (path: Path, values: { value: string }[]) =>
       values.forEach((entry, i) => text([...path, i, 'value'], entry.value, LIMITS.line))
-    const dates = (path: Path, entry: Period, current: string, startRequired: boolean) => {
+    // current가 null이면 진행 중을 고르는 칸이 없다. 끝을 비우면 아직 진행 중으로 본다
+    const dates = (path: Path, entry: Period, current: string | null, startRequired: boolean) => {
       const start = entry.start.trim()
       const end = entry.current ? '' : entry.end.trim()
       if (!start) {
@@ -171,8 +174,9 @@ export function structuredSchema(form: ApplicationFormSpec) {
       }
       if (!PERIOD.test(start)) issue([...path, 'start'], PERIOD_FORMAT)
       if (entry.current) return
-      if (!end) issue([...path, 'end'], `끝을 적거나 ${current}을 골라 주세요.`)
-      else if (!PERIOD.test(end)) issue([...path, 'end'], PERIOD_FORMAT)
+      if (!end) {
+        if (current) issue([...path, 'end'], `끝을 적거나 ${current}을 골라 주세요.`)
+      } else if (!PERIOD.test(end)) issue([...path, 'end'], PERIOD_FORMAT)
       else if (PERIOD.test(start) && end < start) issue([...path, 'end'], '끝이 시작보다 앞서요.')
     }
 
@@ -191,8 +195,7 @@ export function structuredSchema(form: ApplicationFormSpec) {
     values.projects.forEach((project, i) => {
       text(['projects', i, 'name'], project.name, LIMITS.name, true)
       text(['projects', i, 'where'], project.where, LIMITS.label)
-      text(['projects', i, 'team'], project.team, LIMITS.team)
-      dates(['projects', i], project, '진행 중', false)
+      dates(['projects', i], project, null, false)
       lines(['projects', i, 'lines'], project.lines)
     })
     values.education.forEach((entry, i) => {
@@ -213,6 +216,12 @@ export function structuredSchema(form: ApplicationFormSpec) {
       issue(['resume'], FILE_REQUIRED)
     }
     if (!values.consentPrivacy || !values.consentAi) issue(['consentPrivacy'], REQUIRED)
+    if (values.password.length < PASSWORD.min || values.password.length > PASSWORD.max) {
+      issue(['password'], `${PASSWORD.min}~${PASSWORD.max}자로 적어 주세요.`)
+    } else if (!values.password.trim()) issue(['password'], '공백만으로는 쓸 수 없어요.')
+    else if (values.password !== values.passwordConfirm) {
+      issue(['passwordConfirm'], '비밀번호가 서로 달라요.')
+    }
   })
 }
 
@@ -221,6 +230,8 @@ export function emptyValues(form: ApplicationFormSpec): StructuredValues {
     name: '',
     email: '',
     phone: '',
+    password: '',
+    passwordConfirm: '',
     careers: [],
     projects: [],
     education: [],
@@ -263,7 +274,6 @@ export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
       source: null,
       name: '',
       where: '',
-      team: '',
       ...period,
       lines: [{ id: localId('l'), value: '' }],
       skills: [],
@@ -306,7 +316,7 @@ export function toContent(values: StructuredValues, form: ApplicationFormSpec): 
           where: optional(project.where),
           start: optional(project.start),
           end: end(project),
-          team: optional(project.team),
+          team: null,
           lines: kept(project.lines),
           skills: skills ? project.skills : [],
           source: source(project.source),
@@ -358,7 +368,7 @@ export function toSlots(values: Slots): IntakeSlots {
       id: project.id,
       name: project.name.trim(),
       where: optional(project.where),
-      team: optional(project.team),
+      team: null,
       start: optional(project.start),
       end: end(project),
       current: project.current,
@@ -407,10 +417,10 @@ export function fromSlot<K extends SlotKey>(key: K, card: SlotCard<K>): Slots[K]
       ...base,
       name: project.name,
       where: text(project.where),
-      team: text(project.team),
       start: text(project.start),
       end: text(project.end),
-      current: project.current,
+      // 프로젝트는 진행 중을 따로 고르지 않는다. 끝이 비어 있으면 진행 중이다
+      current: false,
       lines: lines(project.lines),
       skills: project.skills,
     }),

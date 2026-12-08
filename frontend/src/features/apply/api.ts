@@ -19,6 +19,8 @@ export type ApplicationInput = {
   content?: string
   /** 제출 전에 올린 파일을 AI가 읽은 기록. 마감 뒤 늦은 제출을 받을 때 서버가 본다 */
   readingId?: string | null
+  /** 지원서를 조회하고 고칠 때 쓸 비밀번호. 공통 칸 지원서만 보낸다 */
+  password?: string
 }
 
 /** 지원서 접수 실패를 지원자에게 보일 글 */
@@ -41,6 +43,7 @@ export function useSubmitApplication(postingId: string) {
       form.append('consentPrivacy', String(input.consentPrivacy))
       form.append('consentAi', String(input.consentAi))
       if (input.content) form.append('content', input.content)
+      if (input.password) form.append('password', input.password)
       if (input.resume) form.append('resume', input.resume)
       if (input.coverLetter) form.append('coverLetter', input.coverLetter)
       if (input.portfolio) form.append('portfolio', input.portfolio)

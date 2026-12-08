@@ -114,6 +114,8 @@ describe('지원서 화면', () => {
     fireEvent.change(await screen.findByLabelText('이름'), { target: { value: '정유민' } })
     fireEvent.change(screen.getByLabelText('이메일'), { target: { value: 'a@example.com' } })
     fireEvent.change(screen.getByLabelText('연락처'), { target: { value: '010-0000-0000' } })
+    fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'secret-pass' } })
+    fireEvent.change(screen.getByLabelText('비밀번호 확인'), { target: { value: 'secret-pass' } })
     fireEvent.click(screen.getByRole('checkbox', { name: '개인정보 수집·이용에 동의합니다.' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'AI 활용 안내를 확인했습니다.' }))
     fireEvent.click(screen.getByRole('button', { name: '다음' }))

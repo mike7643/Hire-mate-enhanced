@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
 
 import {
@@ -101,7 +101,7 @@ const KINDS: Record<SlotKey, SectionKind> = {
 }
 const FIELDS: Record<SlotKey, string[]> = {
   careers: ['company', 'role', 'start', 'end'],
-  projects: ['name', 'where', 'team', 'start', 'end'],
+  projects: ['name', 'where', 'start', 'end'],
   education: ['school', 'major', 'degree', 'start', 'end'],
   certificates: ['name', 'date'],
 }
@@ -116,10 +116,14 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * 올린 파일 읽기를 시작하고 끝날 때까지 2초마다 상태를 본다. 새 읽기를 시작하면 앞 읽기는 버린다.
- * cancel은 지금 읽기를 버린다(파일을 모두 뺐을 때)
+ * 파일이 여럿이면 읽는 중에 다 읽은 파일의 칸을 onProgress로 알린다. cancel은 지금 읽기를 버린다(파일을 모두 뺐을 때)
  */
-export function useFileReading(postingId: string) {
+export function useFileReading(postingId: string, onProgress?: (status: ReadingStatus) => void) {
   const latest = useRef(0)
+  const progress = useRef(onProgress)
+  useEffect(() => {
+    progress.current = onProgress
+  })
   const mutation = useMutation({
     mutationFn: async (files: { resume: File | null; portfolio: File | null }) => {
       const token = ++latest.current
@@ -142,6 +146,7 @@ export function useFileReading(postingId: string) {
         )) as unknown as ReadingStatus
         if (token !== latest.current) return null
         if (status.status !== 'READING') return { readingId, status }
+        if (status.slots) progress.current?.(status)
       }
     },
   })
