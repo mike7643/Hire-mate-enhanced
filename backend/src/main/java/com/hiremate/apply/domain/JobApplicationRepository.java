@@ -16,6 +16,8 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
 
     boolean existsByRecruitmentIdAndEmail(UUID recruitmentId, String email);
 
+    Optional<JobApplication> findByPostingIdAndEmail(UUID postingId, String email);
+
     Page<JobApplication> findByRecruitmentIdAndCompanyIdOrderBySubmittedAtDesc(UUID recruitmentId, UUID companyId,
             Pageable pageable);
 

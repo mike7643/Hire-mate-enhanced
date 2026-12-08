@@ -10,6 +10,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -59,6 +60,16 @@ public class JobApplication {
 
     /** 지원자가 지원서를 조회하고 고칠 때 쓰는 비밀번호의 해시. 공통 칸 지원서만 있다 */
     private String passwordHash;
+
+    /** 지원서를 다시 열 때 연달아 틀린 횟수. 맞히거나 잠그면 0으로 돌린다 */
+    @Column(nullable = false)
+    private int lookupFailures;
+
+    /** 연달아 틀려 지원서를 다시 열 수 없는 시각까지 */
+    private Instant lookupLockedUntil;
+
+    /** 지원자가 마감 전에 지원서를 마지막으로 고친 시각. 고친 적이 없으면 null이다 */
+    private Instant revisedAt;
 
     /** 공통 칸 지원서. 지원서 구성이 없는 공고의 PDF 지원서는 null이다. */
     @JdbcTypeCode(SqlTypes.JSON)
@@ -130,6 +141,36 @@ public class JobApplication {
 
     public void setPasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    /** 지원서를 다시 열 수 없게 잠겨 있는가. */
+    public boolean lookupLocked(Instant now) {
+        return lookupLockedUntil != null && now.isBefore(lookupLockedUntil);
+    }
+
+    /** 비밀번호를 틀렸다. maxFailures번 연달아 틀리면 lockFor 동안 잠근다. */
+    public void recordLookupFailure(Instant now, int maxFailures, Duration lockFor) {
+        lookupFailures++;
+        if (lookupFailures >= maxFailures) {
+            lookupFailures = 0;
+            lookupLockedUntil = now.plus(lockFor);
+        }
+    }
+
+    public void clearLookupFailures() {
+        lookupFailures = 0;
+        lookupLockedUntil = null;
+    }
+
+    /**
+     * 지원자가 마감 전에 공통 칸 지원서를 고쳤다. 다시 분석하도록 분석 대기로 두고, 지난 분석 결과는 새 결과가 올 때까지 그대로
+     * 둔다. 전형 결과 같은 업무 상태는 바꾸지 않는다.
+     */
+    public void revise(ApplicationContent content, String certificates) {
+        this.content = content;
+        this.certificates = certificates;
+        this.revisedAt = Instant.now();
+        this.analysisStatus = AnalysisStatus.PENDING;
     }
 
     public void recordAnalysis(ApplicationAnalysis analysis) {
