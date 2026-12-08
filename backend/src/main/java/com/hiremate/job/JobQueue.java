@@ -1,8 +1,10 @@
 package com.hiremate.job;
 
 import com.hiremate.job.application.JobStreams;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -36,5 +38,18 @@ public class JobQueue {
     /** 결과를 아직 받지 못한 작업이 있는가. Redis가 비면 false라, 넣은 모듈이 남은 작업을 다시 넣을 수 있다. */
     public boolean isOpen(String type, String target) {
         return streams.isOpen(type, target);
+    }
+
+    /**
+     * 워커가 끝나기 전에 알린 중간 결과. 끝난 결과는 {@link JobFinished}로 받는다. 없거나 읽을 수 없으면 빈 값이다.
+     */
+    public Optional<JsonNode> progress(String type, String target) {
+        return streams.progress(type, target).flatMap(value -> {
+            try {
+                return Optional.of(json.readTree(value));
+            } catch (RuntimeException exception) {
+                return Optional.empty();
+            }
+        });
     }
 }

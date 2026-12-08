@@ -114,7 +114,8 @@ public final class TestFixtures {
     /** 공통 칸 지원서 제출 값. content는 지원서 JSON(경력 · 프로젝트 · 학력 · 자격 · 문항 답)이다. */
     public static Map<String, Object> structuredForm(String email, Map<String, Object> content) {
         return new HashMap<>(Map.of("name", "정유민", "email", email, "phone", "010-0000-0000",
-                "consentPrivacy", "true", "consentAi", "true", "content", TestApi.MAPPER.writeValueAsString(content)));
+                "consentPrivacy", "true", "consentAi", "true", "content", TestApi.MAPPER.writeValueAsString(content),
+                "password", "test-password-1"));
     }
 
     /** 블라인드 채용 공고. */

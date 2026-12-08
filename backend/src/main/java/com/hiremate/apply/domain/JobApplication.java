@@ -57,6 +57,9 @@ public class JobApplication {
 
     private UUID photoFileId;
 
+    /** 지원자가 지원서를 조회하고 고칠 때 쓰는 비밀번호의 해시. 공통 칸 지원서만 있다 */
+    private String passwordHash;
+
     /** 공통 칸 지원서. 지원서 구성이 없는 공고의 PDF 지원서는 null이다. */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
@@ -123,6 +126,10 @@ public class JobApplication {
 
     public void setPhotoFileId(UUID photoFileId) {
         this.photoFileId = photoFileId;
+    }
+
+    public void setPasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
     }
 
     public void recordAnalysis(ApplicationAnalysis analysis) {

@@ -35,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 
@@ -54,6 +55,9 @@ class ApplyTests extends IntegrationTest {
 
     @Autowired
     private JobApplicationRepository applicationRows;
+
+    @Autowired
+    private PasswordEncoder passwords;
 
     @Test
     void storesPhotoAndRestrictsAccessToItsCompany() throws Exception {
@@ -314,6 +318,25 @@ class ApplyTests extends IntegrationTest {
         assertThat(detail.documents().get(1).text()).contains("지원 동기", "결제 도메인에서 일하고 싶습니다.");
         assertThat(detail.documents().get(2).text()).contains("기술 · 도구: Java, Kafka");
         assertThat(detail.certificates()).isEqualTo("정보처리기사 (2020.11)");
+    }
+
+    @Test
+    @DisplayName("공통 칸 지원서는 8자 이상 비밀번호를 받아 해시만 저장한다")
+    void storesPasswordHashForStructuredApplication() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> missing = structuredForm("nopass@example.com", content());
+        missing.remove("password");
+        Map<String, Object> shortPassword = structuredForm("short@example.com", content());
+        shortPassword.put("password", "1234567");
+
+        expect(anonymous().multipart(posting.applyPath(), missing), 400);
+        expect(anonymous().multipart(posting.applyPath(), shortPassword), 400);
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("pass@example.com", content())), 201);
+
+        String hash = applicationRows.findById(onlyApplication(hr, posting)).orElseThrow().getPasswordHash();
+        assertThat(hash).isNotBlank().doesNotContain("test-password-1");
+        assertThat(passwords.matches("test-password-1", hash)).isTrue();
     }
 
     @Test

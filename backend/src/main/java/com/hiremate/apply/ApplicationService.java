@@ -36,6 +36,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,10 +55,11 @@ public class ApplicationService {
     private final RecruitService recruits;
     private final DemoApplicantPhotos demoPhotos;
     private final ApplicationReadingService readings;
+    private final PasswordEncoder passwords;
 
     public ApplicationService(JobApplicationRepository applications, ApplicationDocumentRepository documents,
             PostingService postings, FileService files, ApplicationEventPublisher events, RecruitService recruits,
-            DemoApplicantPhotos demoPhotos, ApplicationReadingService readings) {
+            DemoApplicantPhotos demoPhotos, ApplicationReadingService readings, PasswordEncoder passwords) {
         this.applications = applications;
         this.documents = documents;
         this.postings = postings;
@@ -66,6 +68,7 @@ public class ApplicationService {
         this.recruits = recruits;
         this.demoPhotos = demoPhotos;
         this.readings = readings;
+        this.passwords = passwords;
     }
 
     /**
@@ -86,7 +89,8 @@ public class ApplicationService {
         boolean missing = name.isEmpty() || name.length() > 100 || !EMAIL.matcher(email).matches()
                 || email.length() > 254 || !PHONE.matcher(phone).matches()
                 || !form.consentPrivacy() || !form.consentAi()
-                || content == null && missingPdfItems(target, form, certificates);
+                || content == null && missingPdfItems(target, form, certificates)
+                || content != null && !validPassword(form.password());
         if (missing) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
         }
@@ -105,6 +109,7 @@ public class ApplicationService {
                     form.photo().content()).fileId());
         }
         if (content != null) {
+            application.setPasswordHash(passwords.encode(form.password()));
             application.setContent(content);
             saveStructured(application, DocumentType.RESUME, form.resume(),
                     id -> StructuredDocuments.resume(id, content, target.form()), target.blind());
@@ -123,6 +128,11 @@ public class ApplicationService {
         events.publishEvent(new ApplicationSubmitted(application.getId(), target.recruitmentId(), target.companyId()));
         return new SubmittedApplication(application.getApplicationNo(), name, target.companyName(),
                 target.postingTitle());
+    }
+
+    /** 지원서를 조회하고 고칠 때 쓸 비밀번호. 8~64자이고 공백만은 안 된다. */
+    private static boolean validPassword(String password) {
+        return password != null && password.length() >= 8 && password.length() <= 64 && !password.isBlank();
     }
 
     /**

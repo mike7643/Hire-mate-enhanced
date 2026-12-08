@@ -59,11 +59,13 @@ public class ApplyController {
             @Parameter(description = "공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 받는다")
             @RequestParam(required = false) String content,
             @Parameter(description = "제출 전 파일 읽기 ID. 마감 뒤 늦은 제출을 받을 때 쓴다")
-            @RequestParam(required = false) UUID readingId)
+            @RequestParam(required = false) UUID readingId,
+            @Parameter(description = "지원서를 조회하고 고칠 때 쓸 비밀번호(8~64자). 공통 칸 지원서만 받는다")
+            @RequestParam(required = false) String password)
             throws IOException {
         return applications.submit(postingId, new ApplicationForm(name, email, phone, certificates, consentPrivacy,
                 consentAi, upload(resume), upload(coverLetter), upload(portfolio), upload(photo), content(content),
-                readingId));
+                readingId, password));
     }
 
     /** 제출 전 파일 읽기 상태 (지원서 2단계). 지원자 화면이 읽기가 끝날 때까지 묻는다. 로그인 없이 쓴다. */
