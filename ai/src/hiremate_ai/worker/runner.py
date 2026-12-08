@@ -9,6 +9,7 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from redis.typing import StreamIdT
 
 from hiremate_ai.contract import Job, JobResult, JobStatus
 from hiremate_ai.worker.batch import ApplicationBatchJobs
-from hiremate_ai.worker.handlers import Handler, PermanentError
+from hiremate_ai.worker.handlers import Handler, PermanentError, Progress
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,9 @@ JOB_FIELD = "job"
 RESULT_FIELD = "result"
 
 Entry = tuple[str, dict[str, str]]
+
+# 중간 결과는 읽기 기록이 남는 동안(6시간)만 둔다
+PROGRESS_SECONDS = 6 * 60 * 60
 
 # 지원서만 내부 배치 스트림으로 옮긴다. 이동과 원본 확인을 한 번에 처리해 응답 유실 때도 중복되지 않는다.
 _FORWARD_APPLICATION = """
@@ -41,6 +45,25 @@ redis.call('XACK', KEYS[1], ARGV[2], ARGV[1])
 redis.call('XDEL', KEYS[1], ARGV[1])
 return forwarded
 """
+
+
+def progress_key(stream: str, job_type: str, target: str) -> str:
+    """작업의 중간 결과를 둘 키. backend RedisJobStreams.progressKey와 같다."""
+    return f"{stream}:progress:{job_type}:{target}"
+
+
+def progress_writer(redis: Redis, stream: str) -> Progress:
+    """중간 결과를 Redis 키에 덮어쓴다. 적지 못해도 작업은 이어 간다 (지원자 화면은 다 끝난 결과를 기다린다)."""
+
+    async def write(job_type: str, target: str, result: dict[str, Any]) -> None:
+        try:
+            await redis.set(
+                progress_key(stream, job_type, target), json.dumps(result, ensure_ascii=False), ex=PROGRESS_SECONDS
+            )
+        except RedisError:
+            log.warning("중간 결과를 적지 못했다 type=%s", job_type, exc_info=True)
+
+    return write
 
 
 @dataclass(frozen=True)

@@ -24,7 +24,6 @@ from hiremate_ai.agents.intake.slots import (
     MAX_NAME,
     MAX_SKILL,
     MAX_SKILLS,
-    MAX_TEAM,
     compact,
     contains,
 )
@@ -82,6 +81,10 @@ class Note:
     unsure: list[tuple[str, str | None]] = field(default_factory=list)
 
 
+# 한 파일을 다 읽었을 때 그때까지 읽은 문서와 채운 칸을 받는다
+FileRead = Callable[[list[ReadDocument], IntakeSlots], Awaitable[None]]
+
+
 @dataclass
 class Read:
     """읽기 결과와 확인할 점을 찾는 데 쓸 메모."""
@@ -110,7 +113,6 @@ class CareerFill(BaseModel):
 class ProjectFill(BaseModel):
     name: str = Field(description="프로젝트 이름. 원문 글 그대로")
     where: str | None = Field(default=None, description="소속 (회사, 학교, 동아리, 개인 등). 원문 글 그대로")
-    team: str | None = Field(default=None, description="인원 (예: 4명). 원문 글 그대로")
     period: str | None = Field(default=None, description="진행 기간이 적힌 원문 글 그대로")
     current: bool = Field(default=False, description="원문에 진행 중이라고 적혀 있으면 true")
     blocks: list[int] = Field(default_factory=list, description="프로젝트 이름, 소속, 기간이 적힌 블록 번호")
@@ -158,11 +160,21 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 _SECTION_NAMES = {"CAREER": "careers", "PROJECT": "projects", "EDUCATION": "education", "CERTIFICATE": "certificates"}
 
 
-async def read_files(llm: StructuredLlmClient, request: IntakeReadRequest, normalize: Normalizer | None = None) -> Read:
-    """올린 파일을 읽어 칸을 채운다. 글이 없는 문서는 읽지 않은 것으로 둔다."""
+async def read_files(
+    llm: StructuredLlmClient,
+    request: IntakeReadRequest,
+    normalize: Normalizer | None = None,
+    on_file: FileRead | None = None,
+) -> Read:
+    """올린 파일을 읽어 칸을 채운다. 글이 없는 문서는 읽지 않은 것으로 둔다.
+
+    파일이 여럿이면 마지막 파일 전까지 한 파일을 다 읽을 때마다 지금까지 채운 칸을 on_file로 알린다.
+    """
     builder = _Builder(request.form, request.blind)
     documents: list[ReadDocument] = []
-    for file in request.documents:
+    for index, file in enumerate(request.documents):
+        if index > 0 and on_file is not None:
+            await on_file(list(documents), builder.slots())
         blocks = await _blocks(request, file, normalize)
         documents.append(ReadDocument(type=file.type, pages=len(file.pages), read=bool(blocks)))
         if not blocks:
@@ -456,7 +468,6 @@ class _Builder:
         card.setdefault("name", name)
         card.setdefault("current", False)
         card["where"] = card.get("where") or self._value(fill.where, text, MAX_LABEL)
-        card["team"] = card.get("team") or self._value(fill.team, text, MAX_TEAM)
         skills: list[str] = card.setdefault("skills", [])
         if self._form.skills():
             for skill in fill.skills:

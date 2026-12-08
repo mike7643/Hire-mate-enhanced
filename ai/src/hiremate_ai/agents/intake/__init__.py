@@ -4,17 +4,30 @@
 지원자가 제출하기 전 자료라 저장하지 않고, 모델 호출 로그에도 본문을 남기지 않는다.
 """
 
+from collections.abc import Awaitable, Callable
+
 from hiremate_ai.agents.intake.doubts import find_doubts
 from hiremate_ai.agents.intake.reading import Normalizer, read_files
-from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest
+from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest, IntakeSlots, ReadDocument
 from hiremate_ai.llm.client import StructuredLlmClient
 
 
 async def read_application_files(
-    llm: StructuredLlmClient, request: IntakeReadRequest, normalize: Normalizer | None = None
+    llm: StructuredLlmClient,
+    request: IntakeReadRequest,
+    normalize: Normalizer | None = None,
+    on_progress: Callable[[IntakeReading], Awaitable[None]] | None = None,
 ) -> IntakeReading:
-    """올린 이력서와 포트폴리오를 읽어 칸을 채우고 물어볼 점을 찾는다."""
-    read = await read_files(llm, request, normalize)
+    """올린 이력서와 포트폴리오를 읽어 칸을 채우고 물어볼 점을 찾는다.
+
+    파일이 여럿이면 한 파일을 다 읽을 때마다 그때까지 채운 칸을 on_progress로 알린다. 물어볼 점은 다 읽은 뒤에 찾는다.
+    """
+
+    async def file_read(documents: list[ReadDocument], slots: IntakeSlots) -> None:
+        if on_progress is not None:
+            await on_progress(IntakeReading(documents=documents, slots=slots))
+
+    read = await read_files(llm, request, normalize, file_read)
     return IntakeReading(documents=read.documents, slots=read.slots, doubts=find_doubts(read))
 
 

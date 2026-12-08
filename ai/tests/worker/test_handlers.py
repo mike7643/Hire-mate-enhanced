@@ -425,3 +425,45 @@ async def test_intake_read_returns_the_reading_without_logging_bodies(
 async def test_intake_read_with_a_broken_payload_is_permanent() -> None:
     with pytest.raises(PermanentError):
         await intake_handlers(FakeLlm())["intake/read"]({"readingId": "x"})
+
+
+async def test_intake_read_reports_cards_of_each_file_before_the_last(
+    sample_applicants: dict[str, ApplicantDetail],
+) -> None:
+    resume = next(document.text for document in sample_applicants["정유민"].documents if document.type == "RESUME")
+    llm = FakeLlm(
+        Fill(careers=[CareerFill(company="한빛카드 결제플랫폼팀", period="2022.03 ~ 현재", blocks=[3], lines=[4])]),
+        Fill(),
+    )
+    reported: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def progress(job_type: str, target: str, result: dict[str, Any]) -> None:
+        reported.append((job_type, target, result))
+
+    handlers = intake_handlers(llm, normalization_llm_factory=lambda: FakeLlm(), progress=progress)
+    reading_id = str(uuid4())
+    payload = {
+        "readingId": reading_id,
+        "companyId": str(uuid4()),
+        "recruitmentId": str(uuid4()),
+        "blind": False,
+        "form": {
+            "sections": [{"kind": "CAREER", "enabled": True, "required": True, "skills": False}],
+            "files": "OPTIONAL",
+            "questions": [],
+        },
+        "documents": [
+            {"type": "RESUME", "pages": [{"number": 1, "text": resume}]},
+            {"type": "PORTFOLIO", "pages": [{"number": 1, "text": "포트폴리오 소개"}]},
+        ],
+    }
+
+    result = await handlers["intake/read"](payload)
+
+    # 이력서를 다 읽었을 때 한 번 알리고, 마지막 파일(포트폴리오) 뒤에는 결과로 끝낸다
+    ((job_type, target, partial),) = reported
+    assert (job_type, target) == ("intake/read", reading_id)
+    assert partial["documents"] == [{"type": "RESUME", "pages": 1, "read": True}]
+    assert [career["company"] for career in partial["slots"]["careers"]] == ["한빛카드 결제플랫폼팀"]
+    assert partial["doubts"] == []
+    assert len(result["documents"]) == 2

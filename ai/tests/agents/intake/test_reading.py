@@ -106,7 +106,7 @@ async def test_card_values_come_from_the_document_text(yumin: IntakeFile) -> Non
 async def test_resume_and_portfolio_cards_are_never_merged(yumin: IntakeFile) -> None:
     llm = FakeLlm(
         Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.03 ~ 2022.09", lines=[5])]),
-        Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.06 ~ 2022.12", team="3명", lines=[4])]),
+        Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.06 ~ 2022.12", lines=[4])]),
     )
     yumin = IntakeFile(
         type="RESUME", pages=[PdfPage(number=1, text=yumin.pages[0].text + "\n승인 서버 응답 개선 2022.03 ~ 2022.09")]
@@ -117,7 +117,7 @@ async def test_resume_and_portfolio_cards_are_never_merged(yumin: IntakeFile) ->
     resume, portfolio = reading.slots.projects
     assert resume.source is not None and resume.source.kind == "RESUME"
     assert portfolio.source is not None and (portfolio.source.kind, portfolio.source.pages) == ("PORTFOLIO", [2])
-    assert (portfolio.start, portfolio.end, portfolio.team) == ("2022.06", "2022.12", "3명")
+    assert (portfolio.start, portfolio.end, portfolio.team) == ("2022.06", "2022.12", None)
     assert [line.text for line in portfolio.lines] == ["승인 서버 응답 시간을 180ms에서 90ms로 줄였습니다."]
     assert [doubt.kind for doubt in reading.doubts] == ["PERIOD_CONFLICT"]
     assert [document.read for document in reading.documents] == [True, True]
