@@ -59,9 +59,16 @@ export function ApplyPage() {
               지원번호는 {submitted.applicationNo}번이에요. 접수 확인과 전형 결과는 입력한 이메일로
               안내드려요.
             </p>
-            <Button variant="outline" asChild>
-              <Link to={postingPath}>공고로 돌아가기</Link>
-            </Button>
+            <div className="flex justify-center gap-2">
+              <Button variant="outline" asChild>
+                <Link to={postingPath}>공고로 돌아가기</Link>
+              </Button>
+              {posting.data.applicationForm && (
+                <Button variant="outline" asChild>
+                  <Link to={`${postingPath}/application`}>제출한 지원서 보기</Link>
+                </Button>
+              )}
+            </div>
           </div>
         ) : posting.data.state !== 'OPEN' && !started ? (
           <div className="py-16 text-center">

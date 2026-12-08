@@ -218,6 +218,13 @@ export function CareersPosting({
               {posting.state === 'UPCOMING' ? '접수 전이에요' : open ? '지원하기' : '접수 마감'}
             </Button>
           )}
+          {applyPath && posting.applicationForm && (
+            <Button asChild variant="link" className="h-auto w-full py-0 text-muted-foreground">
+              <Link to={`${applyPath.replace(/\/apply$/, '')}/application`}>
+                제출한 지원서 보기 · 고치기
+              </Link>
+            </Button>
+          )}
           <Button variant="outline" className="h-10 w-full" onClick={() => void share()}>
             <Share2 />
             공유하기

@@ -1028,6 +1028,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/postings/{postingId}/applications/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mine"];
+        put?: never;
+        post: operations["revise_1"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/postings/{postingId}/applications/mine/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["signOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/postings/{postingId}/applications/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["signIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/interviewer/sessions/{stageId}/{applicationId}/ready": {
         parameters: {
             query?: never;
@@ -1883,7 +1931,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mine"];
+        get: operations["mine_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3201,6 +3249,45 @@ export interface components {
         SchoolCheck: {
             documents: components["schemas"]["Found"][];
         };
+        Answer: {
+            questionId: string;
+            question: string;
+            text: string;
+        };
+        ApplicationContent: {
+            careers: components["schemas"]["Career"][];
+            projects: components["schemas"]["Project"][];
+            education: components["schemas"]["Education"][];
+            certificates: components["schemas"]["Certificate"][];
+            answers: components["schemas"]["Answer"][];
+        };
+        MyApplication: {
+            /** Format: int32 */
+            applicationNo: number;
+            name: string;
+            email: string;
+            phone: string;
+            /** Format: date-time */
+            submittedAt: string;
+            /** Format: date-time */
+            revisedAt: string | null;
+            content: components["schemas"]["ApplicationContent"];
+            files: components["schemas"]["SubmittedFile"][];
+            /** Format: date-time */
+            closeAt: string;
+            editable: boolean;
+            /** @enum {string|null} */
+            lock: "CLOSED" | "IN_PROGRESS" | null;
+        };
+        SubmittedFile: {
+            /** @enum {string} */
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            fileName: string;
+        };
+        SignInRequest: {
+            email: string;
+            password: string;
+        };
         Attendance: {
             stageActive: boolean;
             attendees: components["schemas"]["Attendee"][];
@@ -3414,13 +3501,13 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            number: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
+            valueNode: boolean;
+            container: boolean;
+            missingNode: boolean;
             string: boolean;
             integralNumber: boolean;
-            missingNode: boolean;
-            valueNode: boolean;
             pojo: boolean;
             floatingPointNumber: boolean;
             short: boolean;
@@ -3433,7 +3520,7 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
-            container: boolean;
+            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -3993,9 +4080,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            token: string;
-            parameterName: string;
             headerName: string;
+            parameterName: string;
+            token: string;
         };
         CsrfResponse: {
             token: string;
@@ -5877,6 +5964,8 @@ export interface operations {
                 content?: string;
                 /** @description 제출 전 파일 읽기 ID. 마감 뒤 늦은 제출을 받을 때 쓴다 */
                 readingId?: string;
+                /** @description 지원서를 조회하고 고칠 때 쓸 비밀번호(8~64자). 공통 칸 지원서만 받는다 */
+                password?: string;
             };
             header?: never;
             path: {
@@ -5939,6 +6028,110 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["SchoolCheck"];
+                };
+            };
+        };
+    };
+    mine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyApplication"];
+                };
+            };
+        };
+    };
+    revise_1: {
+        parameters: {
+            query: {
+                /** @description 고친 공통 칸 지원서(ApplicationContent) JSON */
+                content: string;
+                /** @description 새로 올린 파일을 읽은 기록 ID */
+                readingId?: string;
+            };
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    resume?: string;
+                    /** Format: binary */
+                    portfolio?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyApplication"];
+                };
+            };
+        };
+    };
+    signOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    signIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MyApplication"];
                 };
             };
         };
@@ -7375,7 +7568,7 @@ export interface operations {
             };
         };
     };
-    mine: {
+    mine_1: {
         parameters: {
             query?: never;
             header?: never;

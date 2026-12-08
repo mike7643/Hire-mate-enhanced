@@ -3,6 +3,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router'
 import { HrLayout } from '@/app/HrLayout'
 import { InterviewerLayout } from '@/app/InterviewerLayout'
 import { ApplyPage } from '@/pages/careers/ApplyPage'
+import { MyApplicationPage } from '@/pages/careers/MyApplicationPage'
 import { PostingPage } from '@/pages/careers/PostingPage'
 import { DashboardPage } from '@/pages/hr/DashboardPage'
 import { LandingPage } from '@/pages/hr/LandingPage'
@@ -68,6 +69,7 @@ export const routes: RouteObject[] = [
   // 지원자용 채용 페이지
   { path: '/careers/:postingId', element: <PostingPage /> },
   { path: '/careers/:postingId/apply', element: <ApplyPage /> },
+  { path: '/careers/:postingId/application', element: <MyApplicationPage /> },
 ]
 
 export const router = createBrowserRouter(routes)

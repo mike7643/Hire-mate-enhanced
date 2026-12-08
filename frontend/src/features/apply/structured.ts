@@ -150,8 +150,17 @@ export type StructuredValues = z.infer<typeof shape>
 type Period = { start: string; end: string; current: boolean }
 type Path = (string | number)[]
 
-/** 공고 구성에 맞춘 검사. 칸 전체의 오류는 `<칸>.root`에 둔다 */
-export function structuredSchema(form: ApplicationFormSpec) {
+/**
+ * 제출한 지원서를 고칠 때 먼저 올린 원본 파일. 새로 고르지 않으면 이 원본이 그대로 남아,
+ * 파일 필수 검사와 카드 출처가 이 파일을 함께 본다
+ */
+export type Originals = { resume: boolean; portfolio: boolean }
+
+/**
+ * 공고 구성에 맞춘 검사. 칸 전체의 오류는 `<칸>.root`에 둔다.
+ * originals가 있으면 제출한 지원서를 고치는 중이라 비밀번호와 동의는 다시 받지 않는다
+ */
+export function structuredSchema(form: ApplicationFormSpec, originals?: Originals) {
   const maxLength = new Map(form.questions.map((question) => [question.id, question.maxLength]))
   return shape.superRefine((values, context) => {
     const issue = (path: Path, message: string) =>
@@ -212,9 +221,9 @@ export function structuredSchema(form: ApplicationFormSpec) {
     values.answers.forEach((answer, i) =>
       text(['answers', i, 'text'], answer.text, maxLength.get(answer.questionId) ?? 0, true),
     )
-    if (form.files === 'REQUIRED' && !values.resume && !values.portfolio) {
-      issue(['resume'], FILE_REQUIRED)
-    }
+    const hasFile = values.resume || values.portfolio || originals?.resume || originals?.portfolio
+    if (form.files === 'REQUIRED' && !hasFile) issue(['resume'], FILE_REQUIRED)
+    if (originals) return
     if (!values.consentPrivacy || !values.consentAi) issue(['consentPrivacy'], REQUIRED)
     if (values.password.length < PASSWORD.min || values.password.length > PASSWORD.max) {
       issue(['password'], `${PASSWORD.min}~${PASSWORD.max}자로 적어 주세요.`)
@@ -284,17 +293,26 @@ export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
   return cards[key]
 }
 
-/** 검사를 마친 값을 보낼 JSON으로 옮긴다. 꺼진 칸은 비우고, 빈 값은 null, 빈 줄은 뺀다 */
-export function toContent(values: StructuredValues, form: ApplicationFormSpec): ApplicationContent {
+/**
+ * 검사를 마친 값을 보낼 JSON으로 옮긴다. 꺼진 칸은 비우고, 빈 값은 null, 빈 줄은 뺀다.
+ * originals는 고치는 지원서에 먼저 올린 원본이다
+ */
+export function toContent(
+  values: StructuredValues,
+  form: ApplicationFormSpec,
+  originals?: Originals,
+): ApplicationContent {
   const enabled = (kind: SectionKind) =>
     form.sections.find((section) => section.kind === kind)?.enabled ?? false
   const skills = form.sections.find((section) => section.kind === 'PROJECT')?.skills ?? false
   const optional = (value: string) => value.trim() || null
   // 함께 올리지 않은 파일을 가리키는 출처는 보내지 않는다 (파일을 뺀 뒤 남은 출처)
-  const source = (value: CardSource | null) =>
-    value && (value.kind === 'CHAT' || values[value.kind === 'RESUME' ? 'resume' : 'portfolio'])
-      ? value
-      : null
+  const source = (value: CardSource | null) => {
+    if (!value) return null
+    if (value.kind === 'CHAT') return value
+    const field = value.kind === 'RESUME' ? 'resume' : 'portfolio'
+    return values[field] || originals?.[field] ? value : null
+  }
   const end = (entry: Period) => (entry.current ? null : optional(entry.end))
   const kept = (lines: { value: string }[]) =>
     lines.map((entry) => entry.value.trim()).filter(Boolean)
@@ -449,5 +467,68 @@ export function fromSlots(slots: IntakeSlots): Slots {
     projects: slots.projects.map((card) => fromSlot('projects', card)),
     education: slots.education.map((card) => fromSlot('education', card)),
     certificates: slots.certificates.map((card) => fromSlot('certificates', card)),
+  }
+}
+
+/**
+ * 제출한 공통 칸 지원서(ApplicationContent)를 고칠 폼 값으로. 경력 · 학력은 시작이 있고 끝이 비었으면 재직 중 · 재학 중이다.
+ * 비밀번호와 동의는 다시 받지 않아 비워 두고 동의한 것으로 둔다
+ */
+export function fromContent(
+  content: ApplicationContent,
+  form: ApplicationFormSpec,
+  basic: { name: string; email: string; phone: string },
+): StructuredValues {
+  const text = (value: string | null | undefined) => value ?? ''
+  const lines = (entries: string[]) => entries.map((value) => ({ id: localId('l'), value }))
+  const ongoing = (entry: { start: string | null; end: string | null }) =>
+    Boolean(entry.start) && !entry.end
+  const answers = new Map(content.answers.map((answer) => [answer.questionId, answer.text]))
+  return {
+    ...emptyValues(form),
+    ...basic,
+    consentPrivacy: true,
+    consentAi: true,
+    careers: content.careers.map((career) => ({
+      id: localId('c'),
+      source: career.source ?? null,
+      company: career.company,
+      role: text(career.role),
+      start: text(career.start),
+      end: text(career.end),
+      current: ongoing(career),
+      lines: lines(career.lines),
+    })),
+    projects: content.projects.map((project) => ({
+      id: localId('c'),
+      source: project.source ?? null,
+      name: project.name,
+      where: text(project.where),
+      start: text(project.start),
+      end: text(project.end),
+      current: false,
+      lines: lines(project.lines),
+      skills: project.skills,
+    })),
+    education: content.education.map((entry) => ({
+      id: localId('c'),
+      source: entry.source ?? null,
+      school: entry.school,
+      major: text(entry.major),
+      degree: text(entry.degree),
+      start: text(entry.start),
+      end: text(entry.end),
+      current: ongoing(entry),
+    })),
+    certificates: content.certificates.map((certificate) => ({
+      id: localId('c'),
+      source: certificate.source ?? null,
+      name: certificate.name,
+      date: text(certificate.date),
+    })),
+    answers: form.questions.map((question) => ({
+      questionId: question.id,
+      text: answers.get(question.id) ?? '',
+    })),
   }
 }
