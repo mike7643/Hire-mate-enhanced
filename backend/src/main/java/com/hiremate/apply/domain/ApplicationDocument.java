@@ -117,6 +117,20 @@ public class ApplicationDocument {
         indexUpdatedAt = Instant.now();
     }
 
+    /**
+     * 지원자가 고친 공통 칸 지원서로 서류를 다시 그렸다. 같은 서류의 새 버전이라 ID는 두고 버전을 올려, 색인이 앞 버전을
+     * 교체하게 한다. 원본 파일은 새로 올렸을 때만 바뀐다.
+     */
+    public void reviseStructured(UUID fileId, String fileName, long sizeBytes, NormalizedDocument document) {
+        this.fileId = fileId;
+        this.fileName = fileName;
+        this.sizeBytes = sizeBytes;
+        this.revision++;
+        this.normalizationJobId = null;
+        this.indexJobId = null;
+        completeStructured(document);
+    }
+
     public boolean awaitsNormalization(UUID jobId) {
         return normalizationStatus == DocumentNormalizationStatus.PENDING
                 && jobId != null && jobId.equals(normalizationJobId);

@@ -3,6 +3,7 @@ package com.hiremate.ai.application;
 import com.hiremate.apply.ApplicantDetail;
 import com.hiremate.apply.ApplicationAnalysisRequested;
 import com.hiremate.apply.ApplicationDocumentsNormalized;
+import com.hiremate.apply.ApplicationRevised;
 import com.hiremate.apply.ApplicationService;
 import com.hiremate.apply.ApplicationSubmitted;
 import com.hiremate.apply.DocumentNormalizationService;
@@ -52,6 +53,14 @@ class ApplicationAnalysisListener {
     /** stub은 정제하지 않아 접수 즉시 분석한다. 정제를 하면 정제가 모두 끝났다는 이벤트를 기다린다. */
     @ApplicationModuleListener
     void on(ApplicationSubmitted event) {
+        if (settings.isStub(AiAgent.APPLICATION)) {
+            analyze(event.applicationId(), event.companyId(), event.recruitmentId());
+        }
+    }
+
+    /** 지원자가 지원서를 고쳤다. stub은 바로 다시 분석하고, 정제를 하면 서류가 모두 정제됐다는 이벤트를 기다린다. */
+    @ApplicationModuleListener
+    void on(ApplicationRevised event) {
         if (settings.isStub(AiAgent.APPLICATION)) {
             analyze(event.applicationId(), event.companyId(), event.recruitmentId());
         }

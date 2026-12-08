@@ -1,5 +1,6 @@
 package com.hiremate.ai.application;
 
+import com.hiremate.apply.ApplicationRevised;
 import com.hiremate.apply.ApplicationSubmitted;
 import com.hiremate.apply.DocumentIndexResult;
 import com.hiremate.apply.DocumentNormalizationService;
@@ -38,6 +39,14 @@ class DocumentNormalizationListener {
 
     @ApplicationModuleListener
     void on(ApplicationSubmitted event) {
+        if (!settings.isStub(AiAgent.APPLICATION)) {
+            documents.submit(event.companyId(), event.recruitmentId(), event.applicationId());
+        }
+    }
+
+    /** 지원자가 고친 지원서는 서류를 같은 ID로 다시 그렸다. 접수 때처럼 색인을 다시 맡긴다. */
+    @ApplicationModuleListener
+    void on(ApplicationRevised event) {
         if (!settings.isStub(AiAgent.APPLICATION)) {
             documents.submit(event.companyId(), event.recruitmentId(), event.applicationId());
         }

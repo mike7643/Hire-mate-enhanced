@@ -11,12 +11,15 @@ import com.hiremate.file.StoredFileInfo;
 import com.hiremate.global.ApiException;
 import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.ApplicationTarget;
+import com.hiremate.posting.ApplicationWindow;
 import com.hiremate.posting.BlindMask;
 import com.hiremate.posting.DocumentType;
 import com.hiremate.posting.PostingService;
+import com.hiremate.posting.PublicPostingView;
 import com.hiremate.recruit.RecruitService;
 import com.hiremate.recruit.StageInfo;
 import com.hiremate.recruit.StageStatus;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -46,6 +49,8 @@ public class ApplicationService {
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final Pattern PHONE = Pattern.compile("^[0-9+\\-() ]{9,20}$");
+    private static final int MAX_SIGN_IN_FAILURES = 5;
+    private static final Duration SIGN_IN_LOCK = Duration.ofMinutes(15);
 
     private final JobApplicationRepository applications;
     private final ApplicationDocumentRepository documents;
@@ -56,6 +61,8 @@ public class ApplicationService {
     private final DemoApplicantPhotos demoPhotos;
     private final ApplicationReadingService readings;
     private final PasswordEncoder passwords;
+    /** 이메일이 없어도 비밀번호를 한 번 비교하려고 쓰는 해시. 처음 쓸 때 만든다 */
+    private volatile String dummyHash;
 
     public ApplicationService(JobApplicationRepository applications, ApplicationDocumentRepository documents,
             PostingService postings, FileService files, ApplicationEventPublisher events, RecruitService recruits,
@@ -128,6 +135,148 @@ public class ApplicationService {
         events.publishEvent(new ApplicationSubmitted(application.getId(), target.recruitmentId(), target.companyId()));
         return new SubmittedApplication(application.getApplicationNo(), name, target.companyName(),
                 target.postingTitle());
+    }
+
+    /**
+     * 지원자가 이메일과 비밀번호로 이 공고에 낸 지원서를 다시 연다. 이메일이 없거나, 비밀번호가 없는 PDF 지원서거나, 비밀번호가
+     * 틀렸거나, 연달아 틀려 잠겨 있으면 모두 같은 401을 돌려 이메일로 지원했는지 드러내지 않는다. 이메일이 없어도 같은 시간이
+     * 걸리게 해시를 한 번 비교한다. 틀린 횟수는 실패해도 남긴다.
+     */
+    @Transactional(noRollbackFor = ApiException.class)
+    public UUID signIn(UUID postingId, String email, String password) {
+        postings.applicationWindow(postingId);
+        String normalized = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        JobApplication application = normalized.isEmpty() ? null
+                : applications.findByPostingIdAndEmail(postingId, normalized).orElse(null);
+        Instant now = Instant.now();
+        String hash = application == null || application.getPasswordHash() == null ? dummyHash()
+                : application.getPasswordHash();
+        boolean matches = password != null && password.length() <= 64 && passwords.matches(password, hash);
+        if (application == null || application.getPasswordHash() == null || application.lookupLocked(now)) {
+            throw signInFailed();
+        }
+        if (!matches) {
+            application.recordLookupFailure(now, MAX_SIGN_IN_FAILURES, SIGN_IN_LOCK);
+            throw signInFailed();
+        }
+        application.clearLookupFailures();
+        return application.getId();
+    }
+
+    /** 지원자 본인이 다시 연 지원서. 지원서는 다시 열 때 확인한 그 공고의 것이어야 한다. */
+    @Transactional(readOnly = true)
+    public MyApplication mine(UUID postingId, UUID applicationId) {
+        JobApplication application = own(postingId, applicationId);
+        ApplicationWindow window = postings.applicationWindow(postingId);
+        MyApplication.Lock lock = lock(application, window);
+        List<MyApplication.SubmittedFile> files = documents.findByApplicationId(applicationId).stream()
+                .filter(document -> document.getFileId() != null)
+                .sorted(Comparator.comparing(ApplicationDocument::getType))
+                .map(document -> new MyApplication.SubmittedFile(document.getType(), document.getFileName()))
+                .toList();
+        return new MyApplication(application.getApplicationNo(), application.getName(), application.getEmail(),
+                application.getPhone(), application.getSubmittedAt(), application.getRevisedAt(),
+                application.getContent(), files, window.closeAt(), lock == null, lock);
+    }
+
+    /**
+     * 지원자가 마감 전에 공통 칸 지원서를 고친다. 접수 때와 같이 공고 구성에 맞는지 보고, 서류 행을 같은 ID로 다시 그린 뒤 색인과
+     * 분석을 다시 맡긴다. 마감했거나 첫 전형이 시작된 지원서는 409다. 합격 · 불합격 같은 전형 결과는 건드리지 않는다.
+     */
+    @Transactional
+    public MyApplication revise(UUID postingId, UUID applicationId, ApplicationRevision revision) {
+        JobApplication application = own(postingId, applicationId);
+        ApplicationWindow window = postings.applicationWindow(postingId);
+        ApplicationTarget target = window.target();
+        if (lock(application, window) != null || target.form() == null) {
+            throw new ApiException(HttpStatus.CONFLICT, "APPLICATION_LOCKED", "The application can no longer change.");
+        }
+        Map<DocumentType, ApplicationDocument> existing = documents.findByApplicationId(applicationId).stream()
+                .collect(Collectors.toMap(ApplicationDocument::getType, Function.identity()));
+        int resumePages = originalPages(application, existing.get(DocumentType.RESUME), revision.resume());
+        int portfolioPages = originalPages(application, existing.get(DocumentType.PORTFOLIO), revision.portfolio());
+        ApplicationFormSpec.FilePolicy policy = target.form().files();
+        boolean uploaded = revision.resume() != null || revision.portfolio() != null;
+        if (revision.content() == null || policy == ApplicationFormSpec.FilePolicy.NONE && uploaded
+                || policy == ApplicationFormSpec.FilePolicy.REQUIRED && resumePages == 0 && portfolioPages == 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
+        }
+        ApplicationContent content = revision.content().checked(target.form(), resumePages, portfolioPages);
+        application.revise(content, content.certificateLines());
+        reviseStructured(application, DocumentType.RESUME, existing.get(DocumentType.RESUME), revision.resume(),
+                id -> StructuredDocuments.resume(id, content, target.form()), target.blind());
+        reviseStructured(application, DocumentType.COVER_LETTER, existing.get(DocumentType.COVER_LETTER), null,
+                id -> StructuredDocuments.coverLetter(id, content), target.blind());
+        reviseStructured(application, DocumentType.PORTFOLIO, existing.get(DocumentType.PORTFOLIO),
+                revision.portfolio(), id -> StructuredDocuments.portfolio(id, content), target.blind());
+        readings.finish(postingId, revision.readingId());
+        events.publishEvent(new ApplicationRevised(applicationId, target.recruitmentId(), target.companyId()));
+        return mine(postingId, applicationId);
+    }
+
+    /** 고칠 수 없는 이유. 공고가 접수 중이고 첫 전형이 시작 전이어야 고칠 수 있다. */
+    private MyApplication.Lock lock(JobApplication application, ApplicationWindow window) {
+        if (window.state() != PublicPostingView.State.OPEN) {
+            return MyApplication.Lock.CLOSED;
+        }
+        boolean started = recruits.get(application.getCompanyId(), application.getRecruitmentId()).stages().stream()
+                .anyMatch(stage -> stage.status() != StageStatus.PENDING);
+        return started ? MyApplication.Lock.IN_PROGRESS : null;
+    }
+
+    /** 다시 연 지원서. 다른 공고의 지원서나 PDF 지원서는 404다. */
+    private JobApplication own(UUID postingId, UUID applicationId) {
+        return applications.findById(applicationId)
+                .filter(application -> application.getPostingId().equals(postingId)
+                        && application.getContent() != null)
+                .orElseThrow(ApplicationService::notFound);
+    }
+
+    /** 고친 지원서가 가리킬 수 있는 원본의 쪽 수. 새로 올렸으면 그 파일, 아니면 먼저 올린 원본이다. 없으면 0이다. */
+    private int originalPages(JobApplication application, ApplicationDocument document,
+            ApplicationForm.Upload upload) {
+        if (upload != null) {
+            return pages(upload);
+        }
+        return document == null || document.getFileId() == null ? 0
+                : PdfText.pageCount(files.read(application.getCompanyId(), document.getFileId()).bytes());
+    }
+
+    /**
+     * 고친 칸으로 서류 행을 다시 그린다. 있던 행은 ID를 두고 버전을 올리고, 없던 행은 새로 만든다. 그릴 칸도 원본도 없으면 행을
+     * 지운다.
+     */
+    private void reviseStructured(JobApplication application, DocumentType type, ApplicationDocument document,
+            ApplicationForm.Upload upload, Function<UUID, Optional<NormalizedDocument>> render, boolean blind) {
+        if (document == null) {
+            saveStructured(application, type, upload, render, blind);
+            return;
+        }
+        StoredFileInfo stored = upload == null ? null
+                : files.storePdf(application.getCompanyId(), upload.fileName(), upload.content());
+        UUID fileId = stored == null ? document.getFileId() : stored.fileId();
+        Optional<NormalizedDocument> rendered = render.apply(document.getId())
+                .map(drawn -> blind ? drawn.forSearch("", true) : drawn);
+        if (rendered.isEmpty() && fileId == null) {
+            documents.delete(document);
+            return;
+        }
+        document.reviseStructured(fileId,
+                stored == null ? fileId == null ? type.label() : document.getFileName() : stored.originalName(),
+                stored == null ? fileId == null ? 0 : document.getSizeBytes() : stored.size(),
+                rendered.orElse(null));
+    }
+
+    private String dummyHash() {
+        if (dummyHash == null) {
+            dummyHash = passwords.encode(UUID.randomUUID().toString());
+        }
+        return dummyHash;
+    }
+
+    private static ApiException signInFailed() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS",
+                "The email or password is incorrect.");
     }
 
     /** 지원서를 조회하고 고칠 때 쓸 비밀번호. 8~64자이고 공백만은 안 된다. */
