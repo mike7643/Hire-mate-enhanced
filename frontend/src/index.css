@@ -203,6 +203,16 @@
   }
 }
 
+/* 지원서 파일을 읽는 동안 칸 위로 지나가는 빛 (StructuredApplicationForm) */
+@keyframes reading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
 /* 면접 카드에 새로 들어온 질문 강조 (InterviewViewer) */
 @keyframes question-new {
   from {

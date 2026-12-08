@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FormProvider, useForm, useFormContext, useWatch, type FieldErrors } from 'react-hook-form'
 
@@ -404,7 +404,7 @@ export function StructuredApplicationForm({
                   error={Boolean(errors[SLOT_KEYS[section.kind]])}
                 >
                   {readingNow ? (
-                    <Skeleton aria-hidden className="h-24 w-full" />
+                    <ReadingSlot label={SECTION_LABELS[section.kind]} />
                   ) : (
                     <SlotCards kind={section.kind} skills={skills} />
                   )}
@@ -523,6 +523,26 @@ function Answer({
           {length} / {question.maxLength}
         </span>
       </div>
+    </div>
+  )
+}
+
+/** 파일을 읽는 동안 채워질 칸 자리. 빛이 지나가고 무엇을 찾는지 적어 둔다. */
+function ReadingSlot({ label }: { label: string }) {
+  return (
+    <div
+      aria-hidden
+      className="relative h-24 w-full overflow-hidden rounded-md border border-ai/15 bg-ai-soft/60 p-4"
+    >
+      <div className="flex items-center gap-2 text-xs text-ai">
+        <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
+        파일에서 {label} 찾는 중
+      </div>
+      <div className="mt-3 space-y-2">
+        <Skeleton className="h-2.5 w-3/4 bg-ai/10" />
+        <Skeleton className="h-2.5 w-1/2 bg-ai/10 [animation-delay:200ms]" />
+      </div>
+      <div className="pointer-events-none absolute inset-0 animate-[reading-sweep_1.6s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/60 to-transparent motion-reduce:hidden" />
     </div>
   )
 }
