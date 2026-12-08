@@ -22,7 +22,7 @@ from hiremate_ai.llm.client import get_document_normalization_llm, get_worker_ll
 from hiremate_ai.worker.batch import ApplicationBatchJobs
 from hiremate_ai.worker.batch_store import RedisBatchStore
 from hiremate_ai.worker.handlers import intake_handlers, job_handlers
-from hiremate_ai.worker.runner import Worker, WorkerOptions, connect
+from hiremate_ai.worker.runner import Worker, WorkerOptions, connect, progress_writer
 
 log = logging.getLogger("hiremate_ai.worker")
 
@@ -114,7 +114,11 @@ async def main() -> None:
                         consumer=f"{options.consumer}:intake",
                         concurrency=1,
                     )
-                    readers = intake_handlers(instant_llm, normalization_llm_factory=get_document_normalization_llm)
+                    readers = intake_handlers(
+                        instant_llm,
+                        normalization_llm_factory=get_document_normalization_llm,
+                        progress=progress_writer(redis, intake_options.job_stream),
+                    )
                     tasks.create_task(Worker(redis, readers, intake_options).run(stop))
                     if batch is not None:
                         batch_options = replace(

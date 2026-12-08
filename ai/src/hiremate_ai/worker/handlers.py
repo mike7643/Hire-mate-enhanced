@@ -28,7 +28,7 @@ from hiremate_ai.agents.generation.interview.types import InterviewQuestionDraft
 from hiremate_ai.agents.generation.report import compose_report, enrich
 from hiremate_ai.agents.generation.report.enrich import DbStageItems
 from hiremate_ai.agents.intake import read_application_files
-from hiremate_ai.agents.intake.types import IntakeReadRequest
+from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest
 from hiremate_ai.api import assessment, interview, report
 from hiremate_ai.config import settings
 from hiremate_ai.contract import DocumentIndexRequest, DocumentNormalizationRequest, NormalizedDocument
@@ -41,6 +41,8 @@ from hiremate_ai.llm.tracing import traced
 from hiremate_ai.tools.embedding import Embedder, get_embedder
 
 Handler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+# 끝나기 전에 알리는 중간 결과 (작업 유형, 대상, 결과 JSON). backend가 상태를 물을 때 읽는다
+Progress = Callable[[str, str, dict[str, Any]], Awaitable[None]]
 
 
 class PermanentError(Exception):
@@ -174,11 +176,15 @@ def job_handlers(
 
 
 def intake_handlers(
-    llm: StructuredLlmClient, *, normalization_llm_factory: Callable[[], StructuredLlmClient] | None = None
+    llm: StructuredLlmClient,
+    *,
+    normalization_llm_factory: Callable[[], StructuredLlmClient] | None = None,
+    progress: Progress | None = None,
 ) -> Mapping[str, Handler]:
     """지원자가 제출 전에 올린 파일 읽기 (intake/read). HR 작업과 다른 스트림의 워커가 처리한다.
 
-    제출 전 자료라 모델 호출 로그에 프롬프트와 답 본문을 남기지 않는다.
+    제출 전 자료라 모델 호출 로그에 프롬프트와 답 본문을 남기지 않는다. 파일이 여럿이면 한 파일을 다 읽을 때마다
+    그때까지 채운 칸을 progress로 알려 지원자 화면이 먼저 보이게 한다.
     """
 
     async def intake_read(payload: dict[str, Any]) -> dict[str, Any]:
@@ -191,8 +197,12 @@ def intake_handlers(
         async def normalize(document: DocumentNormalizationRequest) -> NormalizedDocument:
             return await normalize_document(normalizer, document)
 
+        async def file_read(partial: IntakeReading) -> None:
+            if progress is not None:
+                await progress("intake/read", str(request.reading_id), partial.model_dump(mode="json", by_alias=True))
+
         with without_bodies():
-            reading = await read_application_files(llm, request, normalize)
+            reading = await read_application_files(llm, request, normalize, file_read)
         return reading.model_dump(mode="json", by_alias=True)
 
     return {"intake/read": _traced("intake/read", intake_read)}

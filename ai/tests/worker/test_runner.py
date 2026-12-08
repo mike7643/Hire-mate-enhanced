@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -12,7 +13,7 @@ from hiremate_ai.contract import Job, JobResult, JobStatus
 from hiremate_ai.worker.batch import ApplicationBatchJobs
 from hiremate_ai.worker.batch_store import RedisBatchStore
 from hiremate_ai.worker.handlers import Handler, PermanentError
-from hiremate_ai.worker.runner import Worker, WorkerOptions, connect
+from hiremate_ai.worker.runner import Worker, WorkerOptions, connect, progress_writer
 
 OPTIONS = WorkerOptions(
     job_stream="jobs",
@@ -320,3 +321,16 @@ async def test_forwarded_application_returns_the_existing_backend_contract(redis
     assert result.type == job.type and result.result == {"echo": "지원서"}
     assert await redis.xlen(OPTIONS.job_stream) == 0
     assert await redis.xlen(batch_options.job_stream) == 0
+
+
+async def test_progress_writer_keeps_the_latest_result_for_a_while(redis: Redis) -> None:
+    write = progress_writer(redis, "jobs:intake")
+
+    await write("intake/read", "r1", {"slots": {"careers": []}})
+    await write("intake/read", "r1", {"slots": {"careers": [{"company": "한빛"}]}})
+
+    key = "jobs:intake:progress:intake/read:r1"
+    stored = await redis.get(key)
+    assert stored is not None
+    assert json.loads(stored) == {"slots": {"careers": [{"company": "한빛"}]}}
+    assert 0 < await redis.ttl(key) <= 6 * 60 * 60

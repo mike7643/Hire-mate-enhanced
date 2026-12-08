@@ -60,7 +60,7 @@ _SENTENCE_END = re.compile(r"(?<=[.!?。])\s+")
 # 지원자가 말하는 칸 이름을 카드의 칸으로
 _FIELD_NAMES: dict[str, dict[str, str]] = {
     "careers": {"name": "company", "role": "role"},
-    "projects": {"name": "name", "where": "where", "team": "team"},
+    "projects": {"name": "name", "where": "where"},
     "education": {"name": "school", "major": "major", "degree": "degree"},
     "certificates": {"name": "name"},
 }
@@ -68,9 +68,9 @@ _FIELD_NAMES: dict[str, dict[str, str]] = {
 
 class PlanChange(BaseModel):
     card: str | None = Field(default=None, description="바꿀 카드 번호 (c1처럼). 지원자가 카드를 분명히 가리켰을 때만")
-    field: (
-        Literal["name", "role", "where", "team", "major", "degree", "start", "end", "current", "line", "skill"] | None
-    ) = Field(default=None, description="바꿀 칸. find 없이 칸을 채우거나 바꿀 때")
+    field: Literal["name", "role", "where", "major", "degree", "start", "end", "current", "line", "skill"] | None = (
+        Field(default=None, description="바꿀 칸. find 없이 칸을 채우거나 바꿀 때")
+    )
     find: str | None = Field(default=None, description="지원서에서 바꿀 글. 지원서 칸에 적힌 글 그대로")
     value: str | None = Field(default=None, description="새 값. 지원자 글에 적힌 글 그대로")
 
@@ -81,7 +81,6 @@ class PlanCard(BaseModel):
     label: str | None = Field(
         default=None, description="경력이면 직무, 프로젝트면 소속, 학력이면 전공. 지원자 글 그대로"
     )
-    team: str | None = Field(default=None, description="프로젝트 인원 (예: 4명)")
     degree: str | None = Field(default=None, description="학력의 학위나 과정")
     period: str | None = Field(default=None, description="기간. 지원자 글 그대로 (예: 2021년 3월부터 지금까지)")
     lines: list[str] = Field(default_factory=list, description="한 일. 지원자 글의 사실만 짧은 문장으로")
@@ -419,7 +418,6 @@ def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: l
             id=card_id,
             name=name,
             where=label,
-            team=_optional(request, planned.team),
             start=start,
             end=end,
             current=current,
