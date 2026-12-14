@@ -4,7 +4,6 @@ import re
 from collections.abc import Sequence
 
 from hiremate_ai.agents.analysis.application.types import (
-    Actor,
     ApplicationAnalysis,
     ApplicationReview,
     Fact,
@@ -26,7 +25,7 @@ from hiremate_ai.contract import (
     SummarySection,
     Verdict,
 )
-from hiremate_ai.db.profile import ItemCategory, ProfileStatus, Verification
+from hiremate_ai.db.profile import ItemCategory, ProfileStatus
 from hiremate_ai.db.profile_store import NewItem, ProfileFields
 
 AGENT_NAME = "Application Agent"
@@ -184,16 +183,13 @@ def to_profile(review: ApplicationReview) -> tuple[ProfileFields, list[NewItem]]
         )
         for result in review.criteria
     ]
-    # 팀 성과와 역할이 불분명한 사실은 원문에 근거가 있어도 본인 경험으로 확인되지 않았다 (규칙 7)
     items += [
         NewItem(
             category=ItemCategory.SKILL if fact.kind == "SKILL" else ItemCategory.EXPERIENCE,
             content=plain(fact.statement),
             evidence=fact.quotes[0].sentence,
             source=fact.quotes[0].document.label,
-            verification=None if fact.actor is Actor.SELF else Verification.UNCONFIRMED,
             experience=fact.experience or None,
-            actor=fact.actor.value,
             action=fact.action or None,
             skills=tuple(fact.skills),
             domains=tuple(fact.domains),
@@ -208,9 +204,9 @@ def to_profile(review: ApplicationReview) -> tuple[ProfileFields, list[NewItem]]
 
 
 def notable_facts(facts: Sequence[Fact]) -> list[Fact]:
-    """눈여겨볼 점: 검토를 통과한, 본인이 한 성과 · 프로젝트 · 경험."""
+    """눈여겨볼 점: 검토를 통과한 성과, 프로젝트, 경험."""
     order = ("ACHIEVEMENT", "PROJECT", "EXPERIENCE")
-    chosen = [fact for fact in facts if fact.supported and fact.actor.value == "SELF" and fact.kind in order]
+    chosen = [fact for fact in facts if fact.supported and fact.kind in order]
     return sorted(chosen, key=lambda fact: order.index(fact.kind))[:NOTABLE_LIMIT]
 
 

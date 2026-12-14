@@ -29,7 +29,6 @@ from hiremate_ai.agents.analysis.application.assess import assess
 from hiremate_ai.agents.analysis.application.career import career_years, last_company
 from hiremate_ai.agents.analysis.application.context import readable
 from hiremate_ai.agents.analysis.application.extract import merge
-from hiremate_ai.agents.analysis.application.highlight import TEAM_ROLE_CHECK
 from hiremate_ai.agents.analysis.application.job_career import JobFit, job_notes, job_periods
 from hiremate_ai.agents.analysis.application.judge import (
     Evidence,
@@ -42,7 +41,6 @@ from hiremate_ai.agents.analysis.application.review import fact_claims
 from hiremate_ai.agents.analysis.application.types import (
     VERDICT_LABEL,
     Achievement,
-    Actor,
     ApplicationReview,
     Criterion,
     CriterionResult,
@@ -255,10 +253,8 @@ def _has_time(context: ReviewInput) -> bool:
 
 def _notable_numbers(facts: list[Fact]) -> list[int]:
     """카드의 '눈여겨볼 점' 후보로 검토할 사실 번호(facts 안의 위치, 1부터).
-    본인 경험을 성과 · 프로젝트 · 경험 순으로 고른다."""
-    chosen = [
-        number for number, fact in enumerate(facts, start=1) if fact.actor == Actor.SELF and fact.kind in NOTABLE_KINDS
-    ]
+    성과, 프로젝트, 경험 순으로 고른다."""
+    chosen = [number for number, fact in enumerate(facts, start=1) if fact.kind in NOTABLE_KINDS]
     chosen.sort(key=lambda number: NOTABLE_KINDS.index(facts[number - 1].kind))
     return chosen[:NOTABLE_CANDIDATES]
 
@@ -290,17 +286,7 @@ def _finalize(state: ReviewState, context: ReviewInput) -> ApplicationReview:
     # 경력 연수는 직무 관련 재직 기간만 센다. 뺀 기간은 담당자가 볼 수 있게 알린다
     job_fit = state.get("job_fit")
     checks += job_notes(periods, job_fit)
-    # 눈여겨볼 점이 공동 작업이면 본인이 맡은 부분을 확인할 점으로도 알린다
     notable = state.get("notable") or []
-    checks += [
-        Note(
-            text=f"'{note.title}'은 공동 작업으로 적혀 있어 본인이 맡은 부분을 확인해야 해요.",
-            source=note.source,
-            title="본인 역할",
-        )
-        for note in notable
-        if TEAM_ROLE_CHECK in note.detail
-    ]
     checks += list(context.notes)
     checks += [
         Note(

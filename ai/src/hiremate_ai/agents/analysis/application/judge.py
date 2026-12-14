@@ -1,10 +1,10 @@
 """Assessment 부분: 자격요건과 우대사항을 같은 판정 체계(MET · PARTIAL · NOT_MET · UNKNOWN)로 판정한다.
 
-모델은 항목마다 업무 관련성 · 본인 역할 · 수행 범위를 확인하고, 사람이 정한 판정 기준 가운데 하나로 판정한다.
+모델은 항목마다 업무 관련성과 수행 범위를 확인하고, 사람이 정한 판정 기준 가운데 하나로 판정한다.
 점수는 매기지 않는다. 서류 문장을 하나씩 분석해 뽑은 사실(facts, 프로필 근거)을 먼저 보고 판정한다. 코드가 하는 것:
-- 출력 검증: 조건형 · 단일형의 부분 충족, 부분 충족인데 충족 · 미충족 부분이 없는 답, 원문에 없는 근거,
-  본인 역할이 분명하지 않은 충족은 받지 않고 확인 필요로 돌려 재확인한다. 단, 근거 문장이 사실 추출에서 본인 경험으로
-  뽑힌 문장이면 본인 역할로 본다. 모델 응답 누락도 미충족이 아니라 확인 필요다.
+- 출력 검증: 조건형 · 단일형의 부분 충족, 부분 충족인데 충족 · 미충족 부분이 없는 답, 원문에 없는 근거는 받지 않고
+  확인 필요로 돌려 재확인한다. 모델 응답 누락도 미충족이 아니라 확인 필요다. 본인이 했는지는 면접에서 가리므로
+  서류 판정에서 따지지 않는다.
 - 'N년 이상' 경력 기간: 모델이 고른, 요건의 직무 · 기술에 해당하는 재직 기간만 더해 계산한다 (전체 재직 기간이 아니다).
 - 자격증 보유: 인정 자격증 이름으로 찾고 확인 상태(본인 기재 · 증빙 제출)를 남긴다.
 - 정량 지표는 여기서 고르지 않는다. 성과 장부(achievements)가 지원자 단위로 정한 성과 · 항목 연결을 검증 뒤에 붙인다.
@@ -27,7 +27,6 @@ from hiremate_ai.agents.analysis.application.extract import locate, quotes_in
 from hiremate_ai.agents.analysis.application.review import Claim, ClaimReview
 from hiremate_ai.agents.analysis.application.types import (
     VERDICT_LABEL,
-    Actor,
     Criterion,
     CriterionResult,
     EvaluationRules,
@@ -63,14 +62,14 @@ _TYPE_LABEL = {
 
 # 항목 판정 규칙. 지원자 종합 판정(assess)이 성과 · 주의 신호 · 직무 경력과 함께 한 번에 묻고, 재판정도 쓴다
 JUDGE_RULES = """### 자료
-- facts는 서류 문장을 하나씩 분석해 뽑은 경험 목록이다 ([종류 · 본인 여부] 진술 (근거: 원문 문장)). facts를 먼저 보고,
+- facts는 서류 문장을 하나씩 분석해 뽑은 경험 목록이다 ([종류] 진술 (근거: 원문 문장)). facts를 먼저 보고,
   facts에 없는 내용만 원문에서 찾는다. 둘이 어긋나면 원문을 따른다.
-- 항목마다 relevance(한 일이 항목과 관련되는가), role(SELF 본인이 했다 / TEAM 팀 · 조직의 일만 적었다 / UNCLEAR 알 수
-  없다), scope(요구한 일을 어디까지 했는가)를 확인하고, 셋을 종합해 판정 기준 가운데 하나로 판정한다.
+- 항목마다 relevance(한 일이 항목과 관련되는가)와 scope(요구한 일을 어디까지 했는가)를 확인하고, 둘을 종합해 판정
+  기준 가운데 하나로 판정한다. 본인이 했는지 팀이 했는지는 따지지 않는다 (면접에서 확인한다).
 
 ### 근거의 원칙
-- 근거는 본인이 실제로 한 일이다. 회사 · 서비스의 구성 설명, 팀이 한 일, 계획 · 예정 · 학습 중인 일은 본인이 수행한
-  근거가 아니다. 같은 문맥에 실제로 만든 결과물이 적혀 있으면 그 문장이 근거다. 배우는 중이라도 그 기술로 실제로 만든
+- 근거는 실제로 한 일이다. 회사나 서비스의 구성 설명, 계획이나 예정, 학습 중인 일은 수행한 근거가 아니다.
+  같은 문맥에 실제로 만든 결과물이 적혀 있으면 그 문장이 근거다. 배우는 중이라도 그 기술로 실제로 만든
   것(개인 · 교육 과정 프로젝트의 API 등)이 적혀 있으면 그 기술을 사용한 경험이다. 실무인지는 항목이 '실무'를 요구할
   때만 따진다.
 - 근거는 항목이 묻는 대상과 행동을 직접 다룬 기록이어야 한다. 낱말이 겹치거나, 결과만 보이거나, 비슷한 일을 했다는
@@ -116,7 +115,7 @@ JUDGE_RULES = """### 자료
     직접 한 흔적이 없으면 NO_RECORD다. 기준 문장이 '일부만 했다'처럼 넓으면 요구한 부분 가운데 일부만 확인된 경우가
     PARTIAL이다.
 - NOT_MET: 미충족 기준에 해당한다고 서류에 적혀 있다 (하지 않았다, 다른 사람이 맡았다 등).
-- UNKNOWN: 항목의 일을 직접 한 흔적은 있지만 충족인지 정할 수 없다 (본인 역할 · 범위 · 문서 간 일치, 또는 항목이
+- UNKNOWN: 항목의 일을 직접 한 흔적은 있지만 충족인지 정할 수 없다 (범위, 문서 간 일치, 또는 항목이
   요구하는 도구 · 방식을 썼는지가 적혀 있지 않다). 예: 그 기술을 배우는 과정의 프로젝트에서 그 일을 맡았다고만 적혔다.
   unknown_parts에 확인되지 않은 것을 쓴다. 충족 · 부분 충족 기준 문장에 나온 행동 가운데 하나라도 한 기록이 있으면,
   그 일이 항목이 말하는 상황이었는지나 결과까지 이어졌는지 분명하지 않아도 직접 한 흔적이다.
@@ -127,15 +126,15 @@ JUDGE_RULES = """### 자료
 
 ### 출력
 - criterion_id는 요청의 번호 그대로 쓴다 (예: Q-01). 대괄호는 넣지 않는다.
-- parts에는 항목 문장이 요구하는 것을 나눠 쓰고, 부분마다 서류에서 본인이 한 것으로 확인됐는지 found로 쓴다.
+- parts에는 항목 문장이 요구하는 것을 나눠 쓰고, 부분마다 서류에서 확인됐는지 found로 쓴다.
   나열이면 하나씩 나눈다 (예: 'A/B 구축' → A 구축, B 구축). 어느 하나만 있어도 되는 것('A 또는 B', 'A, B 등')은 한
   부분으로 쓴다 (예: 'A, B 등 활용 경험' → 'A 또는 B 활용'). 판정 기준 문장이 '~하거나' · '중 하나'로 하나만
   요구해도 한 부분이다 (예: 충족 기준 '개발하거나 운영했다' → '개발 또는 운영' 한 부분). 요구가 하나면 하나만 쓴다.
   verdict는 parts와 맞아야 한다.
 - MET · PARTIAL이면 evidence에 근거 문장을 원문 글자 그대로 옮긴다. 기준의 부분마다 받치는 문장과 결과 문장을 모두
-  옮기고, 본인 행동이 드러난 문장을 먼저 둔다. 옮길 문장이 없으면 그 판정을 쓰지 않는다.
+  옮긴다. 옮길 문장이 없으면 그 판정을 쓰지 않는다.
   UNKNOWN · NO_RECORD여도 판단에 쓴 흔적 문장이 있으면 evidence에 옮긴다 (담당자가 무엇을 보고 판정했는지 알 수 있게).
-- 수치 성과(전후 값)는 성과 장부가 지원자 단위로 한 번 정리해 항목에 연결한다. 판정은 본인이 한 일로만 한다.
+- 수치 성과(전후 값)는 성과 장부가 지원자 단위로 한 번 정리해 항목에 연결한다.
   수치의 조건 · 한계(체감치, 팀 공동, 다른 효과 포함 등)가 판정에 영향을 주면 brief에 쓴다.
 - brief는 화면 카드에 보일 판정 요약 한 줄이다. 40자 안팎으로, 길이를 맞추려고 수치의 조건 · 한계를 빼지 않는다.
   MET · PARTIAL · NOT_MET은 한 일과 모자란 점을 명사형으로 끝낸다 (예: '○○ 구현은 확인, ○○ 운영은 미확인').
@@ -155,7 +154,7 @@ JUDGE_SYSTEM = f"""너는 지원 서류를 공고의 평가 항목에 대조해 
 {UNTRUSTED_RULE}"""
 
 RECHECK_NOTE = (
-    "재확인: 위 항목은 앞 판정이 확인 필요였다 (항목마다 '앞 판정 이유'). 근거 문장의 주변 문맥과 본인 역할, "
+    "재확인: 위 항목은 앞 판정이 확인 필요였다 (항목마다 '앞 판정 이유'). 근거 문장의 주변 문맥과 "
     "다른 제출 문서에 보완하거나 어긋나는 근거가 있는지 함께 보고 다시 판정해 줘. "
     "그래도 정할 수 없으면 UNKNOWN으로 둔다."
 )
@@ -163,14 +162,13 @@ RECHECK_NOTE = (
 
 class RequirementPart(BaseModel):
     part: str = Field(description="항목 문장이 요구하는 것 하나")
-    found: bool = Field(description="서류에서 본인이 한 것으로 확인됐는가")
+    found: bool = Field(description="서류에서 확인됐는가")
 
 
 class CriterionVerdict(BaseModel):
     criterion_id: str = Field(description="항목 번호 (예: Q-01)")
     parts: list[RequirementPart] = Field(default=[], description="항목 문장을 요구 부분으로 나눠 부분마다 확인한 표")
     relevance: str = ""
-    role: Literal["SELF", "TEAM", "UNCLEAR"] = "UNCLEAR"
     scope: str = ""
     verdict: Literal["MET", "PARTIAL", "NOT_MET", "NO_RECORD", "UNKNOWN"]
     reason: str = Field(description="판정 기준에 비춘 이유 한 문장")
@@ -231,7 +229,7 @@ def criteria_listing(criteria: Sequence[Criterion], reasons: dict[str, str] | No
 async def recheck_criteria(
     llm: LlmClient, criteria: Sequence[Criterion], previous: Sequence[CriterionResult], evidence: Evidence
 ) -> list[CriterionResult]:
-    """확인 필요 항목을 모아 한 번에 다시 판정한다. 제출 문서 전체와 뽑은 사실로 주변 문맥 · 본인 역할과 다른 문서의
+    """확인 필요 항목을 모아 한 번에 다시 판정한다. 제출 문서 전체와 뽑은 사실로 주변 문맥과 다른 문서의
     보완 · 상충 근거를 함께 본다. 다시 판정한 항목은 recheck_count를 1 올리고, 그 밖의 항목은 그대로 돌려준다.
     """
     by_id = {criterion.criterion_id: criterion for criterion in criteria}
@@ -308,7 +306,6 @@ def settle(criterion: Criterion, verdict: CriterionVerdict | None, evidence: Evi
         level = Verdict.PARTIAL if composite and found_parts else Verdict.NOT_MET
     quotes = quotes_in(evidence.documents, verdict.evidence)
     # 지표는 여기서 고르지 않는다. 성과 장부(achievements)가 지원자 단위로 정한 연결을 검증 뒤에 붙인다
-    role = _role(verdict.role, quotes, evidence.facts)
     result = base.model_copy(
         update={
             "verdict": level,
@@ -317,13 +314,12 @@ def settle(criterion: Criterion, verdict: CriterionVerdict | None, evidence: Evi
             "brief": " ".join(verdict.brief.split()) or (NO_RECORD_BRIEF if no_record else ""),
             "reason": verdict.reason,
             "relevance": verdict.relevance,
-            "role": role,
             "scope": verdict.scope,
             "satisfied_parts": verdict.satisfied_parts,
             "unsatisfied_parts": verdict.unsatisfied_parts,
             "unknown_parts": verdict.unknown_parts,
             # 하 · 확인 필요도 판단에 쓴 흔적 문장을 남긴다 (담당자가 무엇을 보고 판정했는지 알 수 있게)
-            "quotes": _own_first(quotes, evidence.facts),
+            "quotes": quotes,
         }
     )
     if missing_parts:
@@ -342,8 +338,6 @@ def settle(criterion: Criterion, verdict: CriterionVerdict | None, evidence: Evi
         return _unknown(result, "부분 충족인데 충족한 부분과 미충족한 부분을 나눠 설명하지 않았어요.")
     if level in (Verdict.MET, Verdict.PARTIAL) and not quotes:
         return _unknown(result, "판정을 받쳐 줄 근거 문장을 원문에서 찾지 못했어요.")
-    if level == Verdict.MET and criterion.criterion_type != CriterionType.CONDITION and role != Actor.SELF:
-        return _unknown(result, f"본인이 직접 했는지 분명하지 않아요. {verdict.reason}")
     required = _CAREER_YEARS.search(criterion.text)
     if required:
         return _career(result, verdict, int(required.group(1)), evidence)
@@ -685,29 +679,6 @@ def either_of(criterion: Criterion) -> bool:
     (예: '설계하고 운영하거나 개선했다') 어느 것이 하나만인지 코드가 가를 수 없어 아니라고 본다."""
     met = criterion.evaluation_rules.met
     return bool(_EITHER.search(met)) and not _BOTH.search(met)
-
-
-def _own_first(quotes: Sequence[Quote], facts: Sequence[Fact]) -> list[Quote]:
-    """본인 경험(SELF)으로 뽑힌 문장을 앞에 둔다. 화면은 앞쪽 근거를 먼저 보여 주므로, 회사 구성 · 팀 성과 문장이
-    본인 행동보다 먼저 보이지 않게 한다. 같은 묶음 안에서는 모델이 고른 순서를 지킨다.
-    """
-    own = {_compact(quote.sentence) for fact in facts if fact.actor == Actor.SELF for quote in fact.quotes}
-    return sorted(quotes, key=lambda quote: not any(_compact(quote.sentence) in sentence for sentence in own))
-
-
-def _role(answer: str, quotes: Sequence[Quote], facts: Sequence[Fact]) -> Actor:
-    """모델이 본인 역할을 UNCLEAR로 답해도, 근거 문장이 서류 문장 분석에서 본인 경험(SELF)으로 뽑힌 문장이면 본인이다.
-    TEAM은 모델이 이 항목을 두고 팀 경험이라고 본 것이라 그대로 둔다.
-    """
-    if answer != "UNCLEAR":
-        return Actor(answer)
-    sentences = {_compact(quote.sentence) for quote in quotes}
-    own = any(
-        fact.actor is Actor.SELF and fact.supported and _compact(quote.sentence) in sentences
-        for fact in facts
-        for quote in fact.quotes
-    )
-    return Actor.SELF if own else Actor.UNCLEAR
 
 
 # 비교 기준이 드러난 표현: 수치 바로 뒤 '에서' · '부터' ('38초에서'), 화살표, '대비', '기준'.

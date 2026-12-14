@@ -5,7 +5,7 @@
 - 키워드: 개수가 다르거나 너무 긴 답은 쓰지 않고 문장을 잘라 만든다. 같은 문장 묶음은 프로세스 안에서 한 번만 묻는다.
 - 인재상 요소: 회사 소개 · 조직 문화 글에 실제로 있는 문장을 근거로 든 요소만 남긴다. 같은 글은 한 번만 묻는다.
 - 판정: 모델이 인재상의 행동 확인 · 일부 확인 기준으로 수준을 정하고 근거 번호를 고른다. 고른 근거가 목록에 없거나
-  검토를 통과하지 못한 경험이면 확인 필요, 근거가 팀 경험뿐이면 확인 필요, 본인 경험 없이 행동 확인이면 일부 확인이다.
+  검토를 통과하지 못한 경험이면 확인 필요다. 본인이 했는지는 면접에서 가리므로 따지지 않는다.
   결과는 저장된 분석 · 인재상이 같으면 다시 쓴다 (analysis_artifacts, kind=talent_fit).
 """
 
@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.analysis.application.ask import ask
 from hiremate_ai.agents.analysis.application.present import AGENT_NAME
-from hiremate_ai.agents.analysis.application.types import Actor, ApplicationReview
+from hiremate_ai.agents.analysis.application.types import ApplicationReview
 from hiremate_ai.contract import CompanyFactors, Talent, TalentFit, TalentFitItem, TalentLevel
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
@@ -45,10 +45,10 @@ LABELS_SYSTEM = f"""채용 표의 열 이름을 만든다. 문장마다 그 문�
 TALENT_SYSTEM = f"""지원자 서류에서 뽑은 경험 목록만 보고 회사 인재상마다 그 행동이 서류에서 확인되는지 판정한다.
 인재상 설명에 '행동 확인:' · '일부 확인:' 기준이 있으면 그 기준을 그대로 따른다. 없으면 설명이 말하는 행동을
 기준으로, 그 행동을 끝까지 했으면 행동 확인, 앞부분만 했으면 일부 확인으로 본다.
-- HIGH(행동 확인): 본인이 직접 한 경험이 행동 확인 기준을 모두 채운다. 근거는 F 번호여야 한다.
-- MID(일부 확인): 본인이 직접 한 경험이 일부 확인 기준에 해당한다. 기준의 앞부분은 했지만 뒷부분은 서류에 없다.
-- LOW(미확인): 기준에 해당하는 행동이 서류에 없다. 다짐 · 자기 평가만 있거나 팀 성과만 있어도 LOW다.
-  본인이 했는지 분명하지 않은 경험은 많아야 MID다.
+- HIGH(행동 확인): 경험이 행동 확인 기준을 모두 채운다. 근거는 F 번호여야 한다.
+- MID(일부 확인): 경험이 일부 확인 기준에 해당한다. 기준의 앞부분은 했지만 뒷부분은 서류에 없다.
+- LOW(미확인): 기준에 해당하는 행동이 서류에 없다. 다짐이나 자기 평가만 있어도 LOW다.
+  본인이 했는지 팀이 했는지는 따지지 않는다 (면접에서 확인한다).
 - 경험마다 원문 문장이 붙어 있다. 진술에 빠진 결과 · 영향이 원문에 적혀 있으면 그것까지 본다 (예: 원문에 '그 뒤로
   문제가 사라졌다'가 있으면 결과를 확인한 것이다).
 - 인재상마다 경험 목록 전체를 검토한다. 기준에 맞는 경험이 여럿이면 기준을 가장 많이 채우는 경험으로 판정한다.
@@ -57,10 +57,8 @@ TALENT_SYSTEM = f"""지원자 서류에서 뽑은 경험 목록만 보고 회사
   원문에 없는 행동을 지어내지도 않는다.
 - 업무를 했다는 사실만으로 인재상을 보여 준다고 보지 않는다. 기준이 말하는 행동(예: 합의, 영향 파악, 접근 바꾸기)이
   경험에 직접 드러나야 한다. 한 경험을 여러 인재상의 근거로 쓰려면 각 기준의 행동이 그 경험에 모두 드러나야 한다.
-- 합의 · 공동 결정처럼 여럿이 함께 낸 결과도, 본인이 정리 · 공유 · 제안 같은 행동으로 참여했으면 본인 행동으로 본다.
-  기준에 '주도' · '혼자'가 없으면 혼자 이끌었는지 따지지 않는다.
 - sources는 근거 번호들이다 (예: F3, F5, S1). 기준의 행동이 여러 경험에 나뉘어 있으면(예: 차이 정리 → 공유 →
-  공동 결정) 모두 고른다. 본인 행동이 드러난 경험을 하나는 넣는다. LOW에서 근거가 없으면 비운다.
+  공동 결정) 모두 고른다. LOW에서 근거가 없으면 비운다.
   목록에 없는 번호를 지어내지 않는다.
 - reason을 먼저 쓰고 level을 정한다. level은 reason과 맞아야 한다. reason이 기준 행동을 모두 확인했다고 말하면 HIGH,
   앞부분만 확인했다고 말하면 MID, 기준 행동이 없다고 말하면 LOW다.
@@ -226,19 +224,9 @@ def check_talents(review: ApplicationReview, talents: list[Talent], judgments: l
         if not found:
             items.append(_unknown(talent, "판정의 근거를 서류에서 확인하지 못했어요."))
             continue
-        actors = {actor for _, _, actor in found}
-        # 화면 근거는 본인 경험을 먼저 보인다
-        statement, quote, _ = next((source for source in found if source[2] is Actor.SELF), found[0])
+        statement, quote = found[0]
         level = TalentLevel.LOW if judgment.level is TalentLevel.UNKNOWN else judgment.level
         reason = judgment.reason.strip()
-        # 모델이 인정했는데 고른 근거가 팀 경험뿐이면 확인 필요다. 본인 행동이 없다는 판정(미확인)이 아니라, 고른 근거로
-        # 본인 행동을 확인하지 못한 것이다. 본인 경험이 없으면 행동 확인이 아니라 일부 확인까지다.
-        # 코드가 수준을 바꾸면 이유도 바꿔 판정과 설명이 어긋나지 않게 한다
-        if level is not TalentLevel.LOW and actors == {Actor.TEAM}:
-            items.append(_unknown(talent, "고른 근거가 팀 단위로만 적혀 있어 본인 행동을 확인하지 못했어요."))
-            continue
-        elif level is TalentLevel.HIGH and Actor.SELF not in actors:
-            level, reason = TalentLevel.MID, f"{reason} 본인이 했는지 분명하지 않아 일부 확인으로 봤어요."
         evidence = " ".join(judgment.evidence.split()) or statement
         items.append(
             TalentFitItem(
@@ -258,7 +246,7 @@ def talent_recipe(llm: LlmClient) -> str | None:
         return None
     return fingerprint(
         {
-            "version": "talent-fit-7",
+            "version": "talent-fit-8",
             "llm": recipe,
             "system": TALENT_SYSTEM,
             "schema": _Judgments.model_json_schema(),
@@ -280,12 +268,12 @@ def _prompt(review: ApplicationReview, talents: list[Talent]) -> str:
     # 진술은 한 문장으로 줄어 결과 · 영향이 빠지기도 해서 원문 문장을 함께 준다.
     # 원문은 지원자 자료라 data 블록으로 감싼다
     experiences = [
-        f"F{number}. [{_ACTOR[fact.actor]}] {fact.statement}"
+        f"F{number}. {fact.statement}"
         + (f" (원문: {' / '.join(quote.sentence for quote in fact.quotes)})" if fact.quotes else "")
         for number, fact in enumerate(review.facts, start=1)
         if fact.supported
     ]
-    lines.append("\n[경험] (본인: 직접 함 · 팀: 팀 성과 · 불분명)\n" + data_block("facts", "\n".join(experiences)))
+    lines.append("\n[경험]\n" + data_block("facts", "\n".join(experiences)))
     if review.sections:
         summaries = [
             f"S{number}. {section.title}: {section.summary}" for number, section in enumerate(review.sections, start=1)
@@ -294,10 +282,7 @@ def _prompt(review: ApplicationReview, talents: list[Talent]) -> str:
     return "\n".join(lines)
 
 
-_ACTOR = {Actor.SELF: "본인", Actor.TEAM: "팀", Actor.UNCLEAR: "불분명"}
-
-
-def _source(review: ApplicationReview, source: str) -> tuple[str, str | None, Actor] | None:
+def _source(review: ApplicationReview, source: str) -> tuple[str, str | None] | None:
     """근거 번호를 경험 · 요약으로 바꾼다. 없는 번호이거나 검토를 통과하지 못한 경험이면 None이다."""
     match = re.fullmatch(r"([FS])(\d+)", source)
     if match is None:
@@ -307,11 +292,11 @@ def _source(review: ApplicationReview, source: str) -> tuple[str, str | None, Ac
         if not 0 <= index < len(review.facts) or not review.facts[index].supported:
             return None
         fact = review.facts[index]
-        return fact.statement, fact.quotes[0].sentence if fact.quotes else None, fact.actor
+        return fact.statement, fact.quotes[0].sentence if fact.quotes else None
     if not 0 <= index < len(review.sections):
         return None
     section = review.sections[index]
-    return section.summary, section.quotes[0].sentence if section.quotes else None, Actor.UNCLEAR
+    return section.summary, section.quotes[0].sentence if section.quotes else None
 
 
 def _unknown(talent: Talent, reason: str) -> TalentFitItem:

@@ -107,7 +107,6 @@ def verdict(
     criterion_id: str,
     level: Level,
     *evidence: str,
-    role: Literal["SELF", "TEAM", "UNCLEAR"] = "SELF",
     periods: Sequence[int] = (),
     shortfall: str = "",
 ) -> CriterionVerdict:
@@ -116,7 +115,6 @@ def verdict(
     return CriterionVerdict(
         criterion_id=criterion_id,
         relevance="관련 업무",
-        role=role,
         scope="수행 범위",
         verdict=level,
         reason=f"{criterion_id} {level} 판정",

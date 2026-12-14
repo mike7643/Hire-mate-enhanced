@@ -1,9 +1,9 @@
 from uuid import uuid4
 
-from hiremate_ai.agents.analysis.application.present import to_candidate_analysis, to_profile
+from hiremate_ai.agents.analysis.application.present import notable_facts, to_candidate_analysis, to_profile
 from hiremate_ai.agents.analysis.application.types import Actor, ApplicationReview, Fact, Note, Quote
 from hiremate_ai.contract import DocumentType
-from hiremate_ai.db.profile import ItemCategory, Verification
+from hiremate_ai.db.profile import ItemCategory
 
 
 def fact(statement: str, actor: Actor) -> Fact:
@@ -15,7 +15,7 @@ def fact(statement: str, actor: Actor) -> Fact:
     )
 
 
-def test_team_and_unclear_facts_are_saved_unconfirmed() -> None:
+def test_facts_are_saved_without_actor_status() -> None:
     review = ApplicationReview(
         version="test",
         input_hash="hash",
@@ -33,12 +33,13 @@ def test_team_and_unclear_facts_are_saved_unconfirmed() -> None:
     experiences = {item.content: item.verification for item in items if item.category is ItemCategory.EXPERIENCE}
     assert experiences == {
         "결제 API를 개발했다": None,
-        "팀이 정산 DB를 이관했다": Verification.UNCONFIRMED,
-        "승인 서버 응답 시간을 줄였다": Verification.UNCONFIRMED,
+        "팀이 정산 DB를 이관했다": None,
+        "승인 서버 응답 시간을 줄였다": None,
     }
+    assert all(item.actor is None for item in items)
 
 
-def test_profile_items_carry_experience_actor_skills_and_domains() -> None:
+def test_profile_items_carry_experience_skills_and_domains() -> None:
     linked = fact("결제 API를 개발했다", Actor.SELF).model_copy(
         update={"experience": "한빛카드", "action": "DEVELOP", "skills": ["Java"], "domains": ["금융"]}
     )
@@ -53,10 +54,15 @@ def test_profile_items_carry_experience_actor_skills_and_domains() -> None:
     _, items = to_profile(review)
 
     first, second = (item for item in items if item.category is ItemCategory.EXPERIENCE)
-    assert (first.experience, first.actor, first.action) == ("한빛카드", "SELF", "DEVELOP")
+    assert (first.experience, first.action) == ("한빛카드", "DEVELOP")
     assert (first.skills, first.domains) == (("Java",), ("금융",))
-    # 값이 없는 사실은 비워 둔다. 수행 주체는 언제나 넘긴다
-    assert (second.experience, second.actor, second.action, second.skills) == (None, "TEAM", None, ())
+    # 값이 없는 사실은 비워 둔다
+    assert (second.experience, second.action, second.skills) == (None, None, ())
+
+
+def test_notable_facts_include_team_facts() -> None:
+    team = fact("팀이 정산 DB를 이관했다", Actor.TEAM).model_copy(update={"kind": "PROJECT"})
+    assert notable_facts([team]) == [team]
 
 
 def test_profile_items_use_plain_style() -> None:

@@ -1,7 +1,7 @@
 import unicodedata
 from uuid import uuid4
 
-from hiremate_ai.agents.analysis.application.highlight import Highlight, check_highlights, experiences
+from hiremate_ai.agents.analysis.application.highlight import Highlight, check_highlights, experience_lines, experiences
 from hiremate_ai.agents.analysis.application.judge import paragraphs, verification_claims
 from hiremate_ai.agents.analysis.application.review import Claim, claim_lines
 from hiremate_ai.agents.analysis.application.types import Actor, CriterionResult, Fact, Note, Quote
@@ -38,12 +38,20 @@ def test_same_work_is_grouped_with_its_metric() -> None:
             metric="40분 → 12분",
         )
     ]
-    # 팀 경험은 묶을 후보로 넘기지 않는다
-    assert [number for number, _ in numbered] == [1, 2]
+    # 본인 여부와 상관없이 근거가 확인된 경험은 모두 묶을 후보다
+    assert [number for number, _ in numbered] == [1, 2, 3]
 
 
-def test_one_own_fact_needs_no_grouping() -> None:
-    assert experiences([BUILD, TEAM]) == []
+def test_one_fact_needs_no_grouping() -> None:
+    assert experiences([BUILD]) == []
+    assert [number for number, _ in experiences([BUILD, TEAM])] == [1, 2]
+
+
+def test_experience_lines_carry_no_actor_label() -> None:
+    assert experience_lines(experiences([BUILD, TEAM])) == (
+        "F1. 정산 배치를 작성했다 (근거: 정산 배치 코드를 작성했습니다.)\n"
+        "F2. 팀이 정산 시스템을 이관했다 (근거: 팀이 정산 시스템을 이관했습니다.)"
+    )
 
 
 def test_groups_with_unknown_sources_or_invented_numbers_are_dropped() -> None:
@@ -180,34 +188,12 @@ def test_dropped_measurement_condition_is_put_back() -> None:
     assert note.metric == "평균 대기 38초 → 21초 (같은 시기 보상 개편 효과 포함)"
 
 
-def test_team_work_paragraph_is_marked_when_own_role_is_missing() -> None:
-    # 같은 문단이 공동 작업이라고 적었는데 본인 역할이 없으면 본인 성과처럼 보이지 않게 밝힌다
-    text = (
-        "재고 시스템 재구축\n3명이 함께 재고 집계 배치를 다시 만들었습니다.\n집계 시간이 2시간에서 30분으로 줄었습니다."
-    )
-    document = ApplicantDocument(type=DocumentType.PORTFOLIO, file_id=uuid4(), file_name="", size=1, text=text)
-    rebuilt = fact("집계 배치를 다시 만들었다", "3명이 함께 재고 집계 배치를 다시 만들었습니다.")
+def test_team_work_is_not_annotated() -> None:
+    # 본인이 했는지는 면접에서 가린다. 공동 작업 문단이어도 내용에 본인 역할 표시를 붙이지 않는다
+    rebuilt = fact("집계 배치를 다시 만들었다", "3명이 함께 재고 집계 배치를 다시 만들었습니다.", Actor.TEAM)
     faster = fact("집계 시간을 줄였다", "집계 시간이 2시간에서 30분으로 줄었습니다.", Actor.UNCLEAR)
     item = Highlight(title="재고 집계 재구축", detail="집계 배치 재작성", metric="2시간 → 30분", sources=["F1", "F2"])
 
-    [note] = check_highlights({1: rebuilt, 2: faster}, [item], [document])
+    [note] = check_highlights({1: rebuilt, 2: faster}, [item])
 
-    assert note.detail == "집계 배치 재작성 (3명 공동 작업, 본인 역할 확인 필요)"
-
-
-def test_team_project_shows_the_stated_own_role() -> None:
-    # 이력서 표처럼 인원과 본인 역할이 적힌 공동 작업은 역할을 함께 보인다 (팀 성과를 본인 성과로 읽지 않게)
-    text = (
-        "재고 집계 재구축 (사내) | 역할: 설계 · 구현 리드 (운영팀 3명) | 인원: 3명\n"
-        "집계 시간을 2시간에서 30분으로 줄였습니다."
-    )
-    document = ApplicantDocument(type=DocumentType.PORTFOLIO, file_id=uuid4(), file_name="", size=1, text=text)
-    rebuilt = fact(
-        "집계 배치를 재구축했다", "재고 집계 재구축 (사내) | 역할: 설계 · 구현 리드 (운영팀 3명) | 인원: 3명"
-    )
-    faster = fact("집계 시간을 줄였다", "집계 시간을 2시간에서 30분으로 줄였습니다.")
-    item = Highlight(title="재고 집계 재구축", detail="집계 배치 재작성", metric="2시간 → 30분", sources=["F1", "F2"])
-
-    [note] = check_highlights({1: rebuilt, 2: faster}, [item], [document])
-
-    assert note.detail == "집계 배치 재작성 (3명 프로젝트 · 본인 역할: 설계 · 구현 리드)"
+    assert note.detail == "집계 배치 재작성"

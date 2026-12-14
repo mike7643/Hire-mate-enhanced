@@ -22,15 +22,18 @@ from hiremate_ai.agents.analysis.application.extract import (
     ExtractedSection,
     LetterSummary,
 )
-from hiremate_ai.agents.analysis.application.graph import ReviewInput, run_review
+from hiremate_ai.agents.analysis.application.graph import ReviewInput, _notable_numbers, run_review
 from hiremate_ai.agents.analysis.application.judge import CriteriaJudgement
 from hiremate_ai.agents.analysis.application.present import to_analysis, to_candidate_analysis
 from hiremate_ai.agents.analysis.application.reading import LetterReading
 from hiremate_ai.agents.analysis.application.service import match_criteria
 from hiremate_ai.agents.analysis.application.types import (
+    Actor,
     ApplicationReview,
     CriterionResult,
     EvaluationRules,
+    Fact,
+    Quote,
     ScreeningRubric,
 )
 from hiremate_ai.agents.analysis.application.verify import Verification
@@ -166,18 +169,17 @@ async def test_recheck_can_settle_the_item(
 async def test_output_checks_reject_partial_and_missing_answers(
     sample_applicants: dict[str, ApplicantDetail], sample_posting: PostingContent
 ) -> None:
-    team = verdict("P-01", "MET", API, role="TEAM")
     no_parts = verdict("P-02", "PARTIAL", PARTITION).model_copy(update={"unsatisfied_parts": []})
     script = Script(
         extract={"결제플랫폼팀": YUMIN_EXTRACT},
-        verdicts={**YUMIN, "Q-02": verdict("Q-02", "PARTIAL", API), "P-01": team, "P-02": no_parts},
+        verdicts={**YUMIN, "Q-02": verdict("Q-02", "PARTIAL", API), "P-02": no_parts},
         omit={"Q-03"},
     )
 
     review = await review_of(scripted(script), sample_applicants["정유민"], sample_posting)
 
-    # 단일형의 부분 충족, 응답 누락(Q-03), 팀 경험의 충족, 나눠 설명하지 않은 부분 충족은 모두 확인 필요다
-    for criterion_id in ("Q-02", "Q-03", "P-01", "P-02"):
+    # 단일형의 부분 충족, 응답 누락(Q-03), 나눠 설명하지 않은 부분 충족은 모두 확인 필요다
+    for criterion_id in ("Q-02", "Q-03", "P-02"):
         assert result(review, criterion_id).verdict == Verdict.UNKNOWN, criterion_id
     assert "부분 충족" in result(review, "Q-02").reason
     assert "응답" in result(review, "Q-03").reason
@@ -543,3 +545,9 @@ async def test_metrics_come_from_the_applicant_ledger_once(
     assert sum(call.output is ApplicantAssessment for call in llm.calls) == 1
     review_call = next(call.user for call in llm.calls if call.output is Verification)
     assert "R1. 주장" in review_call
+
+
+def test_notable_candidates_include_team_facts() -> None:
+    quote = Quote(document=DocumentType.RESUME, sentence="팀이 정산 DB를 이관했다.")
+    team = Fact(kind="PROJECT", statement="팀이 정산 DB를 이관했다", actor=Actor.TEAM, quotes=[quote])
+    assert _notable_numbers([team]) == [1]

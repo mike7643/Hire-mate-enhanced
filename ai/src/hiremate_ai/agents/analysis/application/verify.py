@@ -1,4 +1,4 @@
-"""검증: 앞 단계가 낸 주장을 원문 근거로 검토하고, 검토를 통과한 본인 경험으로 '눈여겨볼 점'을 묶는다.
+"""검증: 앞 단계가 낸 주장을 원문 근거로 검토하고, 검토를 통과한 경험으로 '눈여겨볼 점'을 묶는다.
 
 판정 · 추출을 낸 호출과 다른 호출로 검토한다 (같은 호출의 자기 검증은 다시 보는 효과가 없다). 눈여겨볼 점은 검토
 결과에 기대므로 같은 호출에서 함께 받는다. 사실 번호(F1 …)는 사실 목록 전체의 위치라, 검토한 주장과 묶을 경험이 같은
@@ -24,13 +24,13 @@ from hiremate_ai.contract import ApplicantDocument
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 
-VERIFY_SYSTEM = f"""너는 다른 단계가 낸 주장을 원문 근거로 검토하고, 검토를 통과한 본인 경험을 묶는다.
+VERIFY_SYSTEM = f"""너는 다른 단계가 낸 주장을 원문 근거로 검토하고, 검토를 통과한 경험을 묶는다.
 새 사실 · 새 판정을 만들지 않는다.
 
 # 입력
 - claims: 검토할 주장. 사실(F1 …), 평가 항목 판정(Q-01, P-01 …), 수치 성과(R1 …)가 있고, 주장마다 근거와 맥락이 있다.
 - 주장에 적힌 맥락 C번호는 claims 안의 공통 맥락 목록에서 찾아 함께 본다. 여러 주장이 같은 맥락을 참조할 수 있다.
-- experiences: 묶을 본인 경험 목록. 번호(F1 …)는 claims의 사실 번호와 같다.
+- experiences: 묶을 경험 목록. 번호(F1 …)는 claims의 사실 번호와 같다.
 
 # 출력 (이 순서로 쓴다)
 1. reviews: claims의 주장마다 검토. 빠짐없이 쓴다.
@@ -40,7 +40,7 @@ VERIFY_SYSTEM = f"""너는 다른 단계가 낸 주장을 원문 근거로 검�
 {REVIEW_RULES}
 
 ## 2. 눈여겨볼 점 (highlights)
-- experiences의 본인 경험을 HR이 눈여겨볼 핵심 기여 1~2개로 묶는다.
+- experiences의 경험을 HR이 눈여겨볼 핵심 기여 1~2개로 묶는다.
 - 1번에서 SUPPORTED가 아니라고 본 F 주장은 묶음의 근거(sources)로 쓰지 않는다.
 {HIGHLIGHT_RULES}
 
@@ -79,7 +79,7 @@ async def verify(
     parts = [
         "# claims\n" + data_block("claims", claim_lines(claims) or "(없음)"),
         "# experiences\n" + data_block("experiences", experience_lines(candidates) or "(없음)"),
-        "# 요청\n주장마다 근거가 받쳐 주는지 검토하고(reviews), 검토를 통과한 본인 경험을 묶어 줘(highlights).",
+        "# 요청\n주장마다 근거가 받쳐 주는지 검토하고(reviews), 검토를 통과한 경험을 묶어 줘(highlights).",
     ]
     answer = await ask(llm, Verification, system=VERIFY_SYSTEM, user="\n\n".join(parts))
     ids = {claim.id for claim in claims}
@@ -91,5 +91,5 @@ async def verify(
             checked[number - 1] = checked[number - 1].model_copy(update={"supported": False})
     # 묶음의 근거는 검토를 통과한 경험만 (번호는 그대로)
     passed = {number: checked[number - 1] for number, _ in candidates if checked[number - 1].supported}
-    notable = check_highlights(passed, answer.highlights, documents) if candidates else []
+    notable = check_highlights(passed, answer.highlights) if candidates else []
     return Verified(reviews, checked, notable)

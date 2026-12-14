@@ -93,9 +93,7 @@ def evidence_text(
 
 
 def fact_lines(facts: Sequence[Fact]) -> str:
-    return "\n".join(
-        f"- [{fact.kind} · {fact.actor.value}] {fact.statement} (근거: {fact.quotes[0].sentence})" for fact in facts
-    )
+    return "\n".join(f"- [{fact.kind}] {fact.statement} (근거: {fact.quotes[0].sentence})" for fact in facts)
 
 
 def career_table(periods: Sequence[Period]) -> str:
