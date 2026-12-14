@@ -105,16 +105,6 @@ def test_matching_id_does_not_bypass_evidence_checks(
     assert "근거 문장" in result.reason
 
 
-def test_matching_id_does_not_turn_team_work_into_personal_work(
-    criterion: Criterion,
-    evidence: Evidence,
-) -> None:
-    answer = verdict("[Q-01]", "MET", YUMIN_API, role="TEAM")
-    [result] = judge_answers([criterion], [answer], evidence)
-    assert result.verdict == Verdict.UNKNOWN
-    assert "본인이 직접" in result.reason
-
-
 def unknown(criterion: Criterion) -> CriterionResult:
     return CriterionResult(
         criterion_id=criterion.criterion_id,
@@ -163,38 +153,31 @@ async def test_recheck_asks_only_unknown_items_once(criterion: Criterion, eviden
 YUMIN_LATENCY = "하루 120만 건 승인 트랜잭션을 처리하는 승인 서버의 응답 시간을 180ms에서 90ms로 줄였습니다."
 
 
-def _self_fact(evidence: Evidence, sentence: str, actor: Actor = Actor.SELF) -> Fact:
+def _fact(evidence: Evidence, sentence: str, actor: Actor) -> Fact:
     quote = locate(sentence, list(evidence.documents))
     assert quote is not None
-    return Fact(kind="EXPERIENCE", statement="Java API를 직접 개발했다.", actor=actor, quotes=[quote])
+    return Fact(kind="EXPERIENCE", statement="Java API를 개발했다.", actor=actor, quotes=[quote])
 
 
-@pytest.mark.parametrize(("fact_actor", "expected"), [(Actor.SELF, Verdict.MET), (Actor.TEAM, Verdict.UNKNOWN)])
-def test_unclear_role_follows_the_fact_extracted_from_the_same_sentence(
+@pytest.mark.parametrize("fact_actor", [Actor.TEAM, Actor.UNCLEAR])
+def test_met_is_kept_for_team_fact(
     criterion: Criterion,
     evidence: Evidence,
     fact_actor: Actor,
-    expected: Verdict,
 ) -> None:
-    with_fact = replace(evidence, facts=[_self_fact(evidence, YUMIN_API, fact_actor)])
-    answer = verdict("Q-01", "MET", YUMIN_API, role="UNCLEAR")
+    # 본인이 했는지는 면접에서 가린다. 서류 판정은 근거가 받쳐 주면 충족 그대로다
+    with_fact = replace(evidence, facts=[_fact(evidence, YUMIN_API, fact_actor)])
+    answer = verdict("Q-01", "MET", YUMIN_API)
     [result] = judge_answers([criterion], [answer], with_fact)
-    assert result.verdict == expected
+    assert result.verdict == Verdict.MET
+    assert result.role is None
 
 
-def test_team_answer_is_not_overridden_by_a_self_fact(criterion: Criterion, evidence: Evidence) -> None:
-    with_fact = replace(evidence, facts=[_self_fact(evidence, YUMIN_API)])
-    answer = verdict("Q-01", "MET", YUMIN_API, role="TEAM")
-    [result] = judge_answers([criterion], [answer], with_fact)
-    assert result.verdict == Verdict.UNKNOWN
-
-
-def test_own_action_sentence_comes_before_other_quotes(criterion: Criterion, evidence: Evidence) -> None:
-    # 모델이 다른 문장을 먼저 옮겨도, 본인 경험(SELF)으로 뽑힌 문장을 화면에 먼저 보인다
-    with_fact = replace(evidence, facts=[_self_fact(evidence, YUMIN_LATENCY)])
+def test_quotes_keep_the_model_order(criterion: Criterion, evidence: Evidence) -> None:
+    with_fact = replace(evidence, facts=[_fact(evidence, YUMIN_LATENCY, Actor.SELF)])
     answer = verdict("Q-01", "MET", YUMIN_API, YUMIN_LATENCY)
     [result] = judge_answers([criterion], [answer], with_fact)
-    assert [quote.sentence for quote in result.quotes][0] in YUMIN_LATENCY
+    assert [quote.sentence for quote in result.quotes][0] in YUMIN_API
 
 
 def test_undecided_criterion_is_kept_apart_from_the_applicant(criterion: Criterion, evidence: Evidence) -> None:

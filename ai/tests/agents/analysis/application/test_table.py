@@ -11,6 +11,7 @@ from hiremate_ai.agents.analysis.application.table import (
     _Judgment,
     _Judgments,
     _Labels,
+    _prompt,
     check_factors,
     check_labels,
     check_talents,
@@ -138,7 +139,8 @@ async def test_factors_are_asked_once_and_blank_text_skips_the_model() -> None:
     assert len(llm.calls) == 1
 
 
-def test_talent_judgment_needs_a_real_source_and_own_work() -> None:
+def test_team_only_source_keeps_level() -> None:
+    # 본인이 했는지는 면접에서 가린다. 팀 경험만 골라도 모델 수준을 그대로 둔다
     saved = review(SELF, TEAM, REJECTED)
     judgments = [
         _Judgment(number=1, level=TalentLevel.HIGH, sources=["F2"], evidence="장애 대응 TF", reason="TF 참여"),
@@ -147,21 +149,23 @@ def test_talent_judgment_needs_a_real_source_and_own_work() -> None:
 
     items = check_talents(saved, TALENTS, judgments)
 
-    # 인정했는데 고른 근거가 팀 성과뿐이면 미확인(행동 없음)이 아니라 확인 필요이고, 이유도 그에 맞게 바뀐다
-    assert items[0].level is TalentLevel.UNKNOWN
-    assert items[0].reason == "고른 근거가 팀 단위로만 적혀 있어 본인 행동을 확인하지 못했어요."
+    assert (items[0].level, items[0].reason) == (TalentLevel.HIGH, "TF 참여")
     # 검토를 통과하지 못한 경험은 근거가 될 수 없다
     assert items[1].level is TalentLevel.UNKNOWN
 
 
-def test_joint_decision_counts_when_own_action_is_among_the_sources() -> None:
-    # 본인이 정리 · 공유한 경험(F1)과 함께 정한 결과(F2, 팀)를 같이 고르면 행동 확인을 유지한다
+def test_quote_follows_the_first_source() -> None:
     judgment = _Judgment(number=1, level=TalentLevel.HIGH, sources=["F2", "F1"], evidence="절차 공유", reason="합의")
 
     [item] = check_talents(review(SELF, TEAM), TALENTS[:1], [judgment])
 
     assert (item.level, item.reason) == (TalentLevel.HIGH, "합의")
-    assert item.quote == "타 팀과 API 명세를 조율해 출시를 2주 앞당겼다"
+    assert item.quote == "결제 장애 대응 TF 참여"
+
+
+def test_talent_input_carries_no_actor_label() -> None:
+    prompt = _prompt(review(SELF, TEAM), TALENTS[:1])
+    assert "[본인]" not in prompt and "[팀]" not in prompt and "본인: 직접 함" not in prompt
 
 
 def test_unconfirmed_experience_is_low_and_missing_judgment_is_unknown() -> None:
@@ -185,13 +189,13 @@ def test_behavior_levels_follow_the_model_for_own_work_without_a_metric(level: T
     assert (item.level, item.metric) == (level, "")
 
 
-def test_section_source_is_at_most_mid() -> None:
+def test_section_source_keeps_level() -> None:
     section = DocumentSection(document=DocumentType.COVER_LETTER, title="협업", summary="갈등을 조율한 경험을 썼다")
     judgments = [_Judgment(number=1, level=TalentLevel.HIGH, sources=["s1"], evidence="팀 갈등 조율", reason="사례")]
 
     items = check_talents(review(sections=[section]), TALENTS[:1], judgments)
 
-    assert (items[0].level, items[0].evidence) == (TalentLevel.MID, "팀 갈등 조율")
+    assert (items[0].level, items[0].evidence) == (TalentLevel.HIGH, "팀 갈등 조율")
 
 
 async def test_no_saved_analysis_is_all_unknown_without_model() -> None:

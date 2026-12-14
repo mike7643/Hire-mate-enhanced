@@ -58,8 +58,9 @@ async def test_rejected_fact_is_dropped_from_the_card_and_from_groups() -> None:
 
     [call] = llm.calls
     assert UNTRUSTED_RULE in call.system and "## 1. 주장 검토 (reviews)" in call.system
-    # 검토할 주장과 묶을 경험이 같은 번호를 쓴다. 팀 경험은 묶을 후보로 넘기지 않는다
-    assert "F4. 주장" in call.user and "F4. [본인]" in call.user and "F1. [" not in call.user
+    # 검토할 주장과 묶을 경험이 같은 번호를 쓴다. 팀 경험도 묶을 후보이고 본인 여부 표시는 없다
+    assert "F4. 주장" in call.user and "F4. 결제 시스템" in call.user and "F1. 팀이" in call.user
+    assert "[본인]" not in call.user
     assert [fact.supported for fact in checked.facts] == [True, True, True, False]
     assert [note.title for note in checked.notable] == ["정산 배치 개선"]  # 떨어진 F4로만 묶은 묶음은 뺀다
     assert set(checked.reviews) == {"F2", "F3", "F4"}
@@ -68,7 +69,7 @@ async def test_rejected_fact_is_dropped_from_the_card_and_from_groups() -> None:
 async def test_nothing_to_check_makes_no_call() -> None:
     llm = FakeLlm()
 
-    checked = await verify(llm, [BUILD, TEAM], [], [], [PORTFOLIO])
+    checked = await verify(llm, [BUILD], [], [], [PORTFOLIO])
 
     assert llm.calls == []
-    assert checked.notable == [] and checked.facts == [BUILD, TEAM]
+    assert checked.notable == [] and checked.facts == [BUILD]
