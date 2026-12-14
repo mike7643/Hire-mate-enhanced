@@ -207,6 +207,7 @@ async def read_files(
         if not blocks:
             continue
         text = "\n".join(block.text for block in blocks)
+        builder.document = {block.number: block for block in blocks}
         for chunk in _chunks(blocks):
             fill = await llm.structured(
                 Fill,
@@ -349,6 +350,9 @@ class _Builder:
         self._line_count = 0
         self.notes: dict[str, Note] = {}
         self.line_blocks: dict[str, Block] = {}
+        self._line_members: dict[str, tuple[Block, ...]] = {}
+        self.document: dict[int, Block] = {}
+        """지금 읽는 문서의 모든 블록. 조각(chunk)을 넘어 카드 위의 제목을 찾을 때 쓴다."""
 
     def slots(self) -> IntakeSlots:
         return IntakeSlots.model_validate(self._cards)
@@ -440,41 +444,53 @@ class _Builder:
         fills: list[LineFill],
         blocks: dict[int, Block],
     ) -> None:
-        lines: list[dict[str, str]] = card.setdefault("lines", [])
         numbers: list[int] = []
         for fill in fills:
             for group, rewrite in _line_groups(fill):
                 numbers.extend(group)
                 found = [blocks[number] for number in group if number in blocks]
-                if len(found) != len(group) or any(
-                    block.heading is not None or personal_fact(block.text, blind=self._blind) for block in found
-                ):
+                if len(found) != len(group):
                     continue
-                owners = {self._used_lines.get((key, document, block.number)) for block in found} - {None}
-                if owners:
-                    for owner in owners - {card["id"]}:
-                        # 같은 칸의 두 카드가 같은 줄을 가져가면 앞 카드에 두고 어느 쪽인지 묻는다
-                        self._doubt_owner(str(owner), found[0], _name(key, card))
+                if len(found) > 1 and any((key, document, block.number) in self._used_lines for block in found):
+                    # 이은 줄의 일부를 이미 다른 줄이 가져갔으면 블록마다 따로 다룬다(다듬은 글은 버린다)
+                    for block in found:
+                        self._line(key, document, card, [block], None)
                     continue
-                source = " ".join(" ".join(block.text for block in found).split())
-                text = " ".join(rewrite.split()) if rewrite and same_letters(rewrite, source) else source
-                if _label_only(text):
-                    continue
-                for block in found:
-                    self._used_lines[(key, document, block.number)] = card["id"]
-                for part in split_line(text):
-                    if len(lines) >= MAX_LINES:
-                        break
-                    self._line_count += 1
-                    lines.append({"id": f"l{self._line_count}", "text": part})
-                    self.line_blocks[f"l{self._line_count}"] = found[0]
+                self._line(key, document, card, found, rewrite)
         self._pages(card, numbers, blocks)
+
+    def _line(
+        self, key: str, document: FileType, card: dict[str, Any], found: list[Block], rewrite: str | None
+    ) -> None:
+        if any(block.heading is not None or personal_fact(block.text, blind=self._blind) for block in found):
+            return
+        owners = {self._used_lines.get((key, document, block.number)) for block in found} - {None}
+        if owners:
+            for owner in owners - {card["id"]}:
+                # 같은 칸의 두 카드가 같은 줄을 가져가면 앞 카드에 두고 어느 쪽인지 묻는다
+                self._doubt_owner(str(owner), found[0], _name(key, card))
+            return
+        source = " ".join(" ".join(block.text for block in found).split())
+        text = " ".join(rewrite.split()) if rewrite and same_letters(rewrite, source) else source
+        if _label_only(text):
+            return
+        for block in found:
+            self._used_lines[(key, document, block.number)] = card["id"]
+        lines: list[dict[str, str]] = card.setdefault("lines", [])
+        for part in split_line(text):
+            if len(lines) >= MAX_LINES:
+                break
+            self._line_count += 1
+            line_id = f"l{self._line_count}"
+            lines.append({"id": line_id, "text": part})
+            self.line_blocks[line_id] = found[0]
+            self._line_members[line_id] = tuple(found)
 
     def _doubt_owner(self, card_id: str, block: Block, other: str | None) -> None:
         note = self.notes[card_id]
         asked = {line_id for line_id, _ in note.unsure}
-        for line_id, line_block in self.line_blocks.items():
-            if line_block == block and line_id not in asked and self._owner(line_id) == card_id:
+        for line_id, members in self._line_members.items():
+            if block in members and line_id not in asked and self._owner(line_id) == card_id:
                 note.unsure.append((line_id, other))
 
     def _owner(self, line_id: str) -> str | None:
@@ -509,7 +525,7 @@ class _Builder:
         self._unsure(card, fill.unsure, blocks, text)
 
     def _project(self, document: FileType, fill: ProjectFill, blocks: dict[int, Block], text: str) -> None:
-        name = self._project_name(fill, blocks) or self._value(fill.name, text, MAX_NAME)
+        name = self._project_name(document, fill, blocks) or self._value(fill.name, text, MAX_NAME)
         found = self._card("projects", document, name) if name else None
         if found is None or name is None:
             return
@@ -528,27 +544,33 @@ class _Builder:
         self._lines("projects", document, card, fill.lines, blocks)
         self._unsure(card, fill.unsure, blocks, text)
 
-    def _project_name(self, fill: ProjectFill, blocks: dict[int, Block]) -> str | None:
-        """카드가 시작하는 쪽의 가장 높은 단계 제목을 이름으로, 주제 제목이 있으면 '이름 / 주제'로 둔다.
+    def _project_name(self, document: FileType, fill: ProjectFill, blocks: dict[int, Block]) -> str | None:
+        """포트폴리오 카드는 첫 인용 블록 위의 가장 높은 단계 제목을 이름으로, 주제 제목이 있으면 '이름 / 주제'로 둔다.
 
-        모델이 고른 이름은 쪽 배지 글(Project - 1) 같은 것일 수 있어 제목이 있는 쪽에서는 쓰지 않는다.
-        제목이 없으면 None을 돌려 모델 이름을 원문과 맞춰 쓰게 한다.
+        모델이 고른 이름은 쪽 배지 글(Project - 1) 같은 것일 수 있어 제목이 있으면 쓰지 않는다.
+        같은 단계 제목이 여럿이면 카드에 가장 가까운 것을 쓴다.
+        이력서는 맨 위 제목이 지원자 이름이기 쉬워 이 규칙을 쓰지 않는다.
+        제목을 못 찾으면 None을 돌려 모델 이름을 원문과 맞춰 쓰게 한다.
         """
-        numbers = [*fill.blocks, *(number for line in fill.lines for number in line.blocks)]
-        if fill.topic_block is not None:
-            numbers.append(fill.topic_block)
-        pages = [page for number in numbers if number in blocks for page in blocks[number].pages]
-        if not pages:
+        if document != "PORTFOLIO":
             return None
-        first = min(pages)
+        cited = [*fill.blocks, *(number for line in fill.lines for number in line.blocks)]
+        cited = [number for number in cited if number in blocks]
+        if not cited:
+            return None
+        first = self.document.get(min(cited)) or blocks[min(cited)]
+        page = min(first.pages)
         headings = [
             block
-            for block in blocks.values()
-            if block.heading is not None and first in block.pages and not personal_fact(block.text, blind=self._blind)
+            for block in self.document.values()
+            if block.heading is not None
+            and page in block.pages
+            and block.number <= first.number
+            and not personal_fact(block.text, blind=self._blind)
         ]
         if not headings:
             return None
-        title = " ".join(min(headings, key=lambda block: (block.heading or 0, block.number)).text.split())
+        title = " ".join(min(headings, key=lambda block: (block.heading or 0, -block.number)).text.split())
         topic = blocks.get(fill.topic_block) if fill.topic_block is not None else None
         if (
             topic is not None

@@ -19,7 +19,7 @@ public record IntakeReadRequest(UUID readingId, UUID companyId, UUID recruitment
     }
 
     /**
-     * type은 RESUME · PORTFOLIO다.
+     * type은 RESUME, PORTFOLIO 가운데 하나다.
      *
      * @param content PDF 원본. ai 워커가 쪽 구조를 다시 읽을 때 쓴다. JSON에서는 base64다
      */

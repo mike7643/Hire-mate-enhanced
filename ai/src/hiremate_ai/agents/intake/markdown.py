@@ -6,6 +6,10 @@ from dataclasses import dataclass
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _BULLET = re.compile(r"^(?:[•\-*]|\d{1,2}[.)])\s+")
 _IMAGE = "[Image]"
+_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_STRONG = re.compile(r"(\*\*|__)(.+?)\1")
+_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>~])")
+_TABLE_RULE = re.compile(r"^\|?[\s:|-]+\|?$")
 
 
 @dataclass(frozen=True)
@@ -30,10 +34,19 @@ def markdown_blocks(pages: list[tuple[int, str]]) -> list[MarkdownBlock]:
                 line = raw.strip()
                 if not line or line == _IMAGE:
                     continue
+                if line.startswith("|"):
+                    # 표는 줄마다 한 블록. 칸은 ' | '로 잇고 구분선 줄은 버린다
+                    _close(blocks, current, page)
+                    if not _TABLE_RULE.match(line):
+                        cells = [_plain(cell) for cell in line.strip().strip("|").split("|")]
+                        row = " | ".join(cell for cell in cells if cell)
+                        if row:
+                            blocks.append(MarkdownBlock(row, page, None))
+                    continue
                 heading = _HEADING.match(line)
                 if heading:
                     _close(blocks, current, page)
-                    title = " ".join(heading.group(2).split())
+                    title = _plain(heading.group(2))
                     if title:
                         blocks.append(MarkdownBlock(title, page, len(heading.group(1))))
                     continue
@@ -41,7 +54,7 @@ def markdown_blocks(pages: list[tuple[int, str]]) -> list[MarkdownBlock]:
                 if bullet:
                     _close(blocks, current, page)
                     line = line[bullet.end() :]
-                current.append(line)
+                current.append(_plain(line))
             _close(blocks, current, page)
     return blocks
 
@@ -52,3 +65,11 @@ def _close(blocks: list[MarkdownBlock], current: list[str], page: int) -> None:
     if joined:
         blocks.append(MarkdownBlock(joined, page, None))
     current.clear()
+
+
+def _plain(text: str) -> str:
+    """링크, 굵게 표시, 이스케이프 같은 마크다운 꾸밈을 떼고 공백을 하나로 모은다."""
+    text = _LINK.sub(r"\1", text)
+    text = _STRONG.sub(r"\2", text)
+    text = _ESCAPE.sub(r"\1", text)
+    return " ".join(text.split())
