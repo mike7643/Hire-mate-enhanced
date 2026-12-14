@@ -4,6 +4,7 @@ from pathlib import Path
 
 from hiremate_ai.agents.analysis.application.cards import (
     SKILL_PREFIX,
+    activity_title,
     card_digest,
     card_facts,
     card_period,
@@ -16,6 +17,7 @@ from hiremate_ai.contract import (
     ApplicantDocument,
     ApplicationContent,
     CardSource,
+    ContentActivity,
     ContentCareer,
     ContentCertificate,
     ContentEducation,
@@ -45,6 +47,7 @@ def test_titles_match_contract_sample() -> None:
     assert career_title in texts[DocumentType.RESUME]
     assert project_title in texts[DocumentType.PORTFOLIO]
     assert SKILL_PREFIX + ", ".join(project.skills) in texts[DocumentType.PORTFOLIO]
+    assert activity_title(detail.content.activities[0]) in texts[DocumentType.RESUME]
 
 
 def test_period_needs_a_start() -> None:
@@ -176,8 +179,8 @@ def test_resume_digest_from_cards() -> None:
         detail.content.careers[0].lines[0],
     ]
     # 포트폴리오에 그린 프로젝트는 이력서 정리에 넣지 않는다. 자격은 지원자가 제출한 칸 그대로 보인다
-    assert [section.title for section in digest.sections] == ["경력", "기술 · 자격"]
-    assert digest.sections[1].items == ["정보처리기사 (2020.11)"]
+    assert [section.title for section in digest.sections] == ["경력", "교육, 활동", "기술 · 자격"]
+    assert digest.sections[2].items == ["정보처리기사 (2020.11)"]
 
 
 def test_card_without_quotable_line_is_dropped() -> None:
@@ -240,3 +243,50 @@ def test_blind_card_digest_drops_education_terms() -> None:
     assert card_digest(portfolio, content) is not None
     resume = card_digest(_document(detail, DocumentType.RESUME), content, blind=True)
     assert resume is not None and resume.sections[-1].items == ["정보처리기사"]
+
+
+def test_activity_title_shows_one_month_for_a_single_date() -> None:
+    award = ContentActivity(name="가상 우수상", where="가상 교육원", start="2025.08", end="2025.08")
+    assert activity_title(award) == card_title("가상 우수상", "가상 교육원", "2025.08")
+    ongoing = ContentActivity(name="가상 동아리", start="2025.03")
+    assert activity_title(ongoing) == card_title("가상 동아리", "2025.03 ~ 진행 중")
+
+
+def test_activity_cards_make_no_facts() -> None:
+    content = ApplicationContent(
+        activities=[ContentActivity(name="가상 백엔드 과정", start="2025.01", end="2025.06", lines=["주문 API 개발"])]
+    )
+
+    facts = card_facts(content, DocumentType.RESUME)
+
+    assert (facts.facts, facts.periods) == ([], [])
+
+
+def test_digest_lists_activities() -> None:
+    detail = _sample()
+    assert detail.content is not None
+    activity = detail.content.activities[0]
+
+    digest = card_digest(_document(detail, DocumentType.RESUME), detail.content)
+
+    assert digest is not None
+    section = next(section for section in digest.sections if section.title == "교육, 활동")
+    [row] = section.rows
+    assert row.title == activity.name
+    assert row.cells == ["2025.01 ~ 2025.06", "가상 교육원", activity.lines[0]]
+    assert [quote.sentence for quote in row.quotes] == [activity.lines[0]]
+
+
+def test_blind_digest_drops_school_activity() -> None:
+    detail = _sample()
+    assert detail.content is not None
+    school = detail.content.activities[0].model_copy(update={"where": "가상대학교"})
+    content = detail.content.model_copy(update={"activities": [school]})
+    resume = _document(detail, DocumentType.RESUME)
+    resume = resume.model_copy(update={"text": resume.text.replace("가상 교육원", "가상대학교")})
+
+    blind = card_digest(resume, content, blind=True)
+
+    assert blind is not None and "교육, 활동" not in [section.title for section in blind.sections]
+    shown = card_digest(resume, content)
+    assert shown is not None and "교육, 활동" in [section.title for section in shown.sections]
