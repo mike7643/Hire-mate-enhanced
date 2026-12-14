@@ -3724,3 +3724,24 @@ def test_additional_pick_keeps_hr_owner_instead_of_defaulting_to_practical(
     }
     result = finalize(state)
     assert result["roles"][text] == InterviewerRole.HR
+
+
+def test_activity_periods_are_not_career(
+    sample_applicants: dict[str, ApplicantDetail], sample_posting: PostingContent, newcomer_analysis: CandidateAnalysis
+) -> None:
+    from hiremate_ai.agents.analysis.application.cards import activity_title
+    from hiremate_ai.agents.generation.interview.agent import _career_evident
+    from hiremate_ai.contract import ApplicationContent, ContentActivity
+
+    condition = "Java 또는 Kotlin 기반 서버 개발 경력 3년 이상"
+    gap = Gap("", REQUIRED, condition, "", criterion_id="Q-01", mode=FACT, title=condition)
+    club = ContentActivity(name="노을 4기", start="2020.01", end="2026.07")
+    drawn = _with_resume(sample_applicants["이도윤"], activity_title(club) + "\n- Java 서버 스터디를 운영했습니다.")
+    pdf = selection_state(drawn, sample_posting, newcomer_analysis)
+    cards = selection_state(
+        drawn.model_copy(update={"content": ApplicationContent(activities=[club])}), sample_posting, newcomer_analysis
+    )
+
+    # 같은 줄이라도 PDF 지원서에서는 기간으로 세고, 공통 칸 지원서의 교육, 활동 카드면 세지 않는다
+    assert _career_evident(gap, pdf)
+    assert not _career_evident(gap, cards)
