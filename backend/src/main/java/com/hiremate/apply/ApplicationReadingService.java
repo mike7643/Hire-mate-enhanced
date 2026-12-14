@@ -202,7 +202,7 @@ public class ApplicationReadingService {
             return null;
         }
         PdfText.Result result = PdfText.parse(upload.content());
-        files.add(new IntakeReadRequest.File(type, result.pages()));
+        files.add(new IntakeReadRequest.File(type, result.pages(), upload.content()));
         return result;
     }
 
