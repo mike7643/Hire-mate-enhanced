@@ -126,7 +126,12 @@ def build_review_graph(llm: LlmClient) -> CompiledStateGraph[ReviewState, Review
                 for document in documents
             ]
         readings, answers = await read_documents(
-            llm, documents, settings.application_concurrency, blind=context.posting.blind, cached=cached
+            llm,
+            documents,
+            settings.application_concurrency,
+            blind=context.posting.blind,
+            cached=cached,
+            content=context.applicant.content,
         )
         if stored:
             assert artifacts is not None and recipe is not None and context.company_id is not None

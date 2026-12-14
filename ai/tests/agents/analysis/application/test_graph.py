@@ -7,6 +7,7 @@ from application_context import (
     PREFERRED,
     TODAY,
     Script,
+    card_applicant,
     make_posting,
     make_rubric,
     scripted,
@@ -545,3 +546,20 @@ def test_notable_candidates_include_team_facts() -> None:
     quote = Quote(document=DocumentType.RESUME, sentence="팀이 정산 DB를 이관했다.")
     team = Fact(kind="PROJECT", statement="팀이 정산 DB를 이관했다", quotes=[quote])
     assert _notable_numbers([team]) == [1]
+
+
+async def test_review_uses_card_names(sample_posting: PostingContent) -> None:
+    applicant = card_applicant()
+    assert applicant.content is not None
+    llm = scripted(Script())
+
+    review = await review_of(llm, applicant, sample_posting)
+
+    names = {fact.experience for fact in review.facts}
+    assert {"한빛카드", "정산 배치 개편"} <= names
+    # 카드로 그린 이력서, 포트폴리오는 모델에게 읽기를 묻지 않는다
+    assert all(
+        "정산 배치 개편" not in call.user
+        for call in llm.calls
+        if call.output is not None and "Reading" in call.output.__name__
+    )
