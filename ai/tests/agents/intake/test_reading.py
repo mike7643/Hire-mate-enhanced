@@ -13,7 +13,7 @@ from hiremate_ai.agents.intake.reading import (
     read_files,
     split_line,
 )
-from hiremate_ai.agents.intake.types import FormSection, FormSpec, IntakeFile, IntakeReadRequest
+from hiremate_ai.agents.intake.types import FileType, FormSection, FormSpec, IntakeFile, IntakeReadRequest
 from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, NormalizedDocument, PdfPage
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
@@ -241,7 +241,9 @@ def test_intake_file_reads_base64_content() -> None:
     assert IntakeFile.model_validate({"type": "PORTFOLIO", "pages": []}).content is None
 
 
-def fixed_blocks(monkeypatch: pytest.MonkeyPatch, *blocks: tuple[str, int | None]) -> IntakeFile:
+def fixed_blocks(
+    monkeypatch: pytest.MonkeyPatch, *blocks: tuple[str, int | None], kind: FileType = "PORTFOLIO"
+) -> IntakeFile:
     """정제나 마크다운 없이 블록을 고정한다. 블록은 (글, 제목 단계)이고 모두 1쪽이다."""
     numbered = [Block(number, text, (1,), heading) for number, (text, heading) in enumerate(blocks, start=1)]
 
@@ -249,7 +251,7 @@ def fixed_blocks(monkeypatch: pytest.MonkeyPatch, *blocks: tuple[str, int | None
         return numbered
 
     monkeypatch.setattr(reading, "_blocks", fixed)
-    return IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="쪽 글")])
+    return IntakeFile(type=kind, pages=[PdfPage(number=1, text="쪽 글")])
 
 
 async def card_lines(file: IntakeFile, *lines: LineFill) -> list[str]:
@@ -387,3 +389,84 @@ async def test_without_content_markdown_is_not_used() -> None:
         raise AssertionError("PDF 원본이 없으면 부르지 않는다")
 
     await read_files(FakeLlm(Fill()), request(file), markdown=markdown)
+
+
+async def test_resume_projects_keep_model_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(
+        monkeypatch,
+        ("홍길동", 1),
+        ("경력", 2),
+        ("결제 서버 개선", 3),
+        ("작업 A 줄", None),
+        ("정산 배치 개선", 3),
+        ("작업 B 줄", None),
+        kind="RESUME",
+    )
+    assert await project_names(
+        file,
+        ProjectFill(name="결제 서버 개선", blocks=[3], lines=[LineFill(blocks=[4])]),
+        ProjectFill(name="정산 배치 개선", blocks=[5], lines=[LineFill(blocks=[6])]),
+    ) == ["결제 서버 개선", "정산 배치 개선"]
+
+
+async def test_two_projects_on_one_page_take_the_heading_above_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("별빛", 1), ("작업 글 줄", None), ("달빛", 1), ("다른 작업 줄", None))
+    assert await project_names(
+        file,
+        ProjectFill(name="별빛", lines=[LineFill(blocks=[2])]),
+        ProjectFill(name="달빛", lines=[LineFill(blocks=[4])]),
+    ) == ["별빛", "달빛"]
+
+
+async def test_project_title_is_found_across_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("별빛", 1), ("캐시 도입 주제", 2), ("배경 글 줄을 길게 적음", None))
+    monkeypatch.setattr(reading, "CHUNK_CHARS", 20)
+    llm = FakeLlm(Fill(), Fill(projects=[ProjectFill(name="배경", lines=[LineFill(blocks=[3])])]))
+
+    read = await read_files(llm, request(file))
+
+    assert len(llm.calls) == 2
+    assert [project.name for project in read.slots.projects] == ["별빛"]
+
+
+async def test_claimed_part_of_a_joined_line_is_split_and_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(
+        monkeypatch, ("가 카드", None), ("나 카드", None), ("앞 문장 조각", None), ("뒤 문장 조각", None)
+    )
+    llm = FakeLlm(
+        Fill(
+            projects=[
+                ProjectFill(name="가 카드", lines=[LineFill(blocks=[4])]),
+                ProjectFill(name="나 카드", lines=[LineFill(blocks=[3, 4], text="앞 문장 조각 뒤 문장 조각")]),
+            ]
+        )
+    )
+
+    read = await read_files(llm, request(file))
+
+    first, second = read.slots.projects
+    assert [line.text for line in first.lines] == ["뒤 문장 조각"]
+    assert [line.text for line in second.lines] == ["앞 문장 조각"]
+    assert read.notes[first.id].unsure == [(first.lines[0].id, "나 카드")]
+
+
+async def test_unsure_on_a_later_block_of_a_joined_line_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(
+        monkeypatch, ("가 카드", None), ("나 카드", None), ("앞 문장 조각", None), ("뒤 문장 조각", None)
+    )
+    llm = FakeLlm(
+        Fill(
+            projects=[
+                ProjectFill(
+                    name="가 카드",
+                    lines=[LineFill(blocks=[3, 4])],
+                    unsure=[UnsureLine(block=4, other="나 카드")],
+                )
+            ]
+        )
+    )
+
+    read = await read_files(llm, request(file))
+
+    (card,) = read.slots.projects
+    assert read.notes[card.id].unsure == [(card.lines[0].id, "나 카드")]

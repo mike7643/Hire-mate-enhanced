@@ -28,3 +28,17 @@ def test_image_placeholders_and_pages() -> None:
     blocks = markdown_blocks([(1, "[Image]\n\n가"), (2, "나\n\n[Image]")])
 
     assert [(block.text, block.page) for block in blocks] == [("가", 1), ("나", 2)]
+
+
+def test_inline_markup_and_tables_become_plain_text() -> None:
+    page = (
+        "## **결제 서버** 개선\n\n[저장소](https://example.com) 링크 \\#1\n\n"
+        "| 회사 | 기간 |\n| --- | :---: |\n| 가나 | 2021.03 |"
+    )
+
+    assert [(block.text, block.heading) for block in markdown_blocks([(1, page)])] == [
+        ("결제 서버 개선", 2),
+        ("저장소 링크 #1", None),
+        ("회사 | 기간", None),
+        ("가나 | 2021.03", None),
+    ]
