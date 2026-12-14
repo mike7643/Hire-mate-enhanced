@@ -28,7 +28,6 @@ from hiremate_ai.agents.analysis.application.present import to_analysis, to_cand
 from hiremate_ai.agents.analysis.application.reading import LetterReading
 from hiremate_ai.agents.analysis.application.service import match_criteria
 from hiremate_ai.agents.analysis.application.types import (
-    Actor,
     ApplicationReview,
     CriterionResult,
     EvaluationRules,
@@ -56,11 +55,7 @@ PERIOD = "한빛카드 결제플랫폼팀 2022.03 ~ 현재"
 MADE_UP = "결제 시스템 전체 아키텍처 설계를 혼자 주도했습니다."
 
 YUMIN_EXTRACT = ExtractedFacts(
-    facts=[
-        ExtractedFact(
-            kind="ACHIEVEMENT", statement="승인 서버 응답 시간을 절반으로 줄였다", actor="SELF", evidence=[LATENCY]
-        )
-    ],
+    facts=[ExtractedFact(kind="ACHIEVEMENT", statement="승인 서버 응답 시간을 절반으로 줄였다", evidence=[LATENCY])],
     periods=[
         ExtractedPeriod(company="한빛카드", role="결제플랫폼팀", kind="EMPLOYMENT", start="2022-03", evidence=[PERIOD])
     ],
@@ -549,5 +544,5 @@ async def test_metrics_come_from_the_applicant_ledger_once(
 
 def test_notable_candidates_include_team_facts() -> None:
     quote = Quote(document=DocumentType.RESUME, sentence="팀이 정산 DB를 이관했다.")
-    team = Fact(kind="PROJECT", statement="팀이 정산 DB를 이관했다", actor=Actor.TEAM, quotes=[quote])
+    team = Fact(kind="PROJECT", statement="팀이 정산 DB를 이관했다", quotes=[quote])
     assert _notable_numbers([team]) == [1]

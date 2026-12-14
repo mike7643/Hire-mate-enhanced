@@ -7,7 +7,7 @@ from neo4j import AsyncDriver
 from root_context import make_context, save_sample_profiles, sessions_of
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hiremate_ai.agents.analysis.application.types import Actor, ApplicationReview, Fact, Period, Quote
+from hiremate_ai.agents.analysis.application.types import ApplicationReview, Fact, Period, Quote
 from hiremate_ai.agents.root.ledger import Ledger
 from hiremate_ai.agents.root.toolkit import (
     NO_PROFILE,
@@ -435,11 +435,10 @@ def _review(row: CandidateRow, facts: list[Fact], **fields: Any) -> ApplicationR
     )
 
 
-def _fact(statement: str, actor: Actor) -> Fact:
+def _fact(statement: str) -> Fact:
     return Fact(
         kind="EXPERIENCE",
         statement=statement,
-        actor=actor,
         quotes=[Quote(document=DocumentType.RESUME, sentence=f"{statement}.")],
     )
 
@@ -458,9 +457,7 @@ def test_application_block_treats_team_facts_like_others(
         months=55,
         quote=Quote(document=DocumentType.RESUME, sentence="한빛카드 2022.03 ~ 현재"),
     )
-    review = _review(
-        row, [_fact("결제 API를 개발했다", Actor.SELF), _fact("팀이 정산 DB를 이관했다", Actor.TEAM)], periods=[period]
-    )
+    review = _review(row, [_fact("결제 API를 개발했다"), _fact("팀이 정산 DB를 이관했다")], periods=[period])
     ledger = Ledger()
 
     text = application_block(ledger, context, row, review)

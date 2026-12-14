@@ -7,7 +7,6 @@ import pytest
 from hiremate_ai.agents.analysis.application.present import criterion_lines
 from hiremate_ai.agents.analysis.application.router import get_store
 from hiremate_ai.agents.analysis.application.types import (
-    Actor,
     ApplicationReview,
     CriterionResult,
     Fact,
@@ -959,12 +958,9 @@ def newcomer_review(applicant: ApplicantDetail, *, readable: bool = True) -> App
     sdk = Fact(
         kind="PROJECT",
         statement="오픈소스 SDK 문서 기여",
-        actor=Actor.UNCLEAR,
         quotes=[Quote(document=resume, sentence=SDK)],
     )
-    api = Fact(
-        kind="PROJECT", statement="모의 결제 API 개발", actor=Actor.SELF, quotes=[Quote(document=resume, sentence=API)]
-    )
+    api = Fact(kind="PROJECT", statement="모의 결제 API 개발", quotes=[Quote(document=resume, sentence=API)])
     return ApplicationReview(
         version="test",
         input_hash="h",
@@ -1023,7 +1019,6 @@ def test_review_gaps_skip_fact_without_experience_sentence(sample_applicants: di
     only_feeling = Fact(
         kind="EXPERIENCE",
         statement="스타트업 근무",
-        actor=Actor.SELF,
         quotes=[Quote(document=DocumentType.COVER_LETTER, sentence="구독 회사에서 세 번의 여름을 보냈습니다.")],
     )
     review = review.model_copy(update={"facts": [only_feeling, *review.facts]})
@@ -1555,7 +1550,6 @@ def test_future_goal_is_not_a_completed_experience_but_achieved_goal_is_kept(
                     Fact(
                         kind="PROJECT",
                         statement=text,
-                        actor=Actor.UNCLEAR,
                         quotes=[Quote(document=DocumentType.COVER_LETTER, sentence=text)],
                     )
                     for text in (future, completed)

@@ -4,22 +4,21 @@ from uuid import uuid4
 from hiremate_ai.agents.analysis.application.highlight import Highlight, check_highlights, experience_lines, experiences
 from hiremate_ai.agents.analysis.application.judge import paragraphs, verification_claims
 from hiremate_ai.agents.analysis.application.review import Claim, claim_lines
-from hiremate_ai.agents.analysis.application.types import Actor, CriterionResult, Fact, Note, Quote
+from hiremate_ai.agents.analysis.application.types import CriterionResult, Fact, Note, Quote
 from hiremate_ai.contract import ApplicantDocument, CriterionCategory, CriterionType, DocumentType, Verdict
 
 
-def fact(statement: str, sentence: str, actor: Actor = Actor.SELF) -> Fact:
+def fact(statement: str, sentence: str) -> Fact:
     return Fact(
         kind="EXPERIENCE",
         statement=statement,
-        actor=actor,
         quotes=[Quote(document=DocumentType.PORTFOLIO, sentence=sentence)],
     )
 
 
 BUILD = fact("정산 배치를 작성했다", "정산 배치 코드를 작성했습니다.")
 TUNE = fact("배치 처리 시간을 줄였다", "쿼리를 나눠 처리 시간이 40분에서 12분으로 줄었습니다.")
-TEAM = fact("팀이 정산 시스템을 이관했다", "팀이 정산 시스템을 이관했습니다.", Actor.TEAM)
+TEAM = fact("팀이 정산 시스템을 이관했다", "팀이 정산 시스템을 이관했습니다.")
 
 
 def test_same_work_is_grouped_with_its_metric() -> None:
@@ -190,8 +189,8 @@ def test_dropped_measurement_condition_is_put_back() -> None:
 
 def test_team_work_is_not_annotated() -> None:
     # 본인이 했는지는 면접에서 가린다. 공동 작업 문단이어도 내용에 본인 역할 표시를 붙이지 않는다
-    rebuilt = fact("집계 배치를 다시 만들었다", "3명이 함께 재고 집계 배치를 다시 만들었습니다.", Actor.TEAM)
-    faster = fact("집계 시간을 줄였다", "집계 시간이 2시간에서 30분으로 줄었습니다.", Actor.UNCLEAR)
+    rebuilt = fact("집계 배치를 다시 만들었다", "3명이 함께 재고 집계 배치를 다시 만들었습니다.")
+    faster = fact("집계 시간을 줄였다", "집계 시간이 2시간에서 30분으로 줄었습니다.")
     item = Highlight(title="재고 집계 재구축", detail="집계 배치 재작성", metric="2시간 → 30분", sources=["F1", "F2"])
 
     [note] = check_highlights({1: rebuilt, 2: faster}, [item])

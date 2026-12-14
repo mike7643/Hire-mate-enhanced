@@ -335,7 +335,6 @@ def card_items() -> list[NewItem]:
             content="카드 결제 승인 이벤트 처리 모듈을 Kafka로 개발했다.",
             source="이력서",
             experience="카드 결제 시스템",
-            actor="SELF",
             action="DEVELOP",
             skills=("Kafka", "Java"),
             domains=("금융",),
@@ -345,7 +344,6 @@ def card_items() -> list[NewItem]:
             content="팀이 승인 서버를 운영했다.",
             source="이력서",
             experience="카드 결제  시스템",  # 공백만 다른 같은 이름
-            actor="TEAM",
             action="OPERATE",
             domains=("금융",),
         ),
@@ -354,7 +352,6 @@ def card_items() -> list[NewItem]:
             content="사내 배포 도구를 Python으로 만들었다.",
             source="포트폴리오",
             experience="사내 배포 도구",
-            actor="SELF",
             action="DEVELOP",
             skills=("Python",),
         ),
@@ -362,7 +359,7 @@ def card_items() -> list[NewItem]:
     ]
 
 
-async def test_links_claims_of_one_experience_with_actor_skills_and_domains(
+async def test_links_claims_of_one_experience_with_skills_and_domains(
     graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
@@ -371,11 +368,11 @@ async def test_links_claims_of_one_experience_with_actor_skills_and_domains(
 
     by_content = {item.content: item for item in profile.items}
     kafka = by_content["카드 결제 승인 이벤트 처리 모듈을 Kafka로 개발했다."]
-    assert (kafka.experience, kafka.actor, kafka.action) == ("카드 결제 시스템", "SELF", "DEVELOP")
+    assert (kafka.experience, kafka.action) == ("카드 결제 시스템", "DEVELOP")
     assert (kafka.skills, kafka.domains) == (("Java", "Kafka"), ("금융",))
     # 경험이 없는 기술 항목은 경험 노드 없이 기술만 가리킨다
     redis = by_content["Redis를 다룰 수 있다."]
-    assert (redis.experience, redis.actor, redis.skills) == (None, None, ("Redis",))
+    assert (redis.experience, redis.skills) == (None, ("Redis",))
     # 공백만 다른 이름은 같은 경험이다. 경험은 그 지원서에 달린다
     assert await count(graph, "(:ApplicationProfile)-[:HAS_EXPERIENCE]->(:Experience)") == 2
     assert await count(graph, "(:Claim)-[:ABOUT_EXPERIENCE]->(:Experience {title: '카드 결제 시스템'})") == 2
@@ -384,14 +381,14 @@ async def test_links_claims_of_one_experience_with_actor_skills_and_domains(
 async def test_graph_tells_same_experience_from_separate_ones(
     graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
-    """관계 검색이 쓸 모양: 같은 경험 안에서 금융 분야와 본인이 쓴 기술이 이어지는지 따라갈 수 있다."""
+    """관계 검색이 쓸 모양: 같은 경험 안에서 금융 분야와 쓴 기술이 이어지는지 따라갈 수 있다."""
     await save_sample(graph, sample_company, sample_applicants["정유민"], card_items())
     same_experience = (
         "(:Domain {name: '금융'})<-[:IN_DOMAIN]-(:Claim)-[:ABOUT_EXPERIENCE]->(:Experience)"
-        "<-[:ABOUT_EXPERIENCE]-(:Claim {actor: 'SELF'})-[:USES_SKILL]->(:Skill {name: '%s'})"
+        "<-[:ABOUT_EXPERIENCE]-(:Claim)-[:USES_SKILL]->(:Skill {name: '%s'})"
     )
 
-    # Kafka는 금융 경험(카드 결제 시스템)에서 본인이 썼고, Python은 다른 경험(사내 배포 도구)에서 썼다
+    # Kafka는 금융 경험(카드 결제 시스템)에서 썼고, Python은 다른 경험(사내 배포 도구)에서 썼다
     assert await count(graph, same_experience % "Kafka") > 0
     assert await count(graph, same_experience % "Python") == 0
 
@@ -477,7 +474,6 @@ async def test_import_keeps_ids_and_times_and_is_repeatable(graph: AsyncDriver) 
                 stage_id=None,
                 created_at=created,
                 experience="한빛카드",
-                actor="SELF",
                 action="DEVELOP",
                 skills=("Java", "Kafka"),
                 domains=("금융",),

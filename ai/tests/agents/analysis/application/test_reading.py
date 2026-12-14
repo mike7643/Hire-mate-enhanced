@@ -32,7 +32,7 @@ def document(kind: DocumentType, text: str) -> ApplicantDocument:
 
 LETTER = document(DocumentType.COVER_LETTER, f"1. 지원 동기\n{MOTIVE}\n2. 경험\n{API}")
 PORTFOLIO = document(DocumentType.PORTFOLIO, f"주문 조회 개선\n{CACHE}")
-FACT = ExtractedFact(kind="EXPERIENCE", statement="결제 승인 API를 개발했다.", actor="SELF", evidence=[API])
+FACT = ExtractedFact(kind="EXPERIENCE", statement="결제 승인 API를 개발했다.", evidence=[API])
 
 
 class LengthFinishReasonError(Exception):

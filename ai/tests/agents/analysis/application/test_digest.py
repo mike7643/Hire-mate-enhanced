@@ -3,6 +3,8 @@
 from uuid import uuid4
 
 from hiremate_ai.agents.analysis.application.digest import (
+    PORTFOLIO_RULES,
+    RESUME_RULES,
     PortfolioDigest,
     ResumeDigest,
     portfolio_digest,
@@ -148,3 +150,7 @@ def test_separate_results_are_preserved_without_splitting_legacy_text() -> None:
 
     assert resume_digest(RESUME, resume).sections[0].rows[0].cells[2] == "오류율 2% → 0.3%\nJava 기반 개선"
     assert resume_digest(RESUME, legacy).sections[0].rows[0].cells[2] == "오류율 2%; 확인 필요"
+
+
+def test_rules_do_not_filter_team() -> None:
+    assert "본인 역할만" not in RESUME_RULES and "본인 역할만" not in PORTFOLIO_RULES

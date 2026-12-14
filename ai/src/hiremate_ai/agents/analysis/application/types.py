@@ -6,7 +6,6 @@
 - 분석 결과 원본: ApplicationReview. ai.application_reviews에 그대로 저장하고, backend에 돌려주는 값은 여기서 만든다.
 """
 
-from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
@@ -84,12 +83,6 @@ class _Record(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
-class Actor(StrEnum):
-    SELF = "SELF"  # 본인이 직접 했다
-    TEAM = "TEAM"  # 팀 · 조직의 성과다
-    UNCLEAR = "UNCLEAR"
-
-
 VERDICT_LABEL = {
     Verdict.MET: "충족",
     Verdict.PARTIAL: "부분 충족",
@@ -108,7 +101,6 @@ class Quote(_Record):
 class Fact(_Record):
     kind: str  # EXPERIENCE, PROJECT, SKILL, CERTIFICATE, ACHIEVEMENT, ACTIVITY, EDUCATION
     statement: str
-    actor: Actor
     quotes: list[Quote]
     supported: bool = True  # 검토에서 근거가 주장을 받쳐 주지 않으면 False
     # 프로필 그래프에서 사실끼리 잇는 값. 서류에서 확인된 것만 남긴다 (extract.merge)
@@ -156,7 +148,6 @@ class CriterionResult(_Record):
     verdict: Verdict
     reason: str
     relevance: str = ""
-    role: Actor | None = None
     scope: str = ""
     satisfied_parts: list[str] = []
     unsatisfied_parts: list[str] = []

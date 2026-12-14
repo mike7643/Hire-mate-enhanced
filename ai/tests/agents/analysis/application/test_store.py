@@ -135,3 +135,30 @@ async def test_reviews_saved_in_an_older_shape_are_analyzed_again(
         )
         is None
     )
+
+
+def test_old_review_with_actor_loads() -> None:
+    # 본인 여부를 빼기 전에 저장한 분석에는 actor, role이 남아 있다. 읽을 때 무시한다
+    old = {
+        "version": "old",
+        "input_hash": "h",
+        "application_id": "3f6b1c2e-8a4d-4f1e-9b7a-1d2c3e4f5a60",
+        "readable": True,
+        "facts": [{"kind": "PROJECT", "statement": "API 개발", "actor": "TEAM", "quotes": []}],
+        "criteria": [
+            {
+                "criterion_id": "Q-01",
+                "category": "QUALIFICATION",
+                "text": "Java",
+                "important": False,
+                "criterion_type": "SINGLE",
+                "verdict": "MET",
+                "reason": "r",
+                "role": "SELF",
+            }
+        ],
+    }
+    review = ApplicationReview.model_validate(old)
+    assert review.facts[0].statement == "API 개발"
+    assert "actor" not in type(review.facts[0]).model_fields
+    assert "role" not in type(review.criteria[0]).model_fields
