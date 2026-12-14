@@ -226,6 +226,13 @@ def check_talents(review: ApplicationReview, talents: list[Talent], judgments: l
             continue
         statement, quote = found[0]
         level = TalentLevel.LOW if judgment.level is TalentLevel.UNKNOWN else judgment.level
+        if level is TalentLevel.HIGH and not any(
+            number.strip().upper().startswith("F")
+            for number in judgment.sources
+            if _source(review, number.strip().upper())
+        ):
+            # HIGH는 서류 사실(F)이 받쳐야 한다. 자기소개서 요약(S)은 모델이 쓴 요약이라 MID까지만 둔다
+            level = TalentLevel.MID
         reason = judgment.reason.strip()
         evidence = " ".join(judgment.evidence.split()) or statement
         items.append(

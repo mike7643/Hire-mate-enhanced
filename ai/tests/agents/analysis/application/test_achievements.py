@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from hiremate_ai.agents.analysis.application.achievements import (
+    LEDGER_RULES,
     Entry,
     accept,
     achievement_claims,
@@ -52,7 +53,6 @@ def entry(**update: object) -> Entry:
         quotes=[SEARCH],
         action="하이브리드 검색",
         condition="120문항 기준",
-        owner="SELF",
         criteria=["P-01", "P-02"],
     )
     return base.model_copy(update=update)
@@ -96,7 +96,6 @@ def test_accepted_achievement_is_shown_as_what_before_after_and_condition() -> N
         },
         {"improved": False},  # 모델이 나빠진 수치로 본 성과
         {"estimated": True},
-        {"owner": "TEAM"},  # 다른 팀원 · 팀 전체의 결과
         {"mixed": True},  # 본인 조치 밖의 효과가 섞였다고 밝힌 수치
         {"after": "89%"},  # 원문 문장에 없는 값
         {"quotes": ["원문에 없는 문장입니다."]},
@@ -194,3 +193,12 @@ def test_verification_sees_the_action_sentence_from_another_paragraph() -> None:
 
     assert [quote.sentence for quote in claim.quotes][-1] == "문서를 조항 단위로 나누고 하이브리드 검색을 적용했습니다."
     assert "## 구조" in claim.context and "## 결과" in claim.context
+
+
+def test_team_result_enters_the_ledger() -> None:
+    # 본인이 했는지 팀이 했는지는 면접에서 가린다. 원문에 전후 값이 있으면 팀 성과도 장부에 남긴다
+    assert "owner" not in Entry.model_fields
+    team = Entry.model_validate({**entry().model_dump(), "owner": "TEAM"})
+
+    assert [kept.id for kept in accept([team], [PORTFOLIO], {"P-01"})] == ["R1"]
+    assert "owner" not in LEDGER_RULES

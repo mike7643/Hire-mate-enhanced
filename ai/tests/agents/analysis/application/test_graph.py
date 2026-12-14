@@ -513,7 +513,6 @@ async def test_metrics_come_from_the_applicant_ledger_once(
         before="180ms",
         after="90ms",
         quotes=[LATENCY],
-        owner="SELF",
         criteria=linked,
     )
     script = Script(
