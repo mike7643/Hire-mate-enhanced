@@ -729,9 +729,9 @@ class PostingTests extends IntegrationTest {
         JsonNode applied = json(expect(hr.post(base + "/suggestion/apply", null), 200));
         JsonNode form = applied.path("applicationForm");
         assertThat(form.path("files").asString()).isEqualTo("REQUIRED");
-        assertThat(form.path("sections").get(3).path("kind").asString()).isEqualTo("CERTIFICATE");
-        assertThat(form.path("sections").get(3).path("enabled").asBoolean()).isTrue();
-        assertThat(form.path("sections").get(3).path("required").asBoolean()).isTrue();
+        assertThat(form.path("sections").get(4).path("kind").asString()).isEqualTo("CERTIFICATE");
+        assertThat(form.path("sections").get(4).path("enabled").asBoolean()).isTrue();
+        assertThat(form.path("sections").get(4).path("required").asBoolean()).isTrue();
         assertThat(documentRows(applied.path("documents")))
                 .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true");
     }
@@ -774,6 +774,7 @@ class PostingTests extends IntegrationTest {
                 Map.of("kind", "CAREER", "enabled", true, "required", false, "skills", false),
                 Map.of("kind", "PROJECT", "enabled", true, "required", false, "skills", true),
                 Map.of("kind", "EDUCATION", "enabled", education, "required", false, "skills", false),
+                Map.of("kind", "ACTIVITY", "enabled", true, "required", false, "skills", false),
                 Map.of("kind", "CERTIFICATE", "enabled", true, "required", false, "skills", false)),
                 "files", files, "questions", List.of(questions));
     }
