@@ -415,7 +415,7 @@ class StubRootAgent implements RootAgent {
 
     private static ApplicantDetail detail(ChatContext context, CandidateRow row) {
         List<ApplicantDocument> documents = context.documents().getOrDefault(row.applicationId(), List.of());
-        return new ApplicantDetail(null, "", null, documents);
+        return new ApplicantDetail(null, "", null, documents, null);
     }
 
     private static String career(CandidateRow row) {
