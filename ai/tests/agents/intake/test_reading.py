@@ -284,3 +284,62 @@ async def test_heading_and_label_blocks_are_not_lines(monkeypatch: pytest.Monkey
     file = fixed_blocks(monkeypatch, ("쪽 글", None), ("캐시 도입", 2), ("결과", None), ("조회 지연을 줄임", None))
     lines = [LineFill(blocks=[2]), LineFill(blocks=[3]), LineFill(blocks=[4])]
     assert await card_lines(file, *lines) == ["조회 지연을 줄임"]
+
+
+TOPICS = (
+    ("별빛", 1),
+    ("Project - 1", 3),
+    ("캐시 도입으로 조회 지연 해결", 2),
+    ("배경 글 줄", None),
+    ("인증 흐름 정리", 2),
+    ("작업 글 줄", None),
+)
+
+
+async def project_names(file: IntakeFile, *fills: ProjectFill) -> list[str]:
+    read = await read_files(FakeLlm(Fill(projects=list(fills))), request(file))
+    return [project.name for project in read.slots.projects]
+
+
+async def test_project_name_comes_from_top_heading(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *TOPICS)
+    fill = ProjectFill(name="Project - 1", blocks=[2], lines=[LineFill(blocks=[4])])
+    assert await project_names(file, fill) == ["별빛"]
+
+
+async def test_each_topic_is_its_own_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *TOPICS)
+    assert await project_names(
+        file,
+        ProjectFill(name="Project - 1", topic_block=3, lines=[LineFill(blocks=[4])]),
+        ProjectFill(name="Project - 1", topic_block=5, lines=[LineFill(blocks=[6])]),
+    ) == ["별빛 / 캐시 도입으로 조회 지연 해결", "별빛 / 인증 흐름 정리"]
+
+
+async def test_topic_must_be_another_heading(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *TOPICS)
+    assert await project_names(file, ProjectFill(name="별빛", topic_block=4, lines=[LineFill(blocks=[6])])) == ["별빛"]
+    assert await project_names(file, ProjectFill(name="별빛", topic_block=1, lines=[LineFill(blocks=[6])])) == ["별빛"]
+
+
+async def test_without_headings_model_name_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("별빛 서비스", None), ("작업 글 줄", None))
+    assert await project_names(file, ProjectFill(name="별빛 서비스", lines=[LineFill(blocks=[2])])) == ["별빛 서비스"]
+    assert await project_names(file, ProjectFill(name="없는 이름", lines=[LineFill(blocks=[2])])) == []
+
+
+async def test_long_topic_is_trimmed_to_name_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("별빛", 1), ("가" * 150, 2), ("작업 글 줄", None))
+    (name,) = await project_names(file, ProjectFill(name="별빛", topic_block=2, lines=[LineFill(blocks=[3])]))
+    assert len(name) == 100 and name.startswith("별빛 / 가")
+
+
+async def test_prompt_marks_headings(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *TOPICS)
+
+    def check(call: LlmCall) -> Fill:
+        assert "[1] (제목1) 별빛\n[2] (제목3) Project - 1" in call.user
+        assert "[4] 배경 글 줄" in call.user
+        return Fill()
+
+    await read_files(FakeLlm(check), request(file))

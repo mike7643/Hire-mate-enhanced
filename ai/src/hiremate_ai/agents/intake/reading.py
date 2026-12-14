@@ -131,6 +131,9 @@ class ProjectFill(BaseModel):
     blocks: list[int] = Field(default_factory=list, description="프로젝트 이름, 소속, 기간이 적힌 블록 번호")
     lines: list[LineFill] = Field(default_factory=list, description=f"이 프로젝트에서 {_LINES}")
     skills: list[str] = Field(default_factory=list, description="쓴 기술과 도구 이름. 원문 글 그대로")
+    topic_block: int | None = Field(
+        default=None, description="이 카드가 다루는 문제 해결 주제의 제목 블록 번호. 없으면 비운다"
+    )
     unsure: list[UnsureLine] = Field(default_factory=list)
 
 
@@ -157,12 +160,19 @@ class Fill(BaseModel):
 
 
 _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 지원서 칸을 채우는 도우미다.
-문서는 번호가 붙은 블록으로 주어진다. 카드마다 이름과 기간 같은 값은 원문 글을 그대로 옮기고,
-한 일은 블록 번호로만 답한다. 글을 고쳐 쓰거나 요약하거나 원문에 없는 값을 만들지 않는다.
+문서는 번호가 붙은 블록으로 주어지고, 제목 블록에는 (제목1)처럼 단계가 붙는다. 카드마다 이름과 기간 같은 값은
+원문 글을 그대로 옮기고, 줄(lines)은 블록 번호로 답한다. 줄의 text에서는 띄어쓰기만 바로잡을 수 있다.
+그 밖에는 글을 고쳐 쓰거나 요약하거나 원문에 없는 값을 만들지 않는다.
 
 - careers: 회사에 다닌 경력. 인턴과 계약직도 포함한다.
 - projects: 프로젝트. 회사 안 프로젝트도 따로 적는다. 한 블록이 경력과 프로젝트 양쪽에 들어가도 된다.
 - education: 학력. certificates: 자격, 면허, 어학 시험.
+- 포트폴리오는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로 쓰인 경우가 많다.
+  주제 하나를 카드 하나로 적고, 주제 제목 블록 번호를 topic_block에 적는다.
+- lines에는 한 일뿐 아니라 배경, 원인이나 문제, 고려 대안, 결과와 수치가 적힌 블록을 원문 순서대로 넣는다.
+  소제목 낱말만 있는 블록과 그림 속 라벨 조각은 넣지 않는다.
+- 줄바꿈으로 잘린 한 문장은 이웃한 블록 번호를 함께 적어 한 줄로 만든다. text에는 그 글을 띄어쓰기만 바로잡아 적고,
+  낱말을 바꾸거나 더하거나 빼지 않는다.
 - 요청받은 칸만 채운다: {{sections}}.
 - 한 일 줄이 어느 카드의 일인지 애매하면 가장 가까운 카드에 넣고 unsure에 그 블록 번호와 다른 후보 카드 이름을 적는다.
 - 나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 어느 칸에도 넣지 않는다.
@@ -200,7 +210,7 @@ async def read_files(
                 system=_SYSTEM.format(sections=_sections(request.form)),
                 user=data_block(
                     "document",
-                    "\n".join(f"[{block.number}] {block.text}" for block in chunk),
+                    "\n".join(_shown(block) for block in chunk),
                     type=file.type,
                     label=FILE_LABELS[file.type],
                 ),
@@ -483,7 +493,7 @@ class _Builder:
         self._unsure(card, fill.unsure, blocks, text)
 
     def _project(self, document: FileType, fill: ProjectFill, blocks: dict[int, Block], text: str) -> None:
-        name = self._value(fill.name, text, MAX_NAME)
+        name = self._project_name(fill, blocks) or self._value(fill.name, text, MAX_NAME)
         found = self._card("projects", document, name) if name else None
         if found is None or name is None:
             return
@@ -501,6 +511,37 @@ class _Builder:
         self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
         self._lines("projects", document, card, fill.lines, blocks)
         self._unsure(card, fill.unsure, blocks, text)
+
+    def _project_name(self, fill: ProjectFill, blocks: dict[int, Block]) -> str | None:
+        """카드가 시작하는 쪽의 가장 높은 단계 제목을 이름으로, 주제 제목이 있으면 '이름 / 주제'로 둔다.
+
+        모델이 고른 이름은 쪽 배지 글(Project - 1) 같은 것일 수 있어 제목이 있는 쪽에서는 쓰지 않는다.
+        제목이 없으면 None을 돌려 모델 이름을 원문과 맞춰 쓰게 한다.
+        """
+        numbers = [*fill.blocks, *(number for line in fill.lines for number in line.blocks)]
+        if fill.topic_block is not None:
+            numbers.append(fill.topic_block)
+        pages = [page for number in numbers if number in blocks for page in blocks[number].pages]
+        if not pages:
+            return None
+        first = min(pages)
+        headings = [
+            block
+            for block in blocks.values()
+            if block.heading is not None and first in block.pages and not personal_fact(block.text, blind=self._blind)
+        ]
+        if not headings:
+            return None
+        title = " ".join(min(headings, key=lambda block: (block.heading or 0, block.number)).text.split())
+        topic = blocks.get(fill.topic_block) if fill.topic_block is not None else None
+        if (
+            topic is not None
+            and topic.heading is not None
+            and compact(topic.text) != compact(title)
+            and not personal_fact(topic.text, blind=self._blind)
+        ):
+            return f"{title} / {' '.join(topic.text.split())}"[:MAX_NAME].rstrip()
+        return title[:MAX_NAME].rstrip()
 
     def _education(self, document: FileType, fill: EducationFill, blocks: dict[int, Block], text: str) -> None:
         name = self._value(fill.school, text, MAX_NAME)
@@ -528,6 +569,12 @@ class _Builder:
             card["date"] = month.value
         card.setdefault("date", None)
         self._pages(card, fill.blocks, blocks)
+
+
+def _shown(block: Block) -> str:
+    """모델에게 보이는 블록 한 줄. 제목이면 단계를 붙인다."""
+    mark = f"(제목{block.heading}) " if block.heading is not None else ""
+    return f"[{block.number}] {mark}{block.text}"
 
 
 def _line_groups(fill: LineFill) -> list[tuple[list[int], str | None]]:
