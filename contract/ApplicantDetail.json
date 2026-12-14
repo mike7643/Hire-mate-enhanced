@@ -19,7 +19,7 @@
       "fileId": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e10",
       "fileName": "정유민_이력서.pdf",
       "size": 182344,
-      "text": "한빛카드 결제플랫폼팀 2022.03 ~ 현재\n카드 결제 승인 · 정산 API를 Java와 Spring Boot로 개발했습니다."
+      "text": "이력서\n경력\n한빛카드 · 결제플랫폼팀 · 2022.03 ~ 재직 중\n- 카드 결제 승인 API를 Java와 Spring Boot로 개발했습니다."
     },
     {
       "type": "COVER_LETTER",
@@ -27,6 +27,62 @@
       "fileName": "자기소개서",
       "size": 0,
       "text": "자기소개서\n가장 어려웠던 문제와 해결 과정\n정산 배치 지연을 줄이기 위해 팀과 함께 처리 구조를 바꿨습니다."
+    },
+    {
+      "type": "PORTFOLIO",
+      "fileId": "6d5e4f3a-2b1c-4d0e-9f8a-7b6c5d4e3f21",
+      "fileName": "정유민_포트폴리오.pdf",
+      "size": 243100,
+      "text": "포트폴리오\n프로젝트\n정산 배치 개편 · 2024.01 ~ 2024.06\n소속: 한빛카드\n- 정산 배치를 Kafka 이벤트로 나눠 처리 시간을 40분에서 12분으로 줄였습니다.\n기술 · 도구: Kafka"
     }
-  ]
+  ],
+  "content": {
+    "careers": [
+      {
+        "company": "한빛카드",
+        "role": "결제플랫폼팀",
+        "start": "2022.03",
+        "end": null,
+        "lines": [
+          "카드 결제 승인 API를 Java와 Spring Boot로 개발했습니다."
+        ],
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
+    "projects": [
+      {
+        "name": "정산 배치 개편",
+        "where": "한빛카드",
+        "start": "2024.01",
+        "end": "2024.06",
+        "team": null,
+        "lines": [
+          "정산 배치를 Kafka 이벤트로 나눠 처리 시간을 40분에서 12분으로 줄였습니다."
+        ],
+        "skills": [
+          "Kafka"
+        ],
+        "source": {
+          "kind": "PORTFOLIO",
+          "pages": [
+            2
+          ]
+        }
+      }
+    ],
+    "education": [],
+    "certificates": [],
+    "answers": [
+      {
+        "questionId": "q1",
+        "question": "가장 어려웠던 문제와 해결 과정",
+        "text": "정산 배치 지연을 줄이기 위해 팀과 함께 처리 구조를 바꿨습니다."
+      }
+    ]
+  }
 }

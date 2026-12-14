@@ -190,13 +190,75 @@ class ApplicantDocument(ContractModel):
     text: str
 
 
+class CardSource(ContractModel):
+    """지원서 카드 하나의 출처 (apply.CardSource). 지원자가 직접 쓰거나 고친 카드는 출처가 없다."""
+
+    kind: Literal["RESUME", "PORTFOLIO", "CHAT"]
+    pages: list[int] = Field(default_factory=list)
+
+
+class ContentCareer(ContractModel):
+    company: str
+    role: str | None = None
+    start: str | None = None  # YYYY.MM
+    end: str | None = None  # 비면 재직 중
+    lines: list[str] = Field(default_factory=list)
+    source: CardSource | None = None
+
+
+class ContentProject(ContractModel):
+    name: str
+    where: str | None = None
+    start: str | None = None
+    end: str | None = None
+    team: str | None = None
+    lines: list[str] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    source: CardSource | None = None
+
+
+class ContentEducation(ContractModel):
+    school: str
+    major: str | None = None
+    degree: str | None = None
+    start: str | None = None
+    end: str | None = None
+    source: CardSource | None = None
+
+
+class ContentCertificate(ContractModel):
+    name: str
+    date: str | None = None
+    source: CardSource | None = None
+
+
+class ContentAnswer(ContractModel):
+    question_id: str
+    question: str
+    text: str
+
+
+class ApplicationContent(ContractModel):
+    """지원자가 검토하고 고쳐서 제출한 공통 칸 지원서 (apply.ApplicationContent). 지원서의 원본이다.
+
+    backend가 이 카드로 이력서, 포트폴리오, 자기소개서 서류를 그린다. 문항 답은 자기소개서 서류로 읽는다.
+    """
+
+    careers: list[ContentCareer] = Field(default_factory=list)
+    projects: list[ContentProject] = Field(default_factory=list)
+    education: list[ContentEducation] = Field(default_factory=list)
+    certificates: list[ContentCertificate] = Field(default_factory=list)
+    answers: list[ContentAnswer] = Field(default_factory=list)
+
+
 class ApplicantDetail(ContractModel):
-    """지원서 전체 (apply.ApplicantDetail)."""
+    """지원서 전체 (apply.ApplicantDetail). content는 공통 칸 지원서의 카드이고 PDF 지원서는 None이다."""
 
     info: ApplicantInfo
     phone: str
     certificates: str | None
     documents: list[ApplicantDocument]
+    content: ApplicationContent | None = None
 
 
 class PostingRole(ContractModel):
