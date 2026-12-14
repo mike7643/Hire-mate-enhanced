@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.analysis.application.ask import ask, truncated
+from hiremate_ai.agents.analysis.application.cards import card_digest, card_facts
 from hiremate_ai.agents.analysis.application.digest import (
     PORTFOLIO_RULES,
     RESUME_RULES,
@@ -34,12 +35,16 @@ from hiremate_ai.agents.analysis.application.extract import (
     summarize,
 )
 from hiremate_ai.agents.analysis.application.types import DocumentDigest, DocumentSection
-from hiremate_ai.contract import ApplicantDocument, DocumentType
+from hiremate_ai.contract import ApplicantDocument, ApplicationContent, DocumentType
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, document_block
 from hiremate_ai.llm.recipe import analysis_recipe, fingerprint
 
 READING_VERSION = "document-reading-2"
+# 카드로 서류를 읽는 규칙(cards.py)의 버전. 바꾸면 저장한 읽기 답을 다시 만든다
+CARD_READING_VERSION = "cards-1"
+# 지원자가 제출한 카드로 그린 서류. 자기소개서(문항 답)는 글이라 모델이 읽는다
+CARD_DOCUMENTS = (DocumentType.RESUME, DocumentType.PORTFOLIO)
 
 
 class DocumentReading(BaseModel):
@@ -135,6 +140,7 @@ def reading_recipe(llm: LlmClient) -> str | None:
     return fingerprint(
         {
             "version": READING_VERSION,
+            "cards": CARD_READING_VERSION,
             "llm": recipe,
             "systems": {kind.value: found.system for kind, found in _KINDS.items()},
             "schemas": {kind.value: found.output.model_json_schema() for kind, found in _KINDS.items()},
@@ -150,10 +156,14 @@ async def read_documents(
     *,
     blind: bool = False,
     cached: Sequence[DocumentReading | None] | None = None,
+    content: ApplicationContent | None = None,
 ) -> tuple[list[Reading], list[DocumentReading | None]]:
     """서류마다 한 번씩, 동시에 concurrency개까지 묻는다. (거른 결과, 저장할 답)을 documents 순서로 돌려준다.
 
     cached에 저장한 답이 있으면 그 서류는 묻지 않는다. 잘려서 따로 받은 서류는 저장할 답이 없다(None).
+    content(공통 칸 지원서)가 있으면 이력서, 포트폴리오는 지원자가 제출한 카드가 원본이라 모델에게 묻지 않고
+    저장한 답도 쓰지 않는다. 카드로 만든 사실과 정리를 돌려주고, 저장할 답은 같은 사실과 기간을 담은 읽기 답이다
+    (AI Chat의 서류 검토가 다시 쓴다).
     """
     gate = asyncio.Semaphore(concurrency)
     previous = list(cached) if cached is not None else [None] * len(documents)
@@ -161,6 +171,8 @@ async def read_documents(
         raise ValueError("읽기 결과와 문서 수가 다르다")
 
     async def one(document: ApplicantDocument, saved: DocumentReading | None) -> tuple[Reading, DocumentReading | None]:
+        if content is not None and document.type in CARD_DOCUMENTS:
+            return read_cards(document, content)
         if saved is not None:
             return settle(document, saved, blind=blind), saved
         async with gate:
@@ -168,6 +180,13 @@ async def read_documents(
 
     pairs = await asyncio.gather(*(one(document, saved) for document, saved in zip(documents, previous, strict=True)))
     return [reading for reading, _ in pairs], [answer for _, answer in pairs]
+
+
+def read_cards(document: ApplicantDocument, content: ApplicationContent) -> tuple[Reading, DocumentReading]:
+    """카드로 그린 서류 하나를 모델 없이 읽는다. (거른 결과, 저장할 답)이다."""
+    extracted = card_facts(content, document.type)
+    answer = reading_type(document)(facts=extracted.facts, periods=extracted.periods)
+    return Reading(extracted, digest=card_digest(document, content)), answer
 
 
 async def _read(llm: LlmClient, document: ApplicantDocument, blind: bool) -> tuple[Reading, DocumentReading | None]:

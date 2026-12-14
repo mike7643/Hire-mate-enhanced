@@ -2,7 +2,10 @@
 
 from uuid import uuid4
 
+from application_context import card_applicant
+
 from hiremate_ai.agents.analysis.application.ask import ATTEMPTS
+from hiremate_ai.agents.analysis.application.cards import card_facts
 from hiremate_ai.agents.analysis.application.digest import PortfolioDigest, _Project
 from hiremate_ai.agents.analysis.application.extract import (
     ExtractedFact,
@@ -89,3 +92,60 @@ async def test_saved_reading_is_used_without_asking() -> None:
     assert llm.calls == []
     assert reading.extracted.facts == [FACT] and answer == saved
     assert reading_type(resume) is ResumeReading
+
+
+async def test_card_documents_skip_model() -> None:
+    applicant = card_applicant()
+    cards = [document for document in applicant.documents if document.type != DocumentType.COVER_LETTER]
+
+    readings, answers = await read_documents(FakeLlm(), cards, 2, content=applicant.content)
+
+    assert [reading.digest is not None for reading in readings] == [True, True]
+    lines = [fact.statement for reading in readings for fact in reading.extracted.facts if fact.kind != "SKILL"]
+    assert applicant.content is not None
+    assert lines == [*applicant.content.careers[0].lines, *applicant.content.projects[0].lines]
+    assert all(answer is not None for answer in answers)
+
+
+async def test_cover_letter_still_asks_model_with_cards() -> None:
+    applicant = card_applicant()
+    llm = FakeLlm(LetterReading())
+
+    await read_documents(llm, applicant.documents, 2, content=applicant.content)
+
+    assert [call.output for call in llm.calls] == [LetterReading]
+
+
+async def test_card_reading_ignores_saved_answers() -> None:
+    # 카드가 원본이다. 예전에 모델이 읽은 답이 남아 있어도 카드로 다시 만든다
+    applicant = card_applicant()
+    [resume] = [document for document in applicant.documents if document.type == DocumentType.RESUME]
+    stale = ResumeReading(facts=[FACT])
+
+    [reading], _ = await read_documents(FakeLlm(), [resume], 1, cached=[stale], content=applicant.content)
+
+    assert FACT.statement not in [fact.statement for fact in reading.extracted.facts]
+
+
+async def test_card_answer_is_saved_shape() -> None:
+    applicant = card_applicant()
+    assert applicant.content is not None
+    cards = [document for document in applicant.documents if document.type != DocumentType.COVER_LETTER]
+
+    _, answers = await read_documents(FakeLlm(), cards, 2, content=applicant.content)
+
+    resume, portfolio = answers
+    assert isinstance(resume, ResumeReading) and isinstance(portfolio, PortfolioReading)
+    assert resume.facts == card_facts(applicant.content, DocumentType.RESUME).facts
+    assert portfolio.periods == card_facts(applicant.content, DocumentType.PORTFOLIO).periods
+
+
+async def test_portfolio_only_content() -> None:
+    applicant = card_applicant()
+    assert applicant.content is not None
+    content = applicant.content.model_copy(update={"careers": []})
+    [portfolio] = [document for document in applicant.documents if document.type == DocumentType.PORTFOLIO]
+
+    [reading], _ = await read_documents(FakeLlm(), [portfolio], 1, content=content)
+
+    assert reading.extracted.facts and reading.digest is not None
