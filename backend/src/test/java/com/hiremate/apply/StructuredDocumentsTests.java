@@ -2,6 +2,7 @@ package com.hiremate.apply;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.hiremate.apply.ApplicationContent.Activity;
 import com.hiremate.apply.ApplicationContent.Career;
 import com.hiremate.apply.ApplicationContent.Project;
 import com.hiremate.posting.ApplicationFormSpec;
@@ -98,5 +99,28 @@ class StructuredDocumentsTests {
 
         assertThat(StructuredDocuments.coverLetter(UUID.randomUUID(), content).orElseThrow().readingText())
                 .isEqualTo("자기소개서\n지원 동기\n결제 도메인에서 일하고 싶습니다.");
+    }
+
+    @Test
+    @DisplayName("교육, 활동은 학력 다음에 이름, 기관, 기간을 제목으로, 내용을 목록으로 그린다. 포트폴리오에서 온 카드도 이력서에 그린다")
+    void rendersActivitiesAfterEducation() {
+        ApplicationContent content = new ApplicationContent(List.of(), List.of(),
+                List.of(new ApplicationContent.Education("한빛대학교", null, null, null, null, null)),
+                List.of(new Activity("가상 백엔드 과정", "가상 교육원", "2025.01", "2025.06",
+                                List.of("팀 프로젝트로 주문 API를 만들었습니다."),
+                                new CardSource(CardSource.Kind.PORTFOLIO, List.of(2))),
+                        new Activity("가상 우수상", null, "2025.08", "2025.08", List.of(), null),
+                        new Activity("가상 동아리", null, null, null, List.of(), null)),
+                List.of(), List.of());
+
+        List<String> lines = StructuredDocuments.resume(UUID.randomUUID(), content, ApplicationFormSpec.defaults())
+                .orElseThrow().readingText().lines().toList();
+
+        assertThat(lines.subList(0, 4)).containsExactly("이력서", "학력", "한빛대학교", "교육, 활동");
+        assertThat(lines.get(4)).startsWith("가상 백엔드 과정").contains("가상 교육원", "2025.01 ~ 2025.06");
+        assertThat(lines.subList(5, lines.size())).containsExactly("- 팀 프로젝트로 주문 API를 만들었습니다.",
+                lines.get(6), "가상 동아리");
+        assertThat(lines.get(6)).startsWith("가상 우수상").endsWith("2025.08").doesNotContain("~");
+        assertThat(StructuredDocuments.portfolio(UUID.randomUUID(), content)).isEmpty();
     }
 }

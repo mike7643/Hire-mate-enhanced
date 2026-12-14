@@ -585,6 +585,38 @@ class ApplyTests extends IntegrationTest {
         expect(anonymous().multipart(posting.applyPath(), valid), 201);
     }
 
+    @Test
+    @DisplayName("교육, 활동 카드는 켠 칸에서만 받고, 이름, 기관, 기간, 개수 상한을 지키며, 이력서 서류에 그린다")
+    void checksAndDrawsActivities() throws Exception {
+        TestApi hr = newHr();
+        Posting on = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Posting off = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
+                section("PROJECT", true, false, true), section("EDUCATION", false, false, false),
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "OPTIONAL",
+                question("q1", "지원 동기", 500)), false);
+        Map<String, Object> activity = activity("가상 백엔드 과정", "가상 교육원", "2025.01");
+
+        rejected(off, with(content(), "activities", List.of(activity)));
+        rejected(on, with(content(), "activities", List.of(activity("", "가상 교육원", "2025.01"))));
+        rejected(on, with(content(), "activities", List.of(activity("가".repeat(101), "", "2025.01"))));
+        rejected(on, with(content(), "activities", List.of(activity("가상 백엔드 과정", "가".repeat(51), "2025.01"))));
+        rejected(on, with(content(), "activities", List.of(activity("가상 백엔드 과정", "", "2025.13"))));
+        rejected(on, with(content(), "activities", java.util.Collections.nCopies(21, activity)));
+        expect(anonymous().multipart(on.applyPath(), structuredForm("activity@example.com",
+                with(content(), "activities", List.of(activity)))), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, on));
+        assertThat(detail.content().activities()).extracting(ApplicationContent.Activity::name)
+                .containsExactly("가상 백엔드 과정");
+        assertThat(detail.documents().getFirst().text()).contains("교육, 활동", "가상 백엔드 과정", "가상 교육원",
+                "2025.01 ~ 2025.06", "- 팀 프로젝트로 주문 API를 만들었습니다.");
+    }
+
+    private static Map<String, Object> activity(String name, String where, String start) {
+        return Map.of("name", name, "where", where, "start", start, "end", "2025.06",
+                "lines", List.of("팀 프로젝트로 주문 API를 만들었습니다."));
+    }
+
     private void rejected(Posting posting, Map<String, Object> content) throws Exception {
         expect(anonymous().multipart(posting.applyPath(),
                 structuredForm("reject" + UUID.randomUUID() + "@example.com", content)), 400);
