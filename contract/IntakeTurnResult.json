@@ -15,6 +15,7 @@
       "career": null,
       "project": null,
       "education": null,
+      "activity": null,
       "certificate": null
     },
     {
@@ -31,6 +32,7 @@
       "career": null,
       "project": null,
       "education": null,
+      "activity": null,
       "certificate": null
     },
     {
@@ -59,6 +61,7 @@
       },
       "project": null,
       "education": null,
+      "activity": null,
       "certificate": null
     }
   ],

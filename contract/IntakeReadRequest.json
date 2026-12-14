@@ -24,6 +24,12 @@
         "skills": false
       },
       {
+        "kind": "ACTIVITY",
+        "enabled": true,
+        "required": false,
+        "skills": false
+      },
+      {
         "kind": "CERTIFICATE",
         "enabled": false,
         "required": false,

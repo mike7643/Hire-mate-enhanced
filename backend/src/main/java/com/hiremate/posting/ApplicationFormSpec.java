@@ -37,6 +37,7 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
         CAREER("경력"),
         PROJECT("프로젝트"),
         EDUCATION("학력"),
+        ACTIVITY("교육, 활동"),
         CERTIFICATE("자격");
 
         private final String label;
@@ -72,6 +73,7 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
                 new FormSection(SectionKind.CAREER, true, false, false),
                 new FormSection(SectionKind.PROJECT, true, false, true),
                 new FormSection(SectionKind.EDUCATION, false, false, false),
+                new FormSection(SectionKind.ACTIVITY, true, false, false),
                 new FormSection(SectionKind.CERTIFICATE, true, false, false)),
                 FilePolicy.OPTIONAL,
                 List.of(new CompanyQuestion("q1", "지원 동기와 입사 후 하고 싶은 일", 500),

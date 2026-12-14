@@ -76,6 +76,23 @@
       }
     ],
     "education": [],
+    "activities": [
+      {
+        "name": "가상 백엔드 과정",
+        "where": "가상 교육원",
+        "start": "2025.01",
+        "end": "2025.06",
+        "lines": [
+          "팀 프로젝트로 주문 API를 만들었습니다."
+        ],
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
     "certificates": [],
     "answers": [
       {

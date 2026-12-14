@@ -8,18 +8,19 @@ import java.util.List;
  * 파일에서 읽은 카드는 c1, c2 …, 줄은 l1, l2 …이다. 출처는 카드마다 하나이고, 직접 쓰거나 고친 카드는 없다.
  */
 public record IntakeSlots(List<Career> careers, List<Project> projects, List<Education> education,
-        List<Certificate> certificates) {
+        List<Activity> activities, List<Certificate> certificates) {
 
     public IntakeSlots {
         careers = careers == null ? List.of() : List.copyOf(careers);
         projects = projects == null ? List.of() : List.copyOf(projects);
         education = education == null ? List.of() : List.copyOf(education);
+        activities = activities == null ? List.of() : List.copyOf(activities);
         certificates = certificates == null ? List.of() : List.copyOf(certificates);
     }
 
     /** 빈 칸. */
     public static IntakeSlots empty() {
-        return new IntakeSlots(List.of(), List.of(), List.of(), List.of());
+        return new IntakeSlots(List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     public record Line(String id, String text) {
@@ -35,6 +36,10 @@ public record IntakeSlots(List<Career> careers, List<Project> projects, List<Edu
 
     public record Education(String id, String school, String major, String degree, String start, String end,
             boolean current, CardSource source) {
+    }
+
+    public record Activity(String id, String name, String where, String start, String end, boolean current,
+            List<Line> lines, CardSource source) {
     }
 
     public record Certificate(String id, String name, String date, CardSource source) {
