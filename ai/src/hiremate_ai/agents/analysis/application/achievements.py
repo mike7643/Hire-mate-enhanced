@@ -11,7 +11,6 @@
 
 import re
 from collections.abc import Sequence
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -30,11 +29,9 @@ LEDGER_RULES = """### 성과
 - improved: 결과가 좋아졌으면 true다. 줄어야 좋은 값(시간 · 오류 · 비용)이 늘었거나 늘어야 좋은 값(정확도 · 비율)이
   줄었으면 false다. 다른 것을 얻으려고 감수한 악화(예: 정확도를 위해 응답 시간이 늘었다)도 false다.
 - estimated: 원문이 체감 · 추정 · 대략적인 값이라고 밝혔으면 true다 (예: '담당자 체감', '약 40분 → 10분 내외').
-- owner: 본인이 한 일의 결과면 SELF다. 역할표 · 담당 표기 · 다른 문서에서 그 일을 다른 팀원 · 업체 · TF가
-  맡았다고 적혀 있거나, 본인 기여를 나눌 수 없는 팀 · 조직 전체의 성과면 TEAM이다. 알 수 없으면 UNCLEAR다.
 - mixed: 본인 조치 밖의 다른 효과(다른 사람이 따로 한 개선, 같은 기간의 다른 개편)가 섞였다고 원문이 밝혔으면 true다.
   본인이 함께 적용한 여러 조치의 결과, 본인이 제안 · 설계한 것을 다른 사람(업체 · 개발팀)이 구현해 생긴 결과는
-  mixed가 아니고 owner도 SELF다.
+  mixed가 아니다. 본인이 했는지 팀이 했는지는 따지지 않는다 (면접에서 확인한다).
 - quotes: 전후 값이 든 원문 문장을 글자 그대로 옮긴다. 한 문장에 함께 있으면 그 문장 하나, 두 문장에 나뉘어
   있으면(예: '매일 40분이 걸렸다.' … '바꾼 뒤에는 12분이면 끝났다.') 두 문장을 옮긴다. 그 밖의 문장은 넣지 않는다.
 - what: 무엇이 바뀌었는지 15자 안팎의 명사구다 (예: '검색 정답률', '건당 작성 시간').
@@ -73,7 +70,6 @@ class Entry(BaseModel):
     action: str = ""
     action_quotes: list[str] = Field(default=[], description="본인 조치를 적은 원문 문장 1~2개 (글자 그대로)")
     condition: str = ""
-    owner: Literal["SELF", "TEAM", "UNCLEAR"] = "UNCLEAR"
     improved: bool = True
     estimated: bool = False
     mixed: bool = False
@@ -94,7 +90,7 @@ def accept(entries: Sequence[Entry], documents: Sequence[ApplicantDocument], all
     kept: list[Achievement] = []
     seen: set[tuple[str, str, str]] = set()
     for entry in entries:
-        if entry.owner != "SELF" or not entry.improved or entry.estimated or entry.mixed:
+        if not entry.improved or entry.estimated or entry.mixed:
             continue
         found = quotes_in(documents, entry.quotes[:MAX_QUOTES])
         if not found or len(found) < len(entry.quotes[:MAX_QUOTES]):

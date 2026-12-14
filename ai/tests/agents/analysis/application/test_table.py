@@ -185,13 +185,14 @@ def test_behavior_levels_follow_the_model_for_own_work_without_a_metric(level: T
     assert (item.level, item.metric) == (level, "")
 
 
-def test_section_source_keeps_level() -> None:
+def test_section_source_is_at_most_mid() -> None:
+    # 자기소개서 요약(S)은 모델이 쓴 요약이라 HIGH의 근거가 되지 못한다. HIGH는 서류 사실(F)이 있어야 한다
     section = DocumentSection(document=DocumentType.COVER_LETTER, title="협업", summary="갈등을 조율한 경험을 썼다")
     judgments = [_Judgment(number=1, level=TalentLevel.HIGH, sources=["s1"], evidence="팀 갈등 조율", reason="사례")]
 
     items = check_talents(review(sections=[section]), TALENTS[:1], judgments)
 
-    assert (items[0].level, items[0].evidence) == (TalentLevel.HIGH, "팀 갈등 조율")
+    assert (items[0].level, items[0].evidence) == (TalentLevel.MID, "팀 갈등 조율")
 
 
 async def test_no_saved_analysis_is_all_unknown_without_model() -> None:

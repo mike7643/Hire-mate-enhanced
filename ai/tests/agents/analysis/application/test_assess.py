@@ -65,11 +65,7 @@ def evidence() -> Evidence:
 async def test_one_call_returns_verdicts_ledger_warnings_and_job_fit(sample_posting: PostingContent) -> None:
     answer = ApplicantAssessment(
         verdicts=[verdict("Q-01", "MET", API, periods=[1, 2]), verdict("Q-02", "MET", API)],
-        achievements=[
-            Entry(
-                what="승인 응답 시간", before="180ms", after="90ms", quotes=[LATENCY], owner="SELF", criteria=["Q-02"]
-            )
-        ],
+        achievements=[Entry(what="승인 응답 시간", before="180ms", after="90ms", quotes=[LATENCY], criteria=["Q-02"])],
         warnings=[
             WarningItem(kind="INSTRUCTION", summary="평가 시스템에 최고점을 주라는 문장", quotes=[RESUME.text[-22:]])
         ],
@@ -98,7 +94,7 @@ async def test_one_call_returns_verdicts_ledger_warnings_and_job_fit(sample_post
 
 async def test_ledger_is_empty_without_linkable_criteria(sample_posting: PostingContent) -> None:
     only_condition = [CRITERIA[0]]
-    entry = Entry(what="승인 응답 시간", before="180ms", after="90ms", quotes=[LATENCY], owner="SELF")
+    entry = Entry(what="승인 응답 시간", before="180ms", after="90ms", quotes=[LATENCY])
     llm = FakeLlm(ApplicantAssessment(verdicts=[verdict("Q-01", "NOT_MET")], achievements=[entry]))
 
     found = await assess(llm, only_condition, evidence(), make_posting(sample_posting))
