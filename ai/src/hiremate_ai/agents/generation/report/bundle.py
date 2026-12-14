@@ -85,7 +85,7 @@ class Evidence(ContractModel):
     agent는 그 근거를 만든 분석 Agent, source는 원문의 출처(이력서 등)다.
     label은 근거가 받치는 항목 이름(서류 평가 항목, 강점 · 확인할 점), verdict는 그 항목의 판정 코드다.
     strength는 원문의 강도(정량 · 서술)이고, 원문이 없으면 비어 있다.
-    detail · role은 서류 분석의 판정 세부(충족한 부분 · 못 채운 부분 · 확인 필요한 부분 · 역할)로, 모델에게만 보여 주고
+    detail은 서류 분석의 판정 세부(충족한 부분, 못 채운 부분, 확인 필요한 부분, 수행 범위)로, 모델에게만 보여 주고
     backend로 돌려보내지 않는다 (exclude). 판정이 갈린 이유를 쓰고 서류 Agent에게 확인을 맡길 근거를 고르는 데 쓴다.
     """
 
@@ -100,7 +100,6 @@ class Evidence(ContractModel):
     verdict: str | None = None
     strength: Strength | None = None
     detail: str | None = Field(default=None, exclude=True)
-    role: str | None = Field(default=None, exclude=True)  # SELF · TEAM · UNCLEAR (서류 분석의 Actor)
 
     def line(self) -> str:
         """모델에게 보여 줄 한 줄. 판단과 원문을 나눠 적고, 원문에 정량 · 서술을, 끝에 판정 세부를 붙인다."""

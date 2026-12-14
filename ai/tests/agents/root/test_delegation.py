@@ -80,7 +80,7 @@ def ledger_delegation(llm: FakeLlm) -> tuple[Delegation, Ledger]:
     return Delegation(llm, ledger=ledger), ledger
 
 
-async def test_review_documents_adds_team_facts_as_check(
+async def test_review_documents_adds_team_facts_like_others(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
     context = interview_context(sample_applicants, sample_company, sample_posting)
@@ -89,9 +89,9 @@ async def test_review_documents_adds_team_facts_as_check(
     text = await delegation.documents_review(scope_of(context), "C1")
 
     found = ledger.get("E1")
-    assert found is not None and found.cap == "CHECK" and found.agent == "Application Agent"
+    assert found is not None and found.cap == "OK" and found.agent == "Application Agent"
     assert found.quote == DOCUMENT and found.source == "이력서"
-    assert f"팀 · {STATEMENT}" in text and text.startswith("D1 ")
+    assert f"팀 · {STATEMENT}" not in text and STATEMENT in text and text.startswith("D1 ")
 
 
 async def test_review_documents_keeps_supported_own_fact_ok(

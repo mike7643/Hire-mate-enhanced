@@ -54,7 +54,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.analysis.application.present import notable_facts
-from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, Actor, ApplicationReview, CriterionResult
+from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, ApplicationReview, CriterionResult
 from hiremate_ai.agents.analysis.interview.agent import CONFIRMED, NO_ANSWER, analyze_answers
 from hiremate_ai.agents.generation.interview.ncs import (
     NCS_RULES,
@@ -1434,14 +1434,9 @@ def review_gaps(review: ApplicationReview) -> list[Gap]:
         quotes = [quote for quote in fact.quotes if _experience_material(quote.sentence)]
         if fact.kind not in CLAIM_FACT_KINDS or not quotes or claims >= CLAIM_LIMIT:
             continue
-        if fact.actor == Actor.TEAM:
-            reason = "팀 · 조직의 성과로 적음 — 본인이 한 부분 확인"
-        elif fact.actor == Actor.UNCLEAR:
-            reason = "본인 역할이 불분명함 — 본인이 한 부분 확인"
-        elif not fact.supported:
-            reason = "근거 문장이 주장을 충분히 받치지 못함 — 실제로 한 일 확인"
-        else:
+        if fact.supported:
             continue
+        reason = "근거 문장이 주장을 충분히 받치지 못함 — 실제로 한 일 확인"
         sentence = quotes[0].sentence
         candidates.append(
             Gap("", CLAIM, _quote_part(sentence), f"주장만 있음 ({quotes[0].document.label}): {reason}", [sentence])

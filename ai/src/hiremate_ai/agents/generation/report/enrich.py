@@ -17,7 +17,7 @@ from uuid import UUID
 
 from neo4j import AsyncDriver
 
-from hiremate_ai.agents.analysis.application.types import Actor, ApplicationReview, CriterionResult
+from hiremate_ai.agents.analysis.application.types import ApplicationReview, CriterionResult
 from hiremate_ai.agents.generation.report.bundle import BundleStage, Evidence, Fact, ReportBundle, Strength
 from hiremate_ai.agents.generation.report.strength import quote_strength
 from hiremate_ai.contract import StageType
@@ -209,15 +209,11 @@ def _evidence(number: str, stage_id: UUID, result: CriterionResult) -> Evidence:
         verdict=result.verdict.value,
         strength=quote_strength(quote.sentence) if quote else None,
         detail=_detail(result),
-        role=result.role.value if result.role else None,
     )
 
 
-_ROLE_LABELS = {Actor.SELF: "본인이 직접", Actor.TEAM: "팀 · 조직의 성과", Actor.UNCLEAR: "본인 역할 불분명"}
-
-
 def _detail(result: CriterionResult) -> str | None:
-    """판정 세부 한 줄. 서류 Agent가 남긴 충족한 부분 · 못 채운 부분 · 확인 필요한 부분 · 역할 · 수행 범위다."""
+    """판정 세부 한 줄. 서류 Agent가 남긴 충족한 부분, 못 채운 부분, 확인 필요한 부분, 수행 범위다."""
     parts = []
     if result.satisfied_parts:
         parts.append(f"충족한 부분 {', '.join(result.satisfied_parts)}")
@@ -225,8 +221,6 @@ def _detail(result: CriterionResult) -> str | None:
         parts.append(f"못 채운 부분 {', '.join(result.unsatisfied_parts)}")
     if result.unknown_parts:
         parts.append(f"확인 필요한 부분 {', '.join(result.unknown_parts)}")
-    if result.role:
-        parts.append(f"역할 {_ROLE_LABELS[result.role]}")
     if result.scope:
         parts.append(f"수행 범위 {result.scope}")
     return " · ".join(parts) or None
