@@ -237,6 +237,18 @@ class ApplyTests extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("PDF 지원서의 상세에는 카드가 없다")
+    void pdfDetailHasNoCards() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishBlind(hr);
+        Map<String, Object> form = form("pdfcards@example.com", false);
+        form.put("resume", new TestApi.FilePart("resume.pdf", "application/pdf", pdf("Java Spring payment")));
+        expect(anonymous().multipart(posting.applyPath(), form), 201);
+
+        assertThat(applications.detail(hr.companyId(), onlyApplication(hr, posting)).content()).isNull();
+    }
+
+    @Test
     @DisplayName("블라인드 채용이면 제출 전에 서류에서 찾은 학교 이름을 알려 주고, 블라인드가 아니면 보지 않는다")
     void checksSchoolNamesBeforeSubmitOnlyForBlindPosting() throws Exception {
         TestApi hr = newHr();
@@ -318,6 +330,43 @@ class ApplyTests extends IntegrationTest {
         assertThat(detail.documents().get(1).text()).contains("지원 동기", "결제 도메인에서 일하고 싶습니다.");
         assertThat(detail.documents().get(2).text()).contains("기술 · 도구: Java, Kafka");
         assertThat(detail.certificates()).isEqualTo("정보처리기사 (2020.11)");
+    }
+
+    @Test
+    @DisplayName("공통 칸 지원서의 상세에는 지원자가 제출한 카드가 함께 온다")
+    void detailCarriesSubmittedCards() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("cards@example.com", content())), 201);
+
+        ApplicationContent cards = applications.detail(hr.companyId(), onlyApplication(hr, posting)).content();
+
+        assertThat(cards).isNotNull();
+        assertThat(cards.projects().getFirst().name()).isEqualTo("결제 API 개편");
+        assertThat(cards.projects().getFirst().skills()).containsExactly("Java", "Kafka");
+        assertThat(cards.careers().getFirst().start()).isEqualTo("2021.03");
+    }
+
+    @Test
+    @DisplayName("블라인드 채용이면 상세의 카드도 서류와 같이 학교 이름을 가린다")
+    void blindDetailMasksCards() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), true);
+        Map<String, Object> project = Map.of("name", "캡스톤 결제 앱", "where", "한빛대학교", "start", "2020.03",
+                "end", "2020.12", "team", "", "lines", List.of("한빛대학교 캡스톤에서 결제 앱 개발"),
+                "skills", List.of("Java"));
+        expect(anonymous().multipart(posting.applyPath(), structuredForm("blindcards@example.com",
+                with(content(), "projects", List.of(project)))), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, posting));
+        ApplicationContent.Project masked = detail.content().projects().getFirst();
+        String portfolio = detail.documents().stream()
+                .filter(document -> document.type() == DocumentType.PORTFOLIO)
+                .findFirst().orElseThrow().text();
+
+        assertThat(masked.where()).isEqualTo("○○학교");
+        assertThat(masked.lines().getFirst()).doesNotContain("한빛대학교");
+        assertThat(portfolio).contains("소속: " + masked.where(), "- " + masked.lines().getFirst());
     }
 
     @Test

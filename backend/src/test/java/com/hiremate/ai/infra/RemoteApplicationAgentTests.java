@@ -30,7 +30,7 @@ class RemoteApplicationAgentTests {
     private static final UUID RECRUITMENT = UUID.randomUUID();
     private static final ApplicantDetail APPLICANT = new ApplicantDetail(new ApplicantInfo(UUID.randomUUID(),
             RECRUITMENT, 1, "정유민", "yumin@example.com", null, null, List.of(), AnalysisStatus.PENDING,
-            Instant.parse("2026-10-21T00:00:00Z")), "010-0000-0000", null, List.of());
+            Instant.parse("2026-10-21T00:00:00Z")), "010-0000-0000", null, List.of(), null);
     private static final PostingContent POSTING = new PostingContent("응용 소프트웨어 엔지니어", "백엔드 개발", "정규직",
             "경력 3년 이상", "서울", "", List.of(), List.of("Git 기반 협업 경험"), List.of("외부 시스템 연동 인터페이스를 설계한 경험"),
             List.of());
