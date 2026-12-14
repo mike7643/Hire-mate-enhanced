@@ -11,10 +11,16 @@ from pydantic import BeforeValidator, Field, PlainSerializer
 
 from hiremate_ai.contract import ContractModel, PdfPage
 
-SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "CERTIFICATE"]
+SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE"]
 FileType = Literal["RESUME", "PORTFOLIO"]
 
-SECTION_LABELS: dict[str, str] = {"CAREER": "경력", "PROJECT": "프로젝트", "EDUCATION": "학력", "CERTIFICATE": "자격"}
+SECTION_LABELS: dict[str, str] = {
+    "CAREER": "경력",
+    "PROJECT": "프로젝트",
+    "EDUCATION": "학력",
+    "ACTIVITY": "교육, 활동",
+    "CERTIFICATE": "자격",
+}
 FILE_LABELS: dict[str, str] = {"RESUME": "이력서", "PORTFOLIO": "포트폴리오"}
 
 
@@ -97,6 +103,17 @@ class Education(ContractModel):
     source: CardSource | None = None
 
 
+class Activity(ContractModel):
+    id: str
+    name: str
+    where: str | None = None
+    start: str | None = None
+    end: str | None = None
+    current: bool = False
+    lines: list[Line] = Field(default_factory=list)
+    source: CardSource | None = None
+
+
 class Certificate(ContractModel):
     id: str
     name: str
@@ -110,6 +127,7 @@ class IntakeSlots(ContractModel):
     careers: list[Career] = Field(default_factory=list)
     projects: list[Project] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
+    activities: list[Activity] = Field(default_factory=list)
     certificates: list[Certificate] = Field(default_factory=list)
 
 
@@ -149,6 +167,7 @@ class IntakeOp(ContractModel):
     career: Career | None = None
     project: Project | None = None
     education: Education | None = None
+    activity: Activity | None = None
     certificate: Certificate | None = None
 
 

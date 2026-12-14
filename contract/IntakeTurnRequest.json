@@ -26,6 +26,12 @@
           "skills": false
         },
         {
+          "kind": "ACTIVITY",
+          "enabled": true,
+          "required": false,
+          "skills": false
+        },
+        {
           "kind": "CERTIFICATE",
           "enabled": false,
           "required": false,
@@ -110,6 +116,28 @@
         }
       }
     ],
+    "activities": [
+      {
+        "id": "c9",
+        "name": "가상 백엔드 과정",
+        "where": "가상 교육원",
+        "start": "2025.01",
+        "end": "2025.06",
+        "current": false,
+        "lines": [
+          {
+            "id": "l90",
+            "text": "팀 프로젝트로 주문 API를 만들었습니다."
+          }
+        ],
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
     "certificates": []
   },
   "answers": [
@@ -156,6 +184,7 @@
                 "career": null,
                 "project": null,
                 "education": null,
+                "activity": null,
                 "certificate": null
               },
               {
@@ -172,6 +201,7 @@
                 "career": null,
                 "project": null,
                 "education": null,
+                "activity": null,
                 "certificate": null
               }
             ]
