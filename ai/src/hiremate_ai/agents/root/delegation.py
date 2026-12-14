@@ -11,7 +11,6 @@ from pydantic import BaseModel
 from hiremate_ai.agents.analysis.application import review_application_documents
 from hiremate_ai.agents.analysis.application.extract import ExtractedFacts
 from hiremate_ai.agents.analysis.application.reading import DocumentReading, reading_recipe, reading_type
-from hiremate_ai.agents.analysis.application.types import Actor
 from hiremate_ai.agents.analysis.interview import (
     AnsweredQuestion,
     InterviewAnalysisInput,
@@ -24,7 +23,6 @@ from hiremate_ai.agents.root.answer import AnswerEvidence
 from hiremate_ai.agents.root.ledger import INTERVIEW_SOURCE, Ledger
 from hiremate_ai.agents.root.progress import SILENT, Progress
 from hiremate_ai.agents.root.toolkit import (
-    ACTOR_LABELS,
     AGENT_NAMES,
     DOUBTFUL,
     NO_DOCUMENTS,
@@ -65,7 +63,6 @@ class DelegatedItem(BaseModel):
     text: str
     evidence: list[AnswerEvidence]
     verification: Verification
-    actor: str | None = None
 
 
 @dataclass(frozen=True)
@@ -181,10 +178,7 @@ class Delegation:
                 evidence=[
                     AnswerEvidence(sentence=quote.sentence, source=quote.document.label) for quote in fact.quotes
                 ],
-                verification=Verification.EVIDENCED
-                if fact.supported and fact.actor is Actor.SELF
-                else Verification.UNCONFIRMED,
-                actor=fact.actor,
+                verification=Verification.EVIDENCED if fact.supported else Verification.UNCONFIRMED,
             )
             for fact in facts
         ]
@@ -283,10 +277,9 @@ class Delegation:
         lines = [f"{key} {_AGENT_LABELS[result.agent]} 결과 ({candidate_ref(scope.chat, result.application_id)})"]
         for item in result.items:
             first = item.evidence[0] if item.evidence else None
-            actor = ACTOR_LABELS.get(Actor(item.actor)) if item.actor else None
             ref = self.ledger.add(
                 result.application_id,
-                f"{actor} · {item.text}" if actor else item.text,
+                item.text,
                 quote=first.sentence if first else None,
                 source=first.source if first else _AGENT_LABELS[result.agent],
                 cap="CHECK" if item.verification in DOUBTFUL else "OK",

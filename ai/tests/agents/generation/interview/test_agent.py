@@ -998,11 +998,20 @@ def test_review_gaps_skip_known_shortfall_and_duplicate_note(sample_applicants: 
     gaps = review_gaps(newcomer_review(sample_applicants["이도윤"]))
 
     # 부분 충족 우대사항은 '경험이 있다면'이 아니라 남은 부분을 묻는 '우대 조건 일부 확인'이다
-    assert [gap.kind for gap in gaps] == [PREFERRED_PARTIAL, CLAIM, NOTABLE]
+    # 본인 역할이 불분명한 사실(SDK)도 본인 역할 확인 후보가 되지 않는다. 본인 여부는 면접관이 직접 묻는다
+    assert CLAIM not in [gap.kind for gap in gaps]
+    assert gaps[0].kind == PREFERRED_PARTIAL
     assert "부분 충족" in gaps[0].note and "성능 기준" in gaps[0].note
     assert all("금융" not in gap.topic for gap in gaps)  # 평가 기준(UNRATED)이 없는 우대사항은 빈틈이 아니다
-    assert gaps[1].evidence == [SDK] and "불분명" in gaps[1].note
-    assert gaps[2].evidence == [API]
+    assert all("불분명" not in gap.note and "본인이 한 부분" not in gap.note for gap in gaps)
+
+
+def test_unsupported_fact_still_becomes_a_claim_gap(sample_applicants: dict[str, ApplicantDetail]) -> None:
+    review = newcomer_review(sample_applicants["이도윤"])
+    weak = review.facts[0].model_copy(update={"supported": False})
+    gaps = review_gaps(review.model_copy(update={"facts": [weak, *review.facts[1:]]}))
+    [claim] = [gap for gap in gaps if gap.kind == CLAIM]
+    assert claim.evidence == [SDK] and "근거 문장이 주장을 충분히 받치지 못함" in claim.note
 
 
 def test_review_gaps_skip_fact_without_experience_sentence(sample_applicants: dict[str, ApplicantDetail]) -> None:

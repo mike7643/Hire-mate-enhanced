@@ -161,3 +161,17 @@ async def test_enrich_adds_interview_strengths_checks_and_evidence_per_stage() -
     first_evidence = enriched.evidence[0]
     assert first_evidence.quote == "제가 설계를 맡았습니다" and "원문" not in first_evidence.text
     assert first_evidence.label in ("강점", "확인할 점")
+
+
+async def test_enrich_detail_has_no_role() -> None:
+    # 본인이 했는지는 면접에서 가린다. 옛 분석에 역할이 남아 있어도 리포트 근거에 옮기지 않는다
+    quote = Quote(document=DocumentType.RESUME, sentence="팀 PR 리뷰 규칙을 만들었다")
+    result = criterion("Q-04", Verdict.MET, [quote]).model_copy(update={"scope": "규칙 작성"})
+    review = ApplicationReview(
+        version="v1", input_hash="h", application_id=APPLICATION, readable=True, criteria=[result]
+    )
+
+    (evidence,) = (await enrich(bundle(), Reviews({APPLICATION: review}))).evidence
+
+    assert evidence.detail == "수행 범위 규칙 작성"
+    assert "role" not in type(evidence).model_fields

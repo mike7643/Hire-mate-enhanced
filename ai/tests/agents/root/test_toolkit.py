@@ -444,7 +444,7 @@ def _fact(statement: str, actor: Actor) -> Fact:
     )
 
 
-def test_application_block_marks_team_facts_check(
+def test_application_block_treats_team_facts_like_others(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
     context = _evidence_context(sample_applicants, sample_company, sample_posting)
@@ -468,8 +468,9 @@ def test_application_block_marks_team_facts_check(
     own = ledger.get("E1")
     team = ledger.get("E2")
     assert own is not None and own.cap == "OK" and own.agent == "Application Agent"
-    assert team is not None and team.cap == "CHECK"
-    assert "E2 [확인 필요] 팀 · 팀이 정산 DB를 이관했다" in text
+    # 본인이 했는지는 면접에서 가린다. 근거가 받쳐 주는 사실은 팀 사실도 OK이고 본인 여부 표시가 없다
+    assert team is not None and team.cap == "OK"
+    assert "팀 · " not in text and "본인 · " not in text and "팀이 정산 DB를 이관했다" in text
     assert "한빛카드" in text
 
 

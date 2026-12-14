@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hiremate_ai.agents.analysis.application.present import CATEGORY_LABEL
 from hiremate_ai.agents.analysis.application.store import DbReviewStore, Sessions
-from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, Actor, ApplicationReview, Verdict
+from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, ApplicationReview, Verdict
 from hiremate_ai.agents.root.ledger import (
     COMPANY_SOURCE,
     INTERVIEW_SOURCE,
@@ -452,7 +452,6 @@ def cited_agents(recorded: Mapping[UUID, Sequence[AgentEvidence]], cited: Iterab
 NO_PROFILE = "저장된 지원자 프로필이 없어요."
 NO_REVIEW = "저장된 서류 분석이 없어요. 필요하면 review_documents로 검토하세요."
 NO_MEMOS = "저장된 면접관 메모가 없어요."
-ACTOR_LABELS = {Actor.SELF: "본인", Actor.TEAM: "팀", Actor.UNCLEAR: "역할 불분명"}
 _SURE: frozenset[str] = frozenset({Verification.EVIDENCED, Verification.CONFIRMED})
 
 
@@ -554,7 +553,7 @@ def summary_line(chat: ChatContext, row: CandidateRow) -> str:
 
 
 def application_block(ledger: Ledger, chat: ChatContext, row: CandidateRow, review: ApplicationReview | None) -> str:
-    """서류 Agent가 저장한 분석 원본. 사실은 본인 · 팀 · 역할 불분명을 붙이고, 본인 사실만 OK로 올릴 수 있다."""
+    """서류 Agent가 저장한 분석 원본. 근거 검토를 통과한 사실만 OK로 올릴 수 있다. 본인 여부는 따지지 않는다."""
     if review is None:
         return f"{_who(chat, row)}: {NO_REVIEW}"
     agent = AGENT_NAMES[ItemAgent.APPLICATION]
@@ -567,9 +566,9 @@ def application_block(ledger: Ledger, chat: ChatContext, row: CandidateRow, revi
 
     for fact in review.facts:
         first = fact.quotes[0] if fact.quotes else None
-        cap: Cap = "OK" if fact.actor is Actor.SELF and fact.supported else "CHECK"
+        cap: Cap = "OK" if fact.supported else "CHECK"
         source = first.document.label if first else "제출 문서"
-        add(f"{ACTOR_LABELS[fact.actor]} · {fact.statement}", first.sentence if first else None, source, cap)
+        add(fact.statement, first.sentence if first else None, source, cap)
     for period in review.periods:
         span = f"{period.start} ~ {period.end or '현재'}"
         text = f"경력 기간 · {period.company} {period.role} {span} ({period.months}개월)"
