@@ -41,11 +41,7 @@ async def test_document_artifacts_require_same_original_recipe_and_scope(
         "application_id": applicant.info.application_id,
     }
     extracted = ExtractedFacts(
-        facts=[
-            ExtractedFact(
-                kind="EXPERIENCE", statement="근무했어요.", actor="TEAM", evidence=[document.text.splitlines()[0]]
-            )
-        ]
+        facts=[ExtractedFact(kind="EXPERIENCE", statement="근무했어요.", evidence=[document.text.splitlines()[0]])]
     )
     await artifacts.save_extraction(**scope, document=document, recipe_hash="a" * 64, extracted=extracted)
     assert await artifacts.find_extraction(**scope, document=document, recipe_hash="a" * 64) == extracted
@@ -96,7 +92,6 @@ async def test_reused_extraction_still_reviews_all_claims_without_persisting_roo
             ExtractedFact(
                 kind="EXPERIENCE",
                 statement="팀과 함께 근무했어요.",
-                actor="TEAM",
                 evidence=[document.text.splitlines()[0]],
             )
         ]
@@ -105,7 +100,6 @@ async def test_reused_extraction_still_reviews_all_claims_without_persisting_roo
     facts = await review_application_documents(llm, [document], extracted=[extracted])
     assert len(llm.calls) == 1
     assert facts[0].supported is True
-    assert facts[0].actor == "TEAM"
     assert await db_session.scalar(select(func.count()).select_from(AnalysisArtifactRecord)) == 0
 
 
@@ -250,7 +244,6 @@ async def test_application_analysis_links_extracted_experience_and_skills_in_pro
     fact = ExtractedFact(
         kind="EXPERIENCE",
         statement="카드 결제 승인 · 정산 API를 개발했다.",
-        actor="SELF",
         evidence=[YUMIN_API],
         experience="한빛카드",
         action="DEVELOP",

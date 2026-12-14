@@ -57,7 +57,7 @@ from hiremate_ai.contract import ApplicantDetail, CriterionCategory, PostingCont
 from hiremate_ai.db.analysis_store import AnalysisArtifactStore
 from hiremate_ai.llm.client import LlmClient
 
-REVIEW_VERSION = "2026-11-10.4"
+REVIEW_VERSION = "2026-12-14.1"
 # 카드의 '눈여겨볼 점' 후보로 검토하는 사실 수
 NOTABLE_CANDIDATES = 6
 NOTABLE_KINDS = ("ACHIEVEMENT", "PROJECT", "EXPERIENCE")

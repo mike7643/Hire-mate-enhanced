@@ -3,6 +3,7 @@ from uuid import uuid4
 from application_context import TODAY
 
 from hiremate_ai.agents.analysis.application.extract import (
+    EXTRACT_RULES,
     ExtractedFact,
     ExtractedFacts,
     ExtractedPeriod,
@@ -12,7 +13,6 @@ from hiremate_ai.agents.analysis.application.extract import (
     merge,
     summarize,
 )
-from hiremate_ai.agents.analysis.application.types import Actor
 from hiremate_ai.contract import ApplicantDocument, DocumentType
 from hiremate_ai.llm.fake import FakeLlm
 
@@ -40,12 +40,9 @@ def test_merge_keeps_only_facts_and_periods_with_real_quotes() -> None:
             ExtractedFact(
                 kind="EXPERIENCE",
                 statement="결제 API를 개발했다",
-                actor="SELF",
                 evidence=["Java와 Spring Boot로 개발했습니다."],
             ),
-            ExtractedFact(
-                kind="ACHIEVEMENT", statement="설계를 주도했다", actor="SELF", evidence=["전체 설계를 주도했습니다."]
-            ),
+            ExtractedFact(kind="ACHIEVEMENT", statement="설계를 주도했다", evidence=["전체 설계를 주도했습니다."]),
         ],
         periods=[
             ExtractedPeriod(
@@ -63,7 +60,6 @@ def test_merge_keeps_only_facts_and_periods_with_real_quotes() -> None:
     facts, periods = merge([DOCUMENT], [extracted], TODAY)
 
     assert [fact.statement for fact in facts] == ["결제 API를 개발했다"]
-    assert facts[0].actor == Actor.SELF
     assert [(period.company, period.months) for period in periods] == [("한빛카드", 56)]
 
 
@@ -71,9 +67,7 @@ def test_merge_keeps_links_only_when_written_in_the_document() -> None:
     quote = "Java와 Spring Boot로 개발했습니다."
 
     def extracted(**links: object) -> ExtractedFacts:
-        fact = ExtractedFact(
-            kind="EXPERIENCE", statement="결제 API를 개발했다", actor="SELF", evidence=[quote], **links
-        )
+        fact = ExtractedFact(kind="EXPERIENCE", statement="결제 API를 개발했다", evidence=[quote], **links)
         return ExtractedFacts(facts=[fact])
 
     written = extracted(
@@ -113,19 +107,15 @@ SCHOOL_DOCUMENT = ApplicantDocument(
 )
 SCHOOL_FACTS = ExtractedFacts(
     facts=[
-        ExtractedFact(
-            kind="EDUCATION", statement="컴퓨터공학을 전공했다", actor="SELF", evidence=["한빛대학교 컴퓨터공학과"]
-        ),
+        ExtractedFact(kind="EDUCATION", statement="컴퓨터공학을 전공했다", evidence=["한빛대학교 컴퓨터공학과"]),
         ExtractedFact(
             kind="PROJECT",
             statement="캡스톤 프로젝트에서 결제 앱을 만들었다",
-            actor="SELF",
             evidence=["한빛대학교 캡스톤 프로젝트에서 결제 앱을 만들었습니다."],
         ),
         ExtractedFact(
             kind="SKILL",
             statement="Java로 정산 API를 개발했다",
-            actor="SELF",
             evidence=["Java와 Spring Boot로 정산 API를 개발했습니다."],
         ),
     ],
@@ -164,21 +154,14 @@ MASKED_DOCUMENT = ApplicantDocument(
 )
 MASKED_FACTS = ExtractedFacts(
     facts=[
-        ExtractedFact(
-            kind="EDUCATION", statement="컴퓨터공학을 전공했다", actor="SELF", evidence=["○○학교 컴퓨터공학과"]
-        ),
+        ExtractedFact(kind="EDUCATION", statement="컴퓨터공학을 전공했다", evidence=["○○학교 컴퓨터공학과"]),
         ExtractedFact(
             kind="EDUCATION",
             statement="자료구조와 데이터베이스를 공부했다",
-            actor="SELF",
             evidence=["○○학교에서 자료구조와 데이터베이스를 깊이 공부했습니다."],
         ),
-        ExtractedFact(
-            kind="EDUCATION", statement="석사 학위를 받았다", actor="SELF", evidence=["석사 학위를 받았습니다."]
-        ),
-        ExtractedFact(
-            kind="ACHIEVEMENT", statement="학점이 높다", actor="SELF", evidence=["2016.03 ~ 2020.02 졸업, 학점 ○○"]
-        ),
+        ExtractedFact(kind="EDUCATION", statement="석사 학위를 받았다", evidence=["석사 학위를 받았습니다."]),
+        ExtractedFact(kind="ACHIEVEMENT", statement="학점이 높다", evidence=["2016.03 ~ 2020.02 졸업, 학점 ○○"]),
     ],
     periods=[
         ExtractedPeriod(
@@ -234,3 +217,9 @@ async def test_summarize_drops_education_only_for_blind_hiring() -> None:
 
     assert [section.title for section in sections] == ["학업 경험", "협업 경험"]
     assert len(sections[1].quotes) == 2
+
+
+def test_rules_do_not_ask_actor() -> None:
+    assert "actor" not in EXTRACT_RULES
+    assert "actor" not in ExtractedFact.model_fields
+    assert "팀 성과를 개인 성과로 바꾸지 않는다" in EXTRACT_RULES

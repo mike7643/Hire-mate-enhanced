@@ -15,7 +15,6 @@ from hiremate_ai.agents.analysis.application.judge import (
 )
 from hiremate_ai.agents.analysis.application.review import ClaimReview
 from hiremate_ai.agents.analysis.application.types import (
-    Actor,
     Criterion,
     CriterionResult,
     EvaluationRules,
@@ -153,28 +152,22 @@ async def test_recheck_asks_only_unknown_items_once(criterion: Criterion, eviden
 YUMIN_LATENCY = "하루 120만 건 승인 트랜잭션을 처리하는 승인 서버의 응답 시간을 180ms에서 90ms로 줄였습니다."
 
 
-def _fact(evidence: Evidence, sentence: str, actor: Actor) -> Fact:
+def _fact(evidence: Evidence, sentence: str) -> Fact:
     quote = locate(sentence, list(evidence.documents))
     assert quote is not None
-    return Fact(kind="EXPERIENCE", statement="Java API를 개발했다.", actor=actor, quotes=[quote])
+    return Fact(kind="EXPERIENCE", statement="Java API를 개발했다.", quotes=[quote])
 
 
-@pytest.mark.parametrize("fact_actor", [Actor.TEAM, Actor.UNCLEAR])
-def test_met_is_kept_for_team_fact(
-    criterion: Criterion,
-    evidence: Evidence,
-    fact_actor: Actor,
-) -> None:
+def test_met_is_kept_for_team_fact(criterion: Criterion, evidence: Evidence) -> None:
     # 본인이 했는지는 면접에서 가린다. 서류 판정은 근거가 받쳐 주면 충족 그대로다
-    with_fact = replace(evidence, facts=[_fact(evidence, YUMIN_API, fact_actor)])
+    with_fact = replace(evidence, facts=[_fact(evidence, YUMIN_API)])
     answer = verdict("Q-01", "MET", YUMIN_API)
     [result] = judge_answers([criterion], [answer], with_fact)
     assert result.verdict == Verdict.MET
-    assert result.role is None
 
 
 def test_quotes_keep_the_model_order(criterion: Criterion, evidence: Evidence) -> None:
-    with_fact = replace(evidence, facts=[_fact(evidence, YUMIN_LATENCY, Actor.SELF)])
+    with_fact = replace(evidence, facts=[_fact(evidence, YUMIN_LATENCY)])
     answer = verdict("Q-01", "MET", YUMIN_API, YUMIN_LATENCY)
     [result] = judge_answers([criterion], [answer], with_fact)
     assert [quote.sentence for quote in result.quotes][0] in YUMIN_API

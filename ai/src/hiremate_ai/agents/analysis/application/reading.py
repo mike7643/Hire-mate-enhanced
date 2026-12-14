@@ -39,7 +39,7 @@ from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, document_block
 from hiremate_ai.llm.recipe import analysis_recipe, fingerprint
 
-READING_VERSION = "document-reading-1"
+READING_VERSION = "document-reading-2"
 
 
 class DocumentReading(BaseModel):

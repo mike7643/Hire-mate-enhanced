@@ -8,13 +8,12 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from datetime import date
-from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.analysis.application.ask import ask
 from hiremate_ai.agents.analysis.application.career import months_between
-from hiremate_ai.agents.analysis.application.types import Actor, DocumentSection, Fact, Period, Quote
+from hiremate_ai.agents.analysis.application.types import DocumentSection, Fact, Period, Quote
 from hiremate_ai.agents.guardrails import education_term, evidence_source
 from hiremate_ai.contract import ApplicantDocument, DocumentType
 from hiremate_ai.llm.client import LlmClient
@@ -30,7 +29,6 @@ EXTRACT_RULES = """- 사실마다 근거 문장(evidence)을 원문 글자 그�
 - 문제 → 행동 → 결과가 한 문단에 이어지면 결과까지 statement에 담는다 (예: '구조를 바꿨고 그 뒤 문제가 사라졌다').
 - 계획 · 예정 · 학습 중인 일은 그렇다고 statement에 쓴다. 한 일처럼 쓰지 않는다.
 - statement는 '~했다.', '~한다.', '~이다.'처럼 평어로 끝낸다. '~했습니다', '~했어요', 명사로 끝내기는 쓰지 않는다.
-- actor: 본인이 직접 한 일이면 SELF, 팀 · 조직의 성과면 TEAM, 알 수 없으면 UNCLEAR.
 - kind: EXPERIENCE(업무 경험), PROJECT(프로젝트), SKILL(기술 · 도구), CERTIFICATE(자격증), ACHIEVEMENT(수치 성과),
   ACTIVITY(교육 · 활동), EDUCATION(학력).
 - experience: 그 사실이 어느 회사 · 프로젝트에서 한 일인지 서류에 적혀 있으면 그 이름을 서류 표기 그대로 쓴다.
@@ -68,7 +66,6 @@ WORK_PERIOD_KINDS = ("EMPLOYMENT", "INTERN", "FREELANCE")
 class ExtractedFact(BaseModel):
     kind: str = Field(description=" · ".join(FACT_KINDS) + " 가운데 하나")
     statement: str = Field(description="사실 한 문장. 원문보다 부풀리지 않는다")
-    actor: Literal["SELF", "TEAM", "UNCLEAR"]
     evidence: list[str] = Field(default=[], description="근거 문장. 원문 글자 그대로")
     experience: str = Field(
         default="", description="이 사실이 속한 회사 · 프로젝트 이름. 서류 표기 그대로. 없으면 비운다"
@@ -205,7 +202,6 @@ def merge(
                     Fact(
                         kind=kind if kind in FACT_KINDS else "ACTIVITY",
                         statement=fact.statement.strip(),
-                        actor=Actor(fact.actor),
                         quotes=quotes,
                         experience=_experience(fact.experience, document, blind=blind),
                         action=action if action in ACTIONS else "",

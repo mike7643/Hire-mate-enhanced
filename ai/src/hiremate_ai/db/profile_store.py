@@ -89,7 +89,7 @@ CREATE (p)-[:HAS_CLAIM]->(c:Claim {
     id: item.id, category: item.category, agent: item.agent, content: item.content,
     verification: item.verification, seq: item.seq, createdAt: item.createdAt
 })
-SET c.stageId = item.stageId, c.actor = item.actor, c.action = item.action
+SET c.stageId = item.stageId, c.action = item.action
 MERGE (s:Source {key: item.sourceKey})
 ON CREATE SET s.applicationId = $applicationId, s.companyId = p.companyId, s.recruitmentId = p.recruitmentId,
               s.kind = item.source, s.stageId = item.stageId
@@ -137,7 +137,7 @@ ORDER BY c.createdAt, c.seq
 RETURN p AS profile, collect(CASE WHEN c IS NULL THEN null ELSE {
     id: c.id, category: c.category, agent: c.agent, content: c.content, verification: c.verification,
     stageId: c.stageId, createdAt: c.createdAt, evidence: e.quote, source: s.kind,
-    actor: c.actor, action: c.action,
+    action: c.action,
     experience: head([(c)-[:ABOUT_EXPERIENCE]->(x:Experience) | x.title]),
     skills: [(c)-[:USES_SKILL]->(k:Skill) | k.name],
     domains: [(c)-[:IN_DOMAIN]->(d:Domain) | d.name]
@@ -178,7 +178,6 @@ class NewItem(_Input):
     verification: Verification | None = None
     # 항목끼리 잇는 값. 분석 Agent가 원문에서 확인한 것만 넘긴다. 이 모듈은 이름을 고치거나 채우지 않는다
     experience: str | None = None  # 이 항목이 속한 회사 · 프로젝트 이름
-    actor: str | None = None  # 수행 주체 (SELF, TEAM, UNCLEAR)
     action: str | None = None  # 한 일의 종류 (DEVELOP, OPERATE 등)
     skills: tuple[str, ...] = ()  # 항목에 나온 기술 · 도구 이름
     domains: tuple[str, ...] = ()  # 항목의 업무 분야
@@ -227,7 +226,6 @@ async def save_profile(
             stage_id=stage_id,
             created_at=now,
             experience=item.experience,
-            actor=item.actor,
             action=item.action,
             skills=item.skills,
             domains=item.domains,
@@ -312,7 +310,6 @@ async def import_profile(graph: AsyncDriver, profile: CandidateProfile) -> int:
                 stage_id=item.stage_id,
                 created_at=item.created_at,
                 experience=item.experience,
-                actor=item.actor,
                 action=item.action,
                 skills=item.skills,
                 domains=item.domains,
@@ -401,7 +398,6 @@ def _claim_row(
     stage_id: UUID | None,
     created_at: datetime,
     experience: str | None,
-    actor: str | None,
     action: str | None,
     skills: Sequence[str],
     domains: Sequence[str],
@@ -423,7 +419,6 @@ def _claim_row(
         "sourceKey": f"{application_id}|{stage or ''}|{source}",
         "experience": experience,
         "experienceKey": f"{application_id}|{_name_key(experience)}" if experience else None,
-        "actor": actor,
         "action": action,
         "skills": _concepts(company_id, skills),
         "domains": _concepts(company_id, domains),
@@ -472,7 +467,6 @@ def _profile(record: Mapping[str, Any]) -> CandidateProfile:
                 stage_id=UUID(item["stageId"]) if item["stageId"] else None,
                 created_at=item["createdAt"].to_native(),
                 experience=item["experience"],
-                actor=item["actor"],
                 action=item["action"],
                 skills=tuple(sorted(item["skills"])),
                 domains=tuple(sorted(item["domains"])),

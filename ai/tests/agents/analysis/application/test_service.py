@@ -3,7 +3,6 @@ import pytest
 from hiremate_ai.agents.analysis import application
 from hiremate_ai.agents.analysis.application.extract import ExtractedFact, ExtractedFacts
 from hiremate_ai.agents.analysis.application.review import ClaimReview, ReviewJudgement
-from hiremate_ai.agents.analysis.application.types import Actor
 from hiremate_ai.contract import ApplicantDetail, DocumentType
 from hiremate_ai.llm.fake import FakeLlm
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE
@@ -12,9 +11,8 @@ LATENCY = "하루 120만 건 승인 트랜잭션을 처리하는 승인 서버�
 MADE_UP = "결제 시스템 전체 설계를 혼자 주도했습니다."
 
 
-@pytest.mark.parametrize("actor", ["SELF", "TEAM", "UNCLEAR"])
-async def test_document_review_preserves_verified_original_quote_and_actor(
-    sample_applicants: dict[str, ApplicantDetail], actor: str
+async def test_document_review_preserves_verified_original_quote(
+    sample_applicants: dict[str, ApplicantDetail],
 ) -> None:
     document = sample_applicants["정유민"].documents[0]
     document = document.model_copy(update={"text": document.text.replace("180ms에서", "180ms에서\n")})
@@ -25,13 +23,11 @@ async def test_document_review_preserves_verified_original_quote_and_actor(
                     {
                         "kind": "ACHIEVEMENT",
                         "statement": "승인 서버 응답 시간을 줄였어요.",
-                        "actor": actor,
                         "evidence": [LATENCY],
                     },
                     {
                         "kind": "EXPERIENCE",
                         "statement": "결제 시스템 설계를 주도했어요.",
-                        "actor": "SELF",
                         "evidence": [MADE_UP],
                     },
                 ]
@@ -44,7 +40,6 @@ async def test_document_review_preserves_verified_original_quote_and_actor(
 
     assert len(facts) == 1
     assert facts[0].statement == "승인 서버 응답 시간을 줄였어요."
-    assert facts[0].actor is Actor(actor)
     assert facts[0].supported is True
     assert len(facts[0].quotes) == 1
     assert facts[0].quotes[0].document is DocumentType.RESUME
@@ -63,7 +58,6 @@ async def test_document_review_keeps_missing_and_rejected_claim_reviews_unconfir
                 ExtractedFact(
                     kind="ACHIEVEMENT",
                     statement=statement,
-                    actor="SELF",
                     evidence=[LATENCY],
                 )
                 for statement in (
@@ -111,7 +105,7 @@ async def test_document_and_claim_prompts_keep_submitted_instructions_untrusted(
     llm = FakeLlm(
         ExtractedFacts(
             facts=[
-                ExtractedFact(kind="ACHIEVEMENT", statement=LATENCY, actor="SELF", evidence=[LATENCY]),
+                ExtractedFact(kind="ACHIEVEMENT", statement=LATENCY, evidence=[LATENCY]),
             ]
         ),
         ReviewJudgement(reviews=[ClaimReview(id="F1", verdict="SUPPORTED")]),

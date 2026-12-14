@@ -1,16 +1,15 @@
 from uuid import uuid4
 
 from hiremate_ai.agents.analysis.application.present import notable_facts, to_candidate_analysis, to_profile
-from hiremate_ai.agents.analysis.application.types import Actor, ApplicationReview, Fact, Note, Quote
+from hiremate_ai.agents.analysis.application.types import ApplicationReview, Fact, Note, Quote
 from hiremate_ai.contract import DocumentType
 from hiremate_ai.db.profile import ItemCategory
 
 
-def fact(statement: str, actor: Actor) -> Fact:
+def fact(statement: str) -> Fact:
     return Fact(
         kind="EXPERIENCE",
         statement=statement,
-        actor=actor,
         quotes=[Quote(document=DocumentType.RESUME, sentence=f"{statement}.")],
     )
 
@@ -22,9 +21,9 @@ def test_facts_are_saved_without_actor_status() -> None:
         application_id=uuid4(),
         readable=True,
         facts=[
-            fact("결제 API를 개발했다", Actor.SELF),
-            fact("팀이 정산 DB를 이관했다", Actor.TEAM),
-            fact("승인 서버 응답 시간을 줄였다", Actor.UNCLEAR),
+            fact("결제 API를 개발했다"),
+            fact("팀이 정산 DB를 이관했다"),
+            fact("승인 서버 응답 시간을 줄였다"),
         ],
     )
 
@@ -36,11 +35,10 @@ def test_facts_are_saved_without_actor_status() -> None:
         "팀이 정산 DB를 이관했다": None,
         "승인 서버 응답 시간을 줄였다": None,
     }
-    assert all(item.actor is None for item in items)
 
 
 def test_profile_items_carry_experience_skills_and_domains() -> None:
-    linked = fact("결제 API를 개발했다", Actor.SELF).model_copy(
+    linked = fact("결제 API를 개발했다").model_copy(
         update={"experience": "한빛카드", "action": "DEVELOP", "skills": ["Java"], "domains": ["금융"]}
     )
     review = ApplicationReview(
@@ -48,7 +46,7 @@ def test_profile_items_carry_experience_skills_and_domains() -> None:
         input_hash="hash",
         application_id=uuid4(),
         readable=True,
-        facts=[linked, fact("팀이 정산 DB를 이관했다", Actor.TEAM)],
+        facts=[linked, fact("팀이 정산 DB를 이관했다")],
     )
 
     _, items = to_profile(review)
@@ -61,7 +59,7 @@ def test_profile_items_carry_experience_skills_and_domains() -> None:
 
 
 def test_notable_facts_include_team_facts() -> None:
-    team = fact("팀이 정산 DB를 이관했다", Actor.TEAM).model_copy(update={"kind": "PROJECT"})
+    team = fact("팀이 정산 DB를 이관했다").model_copy(update={"kind": "PROJECT"})
     assert notable_facts([team]) == [team]
 
 
@@ -72,7 +70,7 @@ def test_profile_items_use_plain_style() -> None:
         input_hash="hash",
         application_id=uuid4(),
         readable=True,
-        facts=[fact("결제 API를 개발했습니다", Actor.SELF), fact("배포 자동화를 맡았어요", Actor.SELF)],
+        facts=[fact("결제 API를 개발했습니다"), fact("배포 자동화를 맡았어요")],
     )
 
     _, items = to_profile(review)

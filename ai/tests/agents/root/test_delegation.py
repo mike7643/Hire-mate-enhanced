@@ -54,9 +54,9 @@ def interview_context(applicants: Applicants, company: CompanyProfile, posting: 
     ).model_copy(update={"documents": {application_id: [applicant.documents[0]]}})
 
 
-def extraction(*, actor: str = "SELF") -> ExtractedFacts:
+def extraction() -> ExtractedFacts:
     return ExtractedFacts.model_validate(
-        {"facts": [{"kind": "ACHIEVEMENT", "statement": STATEMENT, "actor": actor, "evidence": [DOCUMENT]}]}
+        {"facts": [{"kind": "ACHIEVEMENT", "statement": STATEMENT, "evidence": [DOCUMENT]}]}
     )
 
 
@@ -84,7 +84,7 @@ async def test_review_documents_adds_team_facts_like_others(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
     context = interview_context(sample_applicants, sample_company, sample_posting)
-    delegation, ledger = ledger_delegation(FakeLlm(extraction(actor="TEAM"), review()))
+    delegation, ledger = ledger_delegation(FakeLlm(extraction(), review()))
 
     text = await delegation.documents_review(scope_of(context), "C1")
 

@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from hiremate_ai.agents.analysis.application.highlight import Highlight
 from hiremate_ai.agents.analysis.application.review import ClaimReview, fact_claims
-from hiremate_ai.agents.analysis.application.types import Actor, Fact, Quote
+from hiremate_ai.agents.analysis.application.types import Fact, Quote
 from hiremate_ai.agents.analysis.application.verify import Verification, verify
 from hiremate_ai.contract import ApplicantDocument, DocumentType
 from hiremate_ai.llm.fake import FakeLlm
@@ -22,16 +22,15 @@ PORTFOLIO = ApplicantDocument(
 )
 
 
-def fact(statement: str, sentence: str, actor: Actor = Actor.SELF, kind: str = "EXPERIENCE") -> Fact:
+def fact(statement: str, sentence: str, kind: str = "EXPERIENCE") -> Fact:
     return Fact(
         kind=kind,
         statement=statement,
-        actor=actor,
         quotes=[Quote(document=DocumentType.PORTFOLIO, sentence=sentence)],
     )
 
 
-TEAM = fact("팀이 정산 시스템을 이관했다", "팀이 정산 시스템을 이관했습니다.", Actor.TEAM)
+TEAM = fact("팀이 정산 시스템을 이관했다", "팀이 정산 시스템을 이관했습니다.")
 BUILD = fact("정산 배치를 작성했다", BUILD_TEXT)
 TUNE = fact("배치 처리 시간을 줄였다", TUNE_TEXT, kind="ACHIEVEMENT")
 LEAD = fact("결제 시스템 설계를 주도했다", LEAD_TEXT, kind="PROJECT")

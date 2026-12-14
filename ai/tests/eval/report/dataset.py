@@ -54,7 +54,6 @@ MAX_MISSING_REQUIRED = 1
 
 VERDICT_WORDS = {"MET": "충족", "PARTIAL": "부분 충족", "NOT_MET": "미충족", "UNKNOWN": "확인 필요"}
 _SOURCES = {"RESUME": "이력서", "COVER_LETTER": "자기소개서", "PORTFOLIO": "포트폴리오"}
-_ROLES = {"SELF": "본인이 직접", "TEAM": "팀 · 조직의 성과", "UNCLEAR": "본인 역할 불분명"}
 CRITERIA: dict[str, dict[str, Any]] = {c["criterionId"]: c for c in GOLD["criteria"]}
 APPLICANTS: list[dict[str, Any]] = GOLD["applicants"]
 BY_NAME: dict[str, dict[str, Any]] = {a["name"]: a for a in APPLICANTS}
@@ -234,8 +233,6 @@ def _evidence(number: str, cid: str, cell: dict[str, Any]) -> Evidence:
         label=CRITERIA[cid]["text"],
         verdict=cell["verdict"],
         strength=quote_strength(quote["sentence"]) if quote else None,
-        detail=f"역할 {_ROLES[cell['role']]}",
-        role=cell["role"],
     )
 
 
