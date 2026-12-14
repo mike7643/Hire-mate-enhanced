@@ -15,6 +15,7 @@ from hiremate_ai.agents.analysis.application.extract import (
     quotes_in,
 )
 from hiremate_ai.agents.analysis.application.types import DigestRow, DigestSection, DocumentDigest
+from hiremate_ai.agents.guardrails import education_term
 from hiremate_ai.contract import ApplicantDocument, ApplicationContent, ContentProject, DocumentType
 
 # 포트폴리오 카드 정리의 칸. 지원자가 쓴 카드 칸을 그대로 옮긴다 (모델이 문제, 해결, 성과로 나누지 않는다)
@@ -57,7 +58,8 @@ def card_facts(content: ApplicationContent, document_type: DocumentType) -> Extr
         for career in content.careers:
             title = card_title(career.company, career.role, card_period(career.start, career.end, "재직 중"))
             facts += _line_facts(career.lines, "EXPERIENCE", career.company, [])
-            periods += _period(career.company, career.role or "", "EMPLOYMENT", career.start, career.end, title)
+            kind = _career_kind(career.role, career.company)
+            periods += _period(career.company, career.role or "", kind, career.start, career.end, title)
     projects = [project for project in content.projects if drawn_on(project) == document_type]
     for project in projects:
         title = card_title(project.name, card_period(project.start, project.end, "진행 중"))
@@ -75,6 +77,17 @@ def card_facts(content: ApplicationContent, document_type: DocumentType) -> Extr
             title = card_title(entry.school, entry.major, entry.degree, card_period(entry.start, entry.end, "재학 중"))
             periods += _period(entry.school, entry.major or "", "EDUCATION", entry.start, entry.end, title)
     return ExtractedFacts(facts=facts, periods=periods)
+
+
+def _career_kind(*texts: str | None) -> str:
+    """경력 카드의 근무 종류. 인턴과 프리랜서는 경력 연수에 세지 않으므로(career.py) 카드에 적힌 말로 가린다.
+    지원서 경력 칸은 근무 종류를 따로 받지 않는다."""
+    text = " ".join(text for text in texts if text).casefold()
+    if "인턴" in text or "intern" in text:
+        return "INTERN"
+    if "프리랜서" in text or "freelanc" in text:
+        return "FREELANCE"
+    return "EMPLOYMENT"
 
 
 def _line_facts(lines: list[str], kind: str, experience: str, skills: list[str]) -> list[ExtractedFact]:
@@ -101,11 +114,14 @@ def _period(name: str, role: str, kind: str, start: str | None, end: str | None,
     ]
 
 
-def card_digest(document: ApplicantDocument, content: ApplicationContent) -> DocumentDigest | None:
+def card_digest(
+    document: ApplicantDocument, content: ApplicationContent, *, blind: bool = False
+) -> DocumentDigest | None:
     """그 서류에 그려진 카드로 만든 정리 보기. 모델을 부르지 않고 카드 칸을 그대로 옮긴다.
 
     행마다 카드 줄(줄이 없으면 카드 제목)을 서류 글에서 찾아 근거로 붙이고, 찾지 못한 카드는 뺀다 (규칙 7).
-    그릴 카드가 없으면 None이다.
+    블라인드 채용(blind)이면 모델 정리(digest.py)처럼 학력이 드러나는 행과 자격은 뺀다. backend는 학교 이름과 학점만
+    가리고 학위 같은 낱말은 남기기 때문이다. 그릴 카드가 없으면 None이다.
     """
     projects = [project for project in content.projects if drawn_on(project) == document.type]
     sections: list[DigestSection] = []
@@ -124,6 +140,7 @@ def card_digest(document: ApplicantDocument, content: ApplicationContent) -> Doc
                     ],
                     project.lines,
                     card_title(project.name, card_period(project.start, project.end, "진행 중")),
+                    blind=blind,
                     tags=project.skills,
                 )
             )
@@ -145,6 +162,7 @@ def card_digest(document: ApplicantDocument, content: ApplicationContent) -> Doc
                     ],
                     career.lines,
                     card_title(career.company, career.role, card_period(career.start, career.end, "재직 중")),
+                    blind=blind,
                 )
             )
         ]
@@ -158,6 +176,7 @@ def card_digest(document: ApplicantDocument, content: ApplicationContent) -> Doc
                     [project.name, "\n".join(project.lines), ""],
                     project.lines,
                     card_title(project.name, card_period(project.start, project.end, "진행 중")),
+                    blind=blind,
                 )
             )
         ]
@@ -165,7 +184,7 @@ def card_digest(document: ApplicantDocument, content: ApplicationContent) -> Doc
         certificates = [
             f"{certificate.name} ({certificate.date})" if certificate.date else certificate.name
             for certificate in content.certificates
-            if certificate.name.strip()
+            if certificate.name.strip() and not (blind and education_term(certificate.name))
         ]
         if careers:
             sections.append(DigestSection(title="경력", columns=CAREER_COLUMNS, rows=careers))
@@ -183,10 +202,13 @@ def _card_row(
     lines: Sequence[str],
     card: str,
     *,
+    blind: bool,
     tags: Sequence[str] = (),
 ) -> DigestRow | None:
     quotes = quotes_in([document], [line for line in lines if line.strip()] or [card])
     if not quotes:
+        return None
+    if blind and (education_term(" ".join([title, *cells])) or any(education_term(quote.sentence) for quote in quotes)):
         return None
     return DigestRow(
         title=title,
