@@ -16,10 +16,12 @@ from hiremate_ai.agents.analysis.application.extract import (
 )
 from hiremate_ai.agents.analysis.application.types import DigestRow, DigestSection, DocumentDigest
 from hiremate_ai.agents.guardrails import education_term
-from hiremate_ai.contract import ApplicantDocument, ApplicationContent, ContentProject, DocumentType
+from hiremate_ai.contract import ApplicantDocument, ApplicationContent, ContentActivity, ContentProject, DocumentType
 
 # 포트폴리오 카드 정리의 칸. 지원자가 쓴 카드 칸을 그대로 옮긴다 (모델이 문제, 해결, 성과로 나누지 않는다)
 CARD_PROJECT_COLUMNS = ["기간", "소속", "내용"]
+ACTIVITY_COLUMNS = ["기간", "기관", "내용"]
+ACTIVITY_SECTION = "교육, 활동"
 
 TITLE_SEPARATOR = " · "
 SKILL_PREFIX = "기술 · 도구: "
@@ -37,6 +39,18 @@ def card_period(start: str | None, end: str | None, ongoing: str) -> str | None:
     return f"{start} ~ {end if end and end.strip() else ongoing}"
 
 
+def activity_period(activity: ContentActivity) -> str | None:
+    """교육, 활동 카드의 기간 글. 시작과 끝이 같은 카드(수상 등)는 그 달만 적는다."""
+    if activity.start and activity.start.strip() and activity.start == activity.end:
+        return activity.start
+    return card_period(activity.start, activity.end, "진행 중")
+
+
+def activity_title(activity: ContentActivity) -> str:
+    """backend가 이력서에 그리는 교육, 활동 카드 제목 (이름, 기관, 기간)."""
+    return card_title(activity.name, activity.where, activity_period(activity))
+
+
 def drawn_on(project: ContentProject) -> DocumentType:
     """프로젝트 카드가 그려지는 서류. 이력서에서 읽은 카드만 이력서, 그 밖(출처 없음 포함)은 포트폴리오다."""
     if project.source is not None and project.source.kind == "RESUME":
@@ -50,6 +64,7 @@ def card_facts(content: ApplicationContent, document_type: DocumentType) -> Extr
     카드 줄 하나가 사실 하나이고 근거 문장은 그 줄이다. 경력 줄은 회사, 프로젝트 줄은 프로젝트에 속한다.
     프로젝트 기술은 기술 줄을 근거로 한 기술 사실이 된다. 기간은 카드 제목(이름, 기간)을 근거로 한다.
     한 일의 종류와 업무 분야는 비운다. 자격 카드는 서류에 그려지지 않아(지원서의 자격 칸) 사실로 만들지 않는다.
+    교육, 활동 카드는 이력서에 그려지지만 사실과 기간(경력 연수)에는 쓰지 않는다.
     문항 답(자기소개서)은 카드가 아니라 글이라 여기서 다루지 않는다.
     """
     facts: list[ExtractedFact] = []
@@ -188,8 +203,24 @@ def card_digest(
         ]
         if careers:
             sections.append(DigestSection(title="경력", columns=CAREER_COLUMNS, rows=careers))
+        activities = [
+            row
+            for activity in content.activities
+            if (
+                row := _card_row(
+                    document,
+                    activity.name,
+                    [activity_period(activity) or "", activity.where or "", "\n".join(activity.lines)],
+                    activity.lines,
+                    activity_title(activity),
+                    blind=blind,
+                )
+            )
+        ]
         if experiences:
             sections.append(DigestSection(title="주요 경험", columns=EXPERIENCE_COLUMNS, rows=experiences))
+        if activities:
+            sections.append(DigestSection(title=ACTIVITY_SECTION, columns=ACTIVITY_COLUMNS, rows=activities))
         if skills or certificates:
             sections.append(DigestSection(title="기술 · 자격", tags=skills, items=list(dict.fromkeys(certificates))))
     return DocumentDigest(document=document.type, sections=sections) if sections else None

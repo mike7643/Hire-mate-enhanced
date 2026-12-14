@@ -53,6 +53,7 @@ from uuid import UUID
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
+from hiremate_ai.agents.analysis.application.cards import activity_title
 from hiremate_ai.agents.analysis.application.present import notable_facts
 from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, ApplicationReview, CriterionResult
 from hiremate_ai.agents.analysis.interview.agent import CONFIRMED, NO_ANSWER, analyze_answers
@@ -1210,6 +1211,10 @@ def _career_evident(gap: Gap, state: State) -> bool:
         for line in document.text.splitlines()
         if line.strip()
     ]
+    # 공통 칸 지원서의 교육, 활동 카드 제목 줄은 경력 기간이 아니다
+    content = state["applicant"].content
+    activities = {activity_title(activity) for activity in content.activities} if content else set()
+    lines = [line for line in lines if line not in activities]
     years = re.search(r"(\d+)\s*년\s*이상", condition)
     months = re.search(r"(\d+)\s*개월\s*이상", condition)
     need = int(years.group(1)) * 12 if years else int(months.group(1)) if months else 12
