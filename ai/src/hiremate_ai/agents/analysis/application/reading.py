@@ -172,7 +172,7 @@ async def read_documents(
 
     async def one(document: ApplicantDocument, saved: DocumentReading | None) -> tuple[Reading, DocumentReading | None]:
         if content is not None and document.type in CARD_DOCUMENTS:
-            return read_cards(document, content)
+            return read_cards(document, content, blind=blind)
         if saved is not None:
             return settle(document, saved, blind=blind), saved
         async with gate:
@@ -182,11 +182,13 @@ async def read_documents(
     return [reading for reading, _ in pairs], [answer for _, answer in pairs]
 
 
-def read_cards(document: ApplicantDocument, content: ApplicationContent) -> tuple[Reading, DocumentReading]:
+def read_cards(
+    document: ApplicantDocument, content: ApplicationContent, *, blind: bool = False
+) -> tuple[Reading, DocumentReading]:
     """카드로 그린 서류 하나를 모델 없이 읽는다. (거른 결과, 저장할 답)이다."""
     extracted = card_facts(content, document.type)
     answer = reading_type(document)(facts=extracted.facts, periods=extracted.periods)
-    return Reading(extracted, digest=card_digest(document, content)), answer
+    return Reading(extracted, digest=card_digest(document, content, blind=blind)), answer
 
 
 async def _read(llm: LlmClient, document: ApplicantDocument, blind: bool) -> tuple[Reading, DocumentReading | None]:
