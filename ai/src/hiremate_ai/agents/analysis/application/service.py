@@ -6,10 +6,11 @@ from collections.abc import Sequence
 from datetime import date
 from uuid import uuid4
 
+from hiremate_ai.agents.analysis.application.cards import card_facts
 from hiremate_ai.agents.analysis.application.context import readable
 from hiremate_ai.agents.analysis.application.extract import ExtractedFacts, extract_documents, merge
 from hiremate_ai.agents.analysis.application.graph import REVIEW_VERSION, ReviewInput, run_review
-from hiremate_ai.agents.analysis.application.reading import reading_recipe
+from hiremate_ai.agents.analysis.application.reading import CARD_DOCUMENTS, reading_recipe
 from hiremate_ai.agents.analysis.application.review import fact_claims, review_claims
 from hiremate_ai.agents.analysis.application.rubric_draft import RubricDraftStore, draft_fallback_rules, fallback_rules
 from hiremate_ai.agents.analysis.application.store import ReviewStore, input_hash
@@ -22,7 +23,14 @@ from hiremate_ai.agents.analysis.application.types import (
 )
 from hiremate_ai.agents.guardrails import blocked_attribute
 from hiremate_ai.config import settings
-from hiremate_ai.contract import ApplicantDetail, ApplicantDocument, CriterionCategory, CriterionType, PostingContent
+from hiremate_ai.contract import (
+    ApplicantDetail,
+    ApplicantDocument,
+    ApplicationContent,
+    CriterionCategory,
+    CriterionType,
+    PostingContent,
+)
 from hiremate_ai.db.analysis_store import AnalysisArtifactStore
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.recipe import analysis_recipe
@@ -40,12 +48,14 @@ async def review_application_documents(
     *,
     extracted: Sequence[ExtractedFacts | None] | None = None,
     blind: bool = False,
+    content: ApplicationContent | None = None,
 ) -> list[Fact]:
     """제출 문서의 사실과 근거를 검토한다. 점수를 매기거나 결과를 저장하지 않는다.
 
     블라인드 채용(blind)이면 학력 · 출신 학교가 나오는 사실은 빼고 돌려준다.
 
-    원문에서 찾은 인용과 본인 역할을 보존하며, 검토에서 명시적으로 뒷받침된 사실만 supported다.
+    원문에서 찾은 인용을 보존하며, 검토에서 명시적으로 뒷받침된 사실만 supported다.
+    content(공통 칸 지원서)가 있으면 카드로 그린 이력서, 포트폴리오는 모델에게 추출을 묻지 않고 카드로 사실을 만든다.
     """
     usable = readable(documents)
     if not usable:
@@ -54,6 +64,12 @@ async def review_application_documents(
         if len(extracted) != len(documents):
             raise ValueError("추출 결과와 문서 수가 다르다")
         extracted = [result for document, result in zip(documents, extracted, strict=True) if document.text.strip()]
+    if content is not None:
+        previous = list(extracted) if extracted is not None else [None] * len(usable)
+        extracted = [
+            card_facts(content, document.type) if document.type in CARD_DOCUMENTS else saved
+            for document, saved in zip(usable, previous, strict=True)
+        ]
     results = await extract_documents(llm, usable, settings.application_concurrency, cached=extracted)
     facts, _ = merge(usable, results, date.today(), blind=blind)
     reviews = await review_claims(llm, fact_claims(facts))
