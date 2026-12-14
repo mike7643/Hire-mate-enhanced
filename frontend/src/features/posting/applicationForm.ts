@@ -9,6 +9,7 @@ export const DEFAULT_APPLICATION_FORM: ApplicationFormSpec = {
     { kind: 'CAREER', enabled: true, required: false, skills: false },
     { kind: 'PROJECT', enabled: true, required: false, skills: true },
     { kind: 'EDUCATION', enabled: false, required: false, skills: false },
+    { kind: 'ACTIVITY', enabled: true, required: false, skills: false },
     { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
   ],
   files: 'OPTIONAL',
@@ -22,6 +23,7 @@ export const SECTION_LABELS: Record<SectionKind, string> = {
   CAREER: '경력',
   PROJECT: '프로젝트',
   EDUCATION: '학력',
+  ACTIVITY: '교육, 활동',
   CERTIFICATE: '자격',
 }
 

@@ -63,6 +63,16 @@ function application(overrides: Partial<MyApplication> = {}): MyApplication {
       ],
       projects: [],
       education: [],
+      activities: [
+        {
+          name: '가상 백엔드 과정',
+          where: '가상 교육원',
+          start: '2025.01',
+          end: '2025.06',
+          lines: ['주문 API 개발'],
+          source: null,
+        },
+      ],
       certificates: [],
       answers: [
         { questionId: 'q1', question: '지원 동기와 입사 후 하고 싶은 일', text: '결제를 좋아해요' },
@@ -157,6 +167,9 @@ describe('제출한 지원서 화면', () => {
     expect(await screen.findByRole('heading', { name: '제출한 지원서' })).toBeInTheDocument()
     expect(screen.getByText(/지원번호 7번/)).toBeInTheDocument()
     expect(screen.getByText(/한빛정보시스템/)).toBeInTheDocument()
+    expect(screen.getByText('교육, 활동')).toBeInTheDocument()
+    expect(screen.getByText(/가상 백엔드 과정/)).toBeInTheDocument()
+    expect(screen.getByText('주문 API 개발')).toBeInTheDocument()
     expect(screen.getByText('이력서: 이력서.pdf')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '고치기' })).toBeInTheDocument()
   })
