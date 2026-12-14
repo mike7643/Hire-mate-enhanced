@@ -414,13 +414,13 @@ class ApplyTests extends IntegrationTest {
         TestApi hr = newHr();
         Posting optional = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("CERTIFICATE", true, false, false)), "OPTIONAL", question("q1", "지원 동기", 500)), false);
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "OPTIONAL", question("q1", "지원 동기", 500)), false);
         Posting none = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("CERTIFICATE", true, false, false)), "NONE", question("q1", "지원 동기", 500)), false);
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "NONE", question("q1", "지원 동기", 500)), false);
         Posting required = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("CERTIFICATE", true, false, false)), "REQUIRED", question("q1", "지원 동기", 500)), false);
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "REQUIRED", question("q1", "지원 동기", 500)), false);
         Map<String, Object> project = Map.of("name", "결제 API 개편", "where", "", "start", "2022.09", "end", "2023.06",
                 "team", "", "lines", List.of("개편"), "skills", List.of());
         FilePart file = new TestApi.FilePart("resume.pdf", "application/pdf", pdf("Java"));
