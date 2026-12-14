@@ -435,7 +435,9 @@ public class ApplicationService {
                 documents.findByApplicationId(applicationId).stream()
                         .sorted(Comparator.comparing(ApplicationDocument::getType))
                         .map(document -> identity.document(application, document))
-                        .toList());
+                        .toList(),
+                application.getContent() == null ? null
+                        : identity.content(application, blind(companyId, application.getRecruitmentId())));
     }
 
     /** 분석 Agent가 정리한 결과. 회사 범위 검증은 이벤트를 발행한 접수 단계에서 끝났다. */
@@ -530,7 +532,8 @@ public class ApplicationService {
             return detail;
         }
         return new ApplicantDetail(detail.info(), detail.phone(), detail.certificates(),
-                detail.documents().stream().filter(document -> !document.text().isBlank()).toList());
+                detail.documents().stream().filter(document -> !document.text().isBlank()).toList(),
+                detail.content());
     }
 
     /**
@@ -673,6 +676,13 @@ public class ApplicationService {
 
         ApplicantInfo info(JobApplication application) {
             return toInfo(application, hides(application));
+        }
+
+        /** 제출한 카드. 블라인드 채용이면 저장한 서류처럼 학교 이름과 학점을, 이름을 가릴 때면 이름도 가린다. */
+        ApplicationContent content(JobApplication application, boolean blind) {
+            String name = hides(application) ? application.getName() : "";
+            return application.getContent()
+                    .masked(value -> BlindMask.maskApplicant(blind ? BlindMask.mask(value) : value, name));
         }
 
         ApplicantDocument document(JobApplication application, ApplicationDocument document) {

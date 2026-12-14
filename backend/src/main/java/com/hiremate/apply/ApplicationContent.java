@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -201,6 +202,32 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
 
     private static List<String> kept(List<String> values) {
         return list(values).stream().map(ApplicationContent::trim).filter(Objects::nonNull).toList();
+    }
+
+    /**
+     * 모든 글 칸(회사, 역할, 이름, 소속, 인원, 줄, 기술, 학교, 전공, 학위, 자격 이름, 문항, 답)에 mask를 적용한 사본.
+     * 기간과 출처는 그대로 둔다. 서류 본문과 같은 규칙으로 가려 HR 화면과 AI에 줄 때 쓴다.
+     */
+    ApplicationContent masked(UnaryOperator<String> mask) {
+        UnaryOperator<String> text = value -> value == null ? null : mask.apply(value);
+        return new ApplicationContent(
+                list(careers).stream().map(career -> new Career(text.apply(career.company()),
+                        text.apply(career.role()), career.start(), career.end(), all(career.lines(), text),
+                        career.source())).toList(),
+                list(projects).stream().map(project -> new Project(text.apply(project.name()),
+                        text.apply(project.where()), project.start(), project.end(), text.apply(project.team()),
+                        all(project.lines(), text), all(project.skills(), text), project.source())).toList(),
+                list(education).stream().map(entry -> new Education(text.apply(entry.school()),
+                        text.apply(entry.major()), text.apply(entry.degree()), entry.start(), entry.end(),
+                        entry.source())).toList(),
+                list(certificates).stream().map(certificate -> new Certificate(text.apply(certificate.name()),
+                        certificate.date(), certificate.source())).toList(),
+                list(answers).stream().map(answer -> new Answer(answer.questionId(), text.apply(answer.question()),
+                        text.apply(answer.text()))).toList());
+    }
+
+    private static List<String> all(List<String> values, UnaryOperator<String> mask) {
+        return list(values).stream().map(mask).toList();
     }
 
     private static <T> List<T> list(List<T> values) {
