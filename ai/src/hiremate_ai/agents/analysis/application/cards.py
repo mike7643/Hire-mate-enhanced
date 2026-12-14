@@ -5,8 +5,20 @@ backend `apply.StructuredDocuments`가 카드를 이력서, 포트폴리오, 자
 backend 규칙을 바꾸면 여기와 `contract/ApplicantDetail.json`도 함께 고친다.
 """
 
-from hiremate_ai.agents.analysis.application.extract import ExtractedFact, ExtractedFacts, ExtractedPeriod
-from hiremate_ai.contract import ApplicationContent, ContentProject, DocumentType
+from collections.abc import Sequence
+
+from hiremate_ai.agents.analysis.application.digest import CAREER_COLUMNS, EXPERIENCE_COLUMNS
+from hiremate_ai.agents.analysis.application.extract import (
+    ExtractedFact,
+    ExtractedFacts,
+    ExtractedPeriod,
+    quotes_in,
+)
+from hiremate_ai.agents.analysis.application.types import DigestRow, DigestSection, DocumentDigest
+from hiremate_ai.contract import ApplicantDocument, ApplicationContent, ContentProject, DocumentType
+
+# 포트폴리오 카드 정리의 칸. 지원자가 쓴 카드 칸을 그대로 옮긴다 (모델이 문제, 해결, 성과로 나누지 않는다)
+CARD_PROJECT_COLUMNS = ["기간", "소속", "내용"]
 
 TITLE_SEPARATOR = " · "
 SKILL_PREFIX = "기술 · 도구: "
@@ -87,3 +99,98 @@ def _period(name: str, role: str, kind: str, start: str | None, end: str | None,
             evidence=[title],
         )
     ]
+
+
+def card_digest(document: ApplicantDocument, content: ApplicationContent) -> DocumentDigest | None:
+    """그 서류에 그려진 카드로 만든 정리 보기. 모델을 부르지 않고 카드 칸을 그대로 옮긴다.
+
+    행마다 카드 줄(줄이 없으면 카드 제목)을 서류 글에서 찾아 근거로 붙이고, 찾지 못한 카드는 뺀다 (규칙 7).
+    그릴 카드가 없으면 None이다.
+    """
+    projects = [project for project in content.projects if drawn_on(project) == document.type]
+    sections: list[DigestSection] = []
+    if document.type == DocumentType.PORTFOLIO:
+        rows = [
+            row
+            for project in projects
+            if (
+                row := _card_row(
+                    document,
+                    project.name,
+                    [
+                        card_period(project.start, project.end, "진행 중") or "",
+                        card_title(project.where, f"인원 {project.team}" if project.team else None),
+                        "\n".join(project.lines),
+                    ],
+                    project.lines,
+                    card_title(project.name, card_period(project.start, project.end, "진행 중")),
+                    tags=project.skills,
+                )
+            )
+        ]
+        if rows:
+            sections.append(DigestSection(title="프로젝트", layout="cards", columns=CARD_PROJECT_COLUMNS, rows=rows))
+    elif document.type == DocumentType.RESUME:
+        careers = [
+            row
+            for career in content.careers
+            if (
+                row := _card_row(
+                    document,
+                    "",
+                    [
+                        card_period(career.start, career.end, "재직 중") or "",
+                        card_title(career.company, career.role),
+                        "\n".join(career.lines),
+                    ],
+                    career.lines,
+                    card_title(career.company, career.role, card_period(career.start, career.end, "재직 중")),
+                )
+            )
+        ]
+        experiences = [
+            row
+            for project in projects
+            if (
+                row := _card_row(
+                    document,
+                    "",
+                    [project.name, "\n".join(project.lines), ""],
+                    project.lines,
+                    card_title(project.name, card_period(project.start, project.end, "진행 중")),
+                )
+            )
+        ]
+        skills = list(dict.fromkeys(skill.strip() for project in projects for skill in project.skills if skill.strip()))
+        certificates = [
+            f"{certificate.name} ({certificate.date})" if certificate.date else certificate.name
+            for certificate in content.certificates
+            if certificate.name.strip()
+        ]
+        if careers:
+            sections.append(DigestSection(title="경력", columns=CAREER_COLUMNS, rows=careers))
+        if experiences:
+            sections.append(DigestSection(title="주요 경험", columns=EXPERIENCE_COLUMNS, rows=experiences))
+        if skills or certificates:
+            sections.append(DigestSection(title="기술 · 자격", tags=skills, items=list(dict.fromkeys(certificates))))
+    return DocumentDigest(document=document.type, sections=sections) if sections else None
+
+
+def _card_row(
+    document: ApplicantDocument,
+    title: str,
+    cells: list[str],
+    lines: Sequence[str],
+    card: str,
+    *,
+    tags: Sequence[str] = (),
+) -> DigestRow | None:
+    quotes = quotes_in([document], [line for line in lines if line.strip()] or [card])
+    if not quotes:
+        return None
+    return DigestRow(
+        title=title,
+        cells=cells,
+        tags=list(dict.fromkeys(tag.strip() for tag in tags if tag.strip())),
+        quotes=quotes[:2],
+    )
