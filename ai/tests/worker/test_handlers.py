@@ -13,7 +13,7 @@ from hiremate_ai.agents.analysis.application.types import ApplicationReview, Scr
 from hiremate_ai.agents.analysis.assessment import AssessmentInput
 from hiremate_ai.agents.analysis.interview import InterviewAnalysisInput
 from hiremate_ai.agents.generation.report import ComposedReport, ReportBundle
-from hiremate_ai.agents.intake.reading import CareerFill, Fill
+from hiremate_ai.agents.intake.reading import CareerFill, Fill, LineFill
 from hiremate_ai.api import interview
 from hiremate_ai.api.assessment import AnalyzeResult
 from hiremate_ai.contract import ApplicantDetail, PostingContent
@@ -395,7 +395,11 @@ async def test_intake_read_returns_the_reading_without_logging_bodies(
         # 지원자가 제출하기 전 파일이라 호출 로그에 본문을 남기지 않는다
         assert bodiless(CallRecord(call.agent, "m", "OK", call.system, call.user, None, None, None, None, 0)).user == ""
         return Fill(
-            careers=[CareerFill(company="한빛카드 결제플랫폼팀", period="2022.03 ~ 현재", blocks=[3], lines=[4])]
+            careers=[
+                CareerFill(
+                    company="한빛카드 결제플랫폼팀", period="2022.03 ~ 현재", blocks=[3], lines=[LineFill(blocks=[4])]
+                )
+            ]
         )
 
     llm = FakeLlm(fill)
@@ -432,7 +436,13 @@ async def test_intake_read_reports_cards_of_each_file_before_the_last(
 ) -> None:
     resume = next(document.text for document in sample_applicants["정유민"].documents if document.type == "RESUME")
     llm = FakeLlm(
-        Fill(careers=[CareerFill(company="한빛카드 결제플랫폼팀", period="2022.03 ~ 현재", blocks=[3], lines=[4])]),
+        Fill(
+            careers=[
+                CareerFill(
+                    company="한빛카드 결제플랫폼팀", period="2022.03 ~ 현재", blocks=[3], lines=[LineFill(blocks=[4])]
+                )
+            ]
+        ),
         Fill(),
     )
     reported: list[tuple[str, str, dict[str, Any]]] = []
