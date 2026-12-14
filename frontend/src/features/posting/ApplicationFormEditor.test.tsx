@@ -61,6 +61,7 @@ describe('ApplicationFormEditor', () => {
       'PROJECT',
       'CAREER',
       'EDUCATION',
+      'ACTIVITY',
       'CERTIFICATE',
     ])
   })
@@ -69,6 +70,7 @@ describe('ApplicationFormEditor', () => {
     render(<Harness blind onChange={vi.fn()} />)
 
     expect(screen.getByRole('switch', { name: '학력' })).toBeDisabled()
+    expect(screen.getByRole('switch', { name: '교육, 활동' })).toBeEnabled()
     expect(screen.getByText('블라인드 채용이면 켤 수 없어요')).toBeInTheDocument()
   })
 

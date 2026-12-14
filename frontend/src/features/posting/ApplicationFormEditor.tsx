@@ -23,6 +23,7 @@ const SECTION_SLOTS: Record<SectionKind, string> = {
   CAREER: '회사 · 직무 · 기간 · 한 일',
   PROJECT: '이름 · 기간 · 소속 · 인원 · 한 일',
   EDUCATION: '학교 · 전공 · 기간',
+  ACTIVITY: '이름, 기관, 기간, 내용',
   CERTIFICATE: '자격 이름 · 취득 시기',
 }
 

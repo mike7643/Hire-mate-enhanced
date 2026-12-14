@@ -33,6 +33,15 @@ export type ApplicationContent = {
     end: string | null
     source: CardSource | null
   }[]
+  /** 교육 과정, 부트캠프, 동아리, 대외활동, 수상. 예전에 낸 지원서에는 없을 수 있다 */
+  activities?: {
+    name: string
+    where: string | null
+    start: string | null
+    end: string | null
+    lines: string[]
+    source: CardSource | null
+  }[]
   certificates: { name: string; date: string | null; source: CardSource | null }[]
   answers: { questionId: string; text: string }[]
 }
@@ -74,6 +83,16 @@ export type IntakeSlots = {
     current: boolean
     source: CardSource | null
   }[]
+  activities: {
+    id: string
+    name: string
+    where: string | null
+    start: string | null
+    end: string | null
+    current: boolean
+    lines: { id: string; text: string }[]
+    source: CardSource | null
+  }[]
   certificates: { id: string; name: string; date: string | null; source: CardSource | null }[]
 }
 
@@ -82,6 +101,7 @@ export const SLOT_KEYS = {
   CAREER: 'careers',
   PROJECT: 'projects',
   EDUCATION: 'education',
+  ACTIVITY: 'activities',
   CERTIFICATE: 'certificates',
 } as const satisfies Record<SectionKind, string>
 
@@ -137,6 +157,9 @@ const shape = z.object({
   ),
   education: z.array(
     z.object({ ...card, school: z.string(), major: z.string(), degree: z.string(), ...period }),
+  ),
+  activities: z.array(
+    z.object({ ...card, name: z.string(), where: z.string(), ...period, lines: z.array(line) }),
   ),
   certificates: z.array(z.object({ ...card, name: z.string(), date: z.string() })),
   answers: z.array(z.object({ questionId: z.string(), text: z.string() })),
@@ -213,6 +236,12 @@ export function structuredSchema(form: ApplicationFormSpec, originals?: Original
       text(['education', i, 'degree'], entry.degree, LIMITS.label)
       dates(['education', i], entry, '재학 중', false)
     })
+    values.activities.forEach((activity, i) => {
+      text(['activities', i, 'name'], activity.name, LIMITS.name, true)
+      text(['activities', i, 'where'], activity.where, LIMITS.label)
+      dates(['activities', i], activity, null, false)
+      lines(['activities', i, 'lines'], activity.lines)
+    })
     values.certificates.forEach((certificate, i) => {
       text(['certificates', i, 'name'], certificate.name, LIMITS.name, true)
       const date = certificate.date.trim()
@@ -244,6 +273,7 @@ export function emptyValues(form: ApplicationFormSpec): StructuredValues {
     careers: [],
     projects: [],
     education: [],
+    activities: [],
     certificates: [],
     answers: form.questions.map((question) => ({ questionId: question.id, text: '' })),
     resume: null,
@@ -264,7 +294,7 @@ export function localId(prefix: 'c' | 'l') {
 }
 
 type Slots = Pick<StructuredValues, SlotKey>
-export type SlotKey = 'careers' | 'projects' | 'education' | 'certificates'
+export type SlotKey = 'careers' | 'projects' | 'education' | 'activities' | 'certificates'
 
 /** 직접 추가하는 빈 카드. 출처가 없다 */
 export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
@@ -288,6 +318,14 @@ export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
       skills: [],
     },
     education: { id: localId('c'), source: null, school: '', major: '', degree: '', ...period },
+    activities: {
+      id: localId('c'),
+      source: null,
+      name: '',
+      where: '',
+      ...period,
+      lines: [{ id: localId('l'), value: '' }],
+    },
     certificates: { id: localId('c'), source: null, name: '', date: '' },
   } satisfies { [Key in SlotKey]: Slots[Key][number] }
   return cards[key]
@@ -349,6 +387,16 @@ export function toContent(
           end: end(entry),
           source: source(entry.source),
         })),
+    activities: !enabled('ACTIVITY')
+      ? []
+      : values.activities.map((activity) => ({
+          name: activity.name.trim(),
+          where: optional(activity.where),
+          start: optional(activity.start),
+          end: end(activity),
+          lines: kept(activity.lines),
+          source: source(activity.source),
+        })),
     certificates: !enabled('CERTIFICATE')
       ? []
       : values.certificates.map((certificate) => ({
@@ -404,6 +452,16 @@ export function toSlots(values: Slots): IntakeSlots {
       current: entry.current,
       source: entry.source,
     })),
+    activities: values.activities.map((activity) => ({
+      id: activity.id,
+      name: activity.name.trim(),
+      where: optional(activity.where),
+      start: optional(activity.start),
+      end: end(activity),
+      current: activity.current,
+      lines: lines(activity.lines),
+      source: activity.source,
+    })),
     certificates: values.certificates.map((certificate) => ({
       id: certificate.id,
       name: certificate.name.trim(),
@@ -451,6 +509,16 @@ export function fromSlot<K extends SlotKey>(key: K, card: SlotCard<K>): Slots[K]
       end: text(entry.end),
       current: entry.current,
     }),
+    activities: (activity) => ({
+      ...base,
+      name: activity.name,
+      where: text(activity.where),
+      start: text(activity.start),
+      end: text(activity.end),
+      // 교육, 활동은 진행 중을 따로 고르지 않는다. 끝이 비어 있으면 진행 중이다
+      current: false,
+      lines: lines(activity.lines),
+    }),
     certificates: (certificate) => ({
       ...base,
       name: certificate.name,
@@ -466,6 +534,7 @@ export function fromSlots(slots: IntakeSlots): Slots {
     careers: slots.careers.map((card) => fromSlot('careers', card)),
     projects: slots.projects.map((card) => fromSlot('projects', card)),
     education: slots.education.map((card) => fromSlot('education', card)),
+    activities: (slots.activities ?? []).map((card) => fromSlot('activities', card)),
     certificates: slots.certificates.map((card) => fromSlot('certificates', card)),
   }
 }
@@ -519,6 +588,16 @@ export function fromContent(
       start: text(entry.start),
       end: text(entry.end),
       current: ongoing(entry),
+    })),
+    activities: (content.activities ?? []).map((activity) => ({
+      id: localId('c'),
+      source: activity.source ?? null,
+      name: activity.name,
+      where: text(activity.where),
+      start: text(activity.start),
+      end: text(activity.end),
+      current: false,
+      lines: lines(activity.lines),
     })),
     certificates: content.certificates.map((certificate) => ({
       id: localId('c'),

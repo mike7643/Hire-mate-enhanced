@@ -228,6 +228,23 @@ function Submitted({ application }: { application: MyApplication }) {
           ))}
         </Section>
       )}
+      {(content.activities ?? []).length > 0 && (
+        <Section title={SECTION_LABELS.ACTIVITY}>
+          {(content.activities ?? []).map((activity, index) => (
+            <Card
+              key={index}
+              title={join(
+                activity.name,
+                activity.where,
+                activity.start && activity.start === activity.end
+                  ? activity.start
+                  : period(activity.start, activity.end),
+              )}
+              lines={activity.lines}
+            />
+          ))}
+        </Section>
+      )}
       {content.certificates.length > 0 && (
         <Section title={SECTION_LABELS.CERTIFICATE}>
           {content.certificates.map((certificate, index) => (
