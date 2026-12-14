@@ -26,6 +26,7 @@ from hiremate_ai.agents.intake.slots import (
     MAX_SKILLS,
     compact,
     contains,
+    same_letters,
 )
 from hiremate_ai.agents.intake.types import (
     FILE_LABELS,
@@ -64,6 +65,8 @@ class Block:
     number: int
     text: str
     pages: tuple[int, ...]
+    heading: int | None = None
+    """제목 단계(마크다운 # 개수). 제목이 아니거나 모르면 None."""
 
 
 @dataclass
@@ -100,13 +103,23 @@ class UnsureLine(BaseModel):
     other: str | None = Field(default=None, description="그 줄이 속할 수도 있는 다른 카드의 이름 (원문 글 그대로)")
 
 
+class LineFill(BaseModel):
+    blocks: list[int] = Field(description="이 줄의 블록 번호. 줄바꿈으로 잘린 한 문장이면 이웃한 번호를 함께 적는다")
+    text: str | None = Field(
+        default=None, description="그 블록 글을 띄어쓰기만 바로잡아 이은 글. 낱말을 바꾸거나 더하거나 빼지 않는다"
+    )
+
+
+_LINES = "한 일과 그 배경, 원인이나 문제, 고려 대안, 결과가 적힌 줄"
+
+
 class CareerFill(BaseModel):
     company: str = Field(description="회사 이름. 원문 글 그대로")
     role: str | None = Field(default=None, description="직무나 직책. 원문 글 그대로")
     period: str | None = Field(default=None, description="재직 기간이 적힌 원문 글 그대로 (예: 2021.03 ~ 현재)")
     current: bool = Field(default=False, description="원문에 재직 중이라고 적혀 있으면 true")
     blocks: list[int] = Field(default_factory=list, description="회사 이름, 직무, 기간이 적힌 블록 번호")
-    lines: list[int] = Field(default_factory=list, description="이 회사에서 한 일이 적힌 블록 번호")
+    lines: list[LineFill] = Field(default_factory=list, description=f"이 회사에서 {_LINES}")
     unsure: list[UnsureLine] = Field(default_factory=list)
 
 
@@ -116,7 +129,7 @@ class ProjectFill(BaseModel):
     period: str | None = Field(default=None, description="진행 기간이 적힌 원문 글 그대로")
     current: bool = Field(default=False, description="원문에 진행 중이라고 적혀 있으면 true")
     blocks: list[int] = Field(default_factory=list, description="프로젝트 이름, 소속, 기간이 적힌 블록 번호")
-    lines: list[int] = Field(default_factory=list, description="이 프로젝트에서 한 일이 적힌 블록 번호")
+    lines: list[LineFill] = Field(default_factory=list, description=f"이 프로젝트에서 {_LINES}")
     skills: list[str] = Field(default_factory=list, description="쓴 기술과 도구 이름. 원문 글 그대로")
     unsure: list[UnsureLine] = Field(default_factory=list)
 
@@ -398,27 +411,37 @@ class _Builder:
         key: str,
         document: FileType,
         card: dict[str, Any],
-        numbers: list[int],
+        fills: list[LineFill],
         blocks: dict[int, Block],
     ) -> None:
         lines: list[dict[str, str]] = card.setdefault("lines", [])
-        for number in numbers:
-            block = blocks.get(number)
-            if block is None or personal_fact(block.text, blind=self._blind):
-                continue
-            owner = self._used_lines.get((key, document, number))
-            if owner is not None:
-                if owner != card["id"]:
-                    # 같은 칸의 두 카드가 같은 줄을 가져가면 앞 카드에 두고 어느 쪽인지 묻는다
-                    self._doubt_owner(owner, block, _name(key, card))
-                continue
-            self._used_lines[(key, document, number)] = card["id"]
-            for text in split_line(block.text):
-                if len(lines) >= MAX_LINES:
-                    break
-                self._line_count += 1
-                lines.append({"id": f"l{self._line_count}", "text": text})
-                self.line_blocks[f"l{self._line_count}"] = block
+        numbers: list[int] = []
+        for fill in fills:
+            for group, rewrite in _line_groups(fill):
+                numbers.extend(group)
+                found = [blocks[number] for number in group if number in blocks]
+                if len(found) != len(group) or any(
+                    block.heading is not None or personal_fact(block.text, blind=self._blind) for block in found
+                ):
+                    continue
+                owners = {self._used_lines.get((key, document, block.number)) for block in found} - {None}
+                if owners:
+                    for owner in owners - {card["id"]}:
+                        # 같은 칸의 두 카드가 같은 줄을 가져가면 앞 카드에 두고 어느 쪽인지 묻는다
+                        self._doubt_owner(str(owner), found[0], _name(key, card))
+                    continue
+                source = " ".join(" ".join(block.text for block in found).split())
+                text = " ".join(rewrite.split()) if rewrite and same_letters(rewrite, source) else source
+                if _label_only(text):
+                    continue
+                for block in found:
+                    self._used_lines[(key, document, block.number)] = card["id"]
+                for part in split_line(text):
+                    if len(lines) >= MAX_LINES:
+                        break
+                    self._line_count += 1
+                    lines.append({"id": f"l{self._line_count}", "text": part})
+                    self.line_blocks[f"l{self._line_count}"] = found[0]
         self._pages(card, numbers, blocks)
 
     def _doubt_owner(self, card_id: str, block: Block, other: str | None) -> None:
@@ -505,6 +528,19 @@ class _Builder:
             card["date"] = month.value
         card.setdefault("date", None)
         self._pages(card, fill.blocks, blocks)
+
+
+def _line_groups(fill: LineFill) -> list[tuple[list[int], str | None]]:
+    """이웃한 번호면 한 줄(다듬은 글과 함께), 아니면 번호마다 한 줄(다듬은 글은 버린다)."""
+    numbers = sorted(set(fill.blocks))
+    if numbers and numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+        return [(numbers, fill.text)]
+    return [([number], None) for number in numbers]
+
+
+def _label_only(text: str) -> bool:
+    """'배경', '결과'처럼 소제목 낱말 하나만 있는 줄."""
+    return len(text) <= 4 and not any(character.isspace() for character in text)
 
 
 def _name(key: str, card: dict[str, Any]) -> str | None:

@@ -41,6 +41,11 @@ def compact(text: str) -> str:
     return _SPACE.sub("", unicodedata.normalize("NFKC", text)).casefold()
 
 
+def same_letters(a: str, b: str) -> bool:
+    """두 글이 공백만 다른가. NFKC로 맞추고 공백을 뺀 뒤 대소문자까지 같아야 한다."""
+    return _SPACE.sub("", unicodedata.normalize("NFKC", a)) == _SPACE.sub("", unicodedata.normalize("NFKC", b))
+
+
 def contains(haystack: str, needle: str) -> bool:
     """needle이 haystack에 있는가 (공백, 대소문자 무시). 빈 글은 없다고 본다."""
     small = compact(needle)

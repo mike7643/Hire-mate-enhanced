@@ -2,10 +2,12 @@ from uuid import uuid4
 
 import pytest
 
-from hiremate_ai.agents.intake import read_application_files
+from hiremate_ai.agents.intake import read_application_files, reading
 from hiremate_ai.agents.intake.reading import (
+    Block,
     CareerFill,
     Fill,
+    LineFill,
     ProjectFill,
     UnsureLine,
     read_files,
@@ -71,12 +73,14 @@ async def test_card_values_come_from_the_document_text(yumin: IntakeFile) -> Non
                     role="백엔드 개발자",
                     period="2022.03 ~ 현재",
                     blocks=[3],
-                    lines=[4, 5],
+                    lines=[LineFill(blocks=[4]), LineFill(blocks=[5])],
                 )
             ],
             projects=[
-                ProjectFill(name="정산 배치 개선", lines=[6]),
-                ProjectFill(name="MySQL 정산 테이블", skills=["MySQL", "Rust"], blocks=[6], lines=[6]),
+                ProjectFill(name="정산 배치 개선", lines=[LineFill(blocks=[6])]),
+                ProjectFill(
+                    name="MySQL 정산 테이블", skills=["MySQL", "Rust"], blocks=[6], lines=[LineFill(blocks=[6])]
+                ),
             ],
         )
     )
@@ -105,8 +109,12 @@ async def test_card_values_come_from_the_document_text(yumin: IntakeFile) -> Non
 
 async def test_resume_and_portfolio_cards_are_never_merged(yumin: IntakeFile) -> None:
     llm = FakeLlm(
-        Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.03 ~ 2022.09", lines=[5])]),
-        Fill(projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.06 ~ 2022.12", lines=[4])]),
+        Fill(
+            projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.03 ~ 2022.09", lines=[LineFill(blocks=[5])])]
+        ),
+        Fill(
+            projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.06 ~ 2022.12", lines=[LineFill(blocks=[4])])]
+        ),
     )
     yumin = IntakeFile(
         type="RESUME", pages=[PdfPage(number=1, text=yumin.pages[0].text + "\n승인 서버 응답 개선 2022.03 ~ 2022.09")]
@@ -136,13 +144,13 @@ async def test_disabled_sections_and_skills_are_dropped(yumin: IntakeFile) -> No
     llm = FakeLlm(
         Fill(
             careers=[CareerFill(company="한빛카드", blocks=[3])],
-            projects=[ProjectFill(name="정산 테이블", skills=["MySQL"], lines=[6])],
+            projects=[ProjectFill(name="정산 테이블", skills=["MySQL"], lines=[LineFill(blocks=[6])])],
         )
     )
     read = await read_files(llm, request(yumin, spec=form(project=False)))
     assert read.slots.projects == []
 
-    llm = FakeLlm(Fill(projects=[ProjectFill(name="정산 테이블", skills=["MySQL"], lines=[6])]))
+    llm = FakeLlm(Fill(projects=[ProjectFill(name="정산 테이블", skills=["MySQL"], lines=[LineFill(blocks=[6])])]))
     read = await read_files(llm, request(yumin, spec=form(skills=False)))
     assert read.slots.projects[0].skills == []
 
@@ -151,8 +159,12 @@ async def test_two_cards_claiming_one_line_keep_it_in_the_first(yumin: IntakeFil
     llm = FakeLlm(
         Fill(
             projects=[
-                ProjectFill(name="승인 서버", lines=[5]),
-                ProjectFill(name="정산 API", lines=[5, 4], unsure=[UnsureLine(block=4, other="승인 서버")]),
+                ProjectFill(name="승인 서버", lines=[LineFill(blocks=[5])]),
+                ProjectFill(
+                    name="정산 API",
+                    lines=[LineFill(blocks=[5]), LineFill(blocks=[4])],
+                    unsure=[UnsureLine(block=4, other="승인 서버")],
+                ),
             ]
         )
     )
@@ -227,3 +239,48 @@ def test_intake_file_reads_base64_content() -> None:
     assert file.content == b"%PDF-"
     assert file.model_dump(mode="json", by_alias=True)["content"] == "JVBERi0="
     assert IntakeFile.model_validate({"type": "PORTFOLIO", "pages": []}).content is None
+
+
+def fixed_blocks(monkeypatch: pytest.MonkeyPatch, *blocks: tuple[str, int | None]) -> IntakeFile:
+    """정제나 마크다운 없이 블록을 고정한다. 블록은 (글, 제목 단계)이고 모두 1쪽이다."""
+    numbered = [Block(number, text, (1,), heading) for number, (text, heading) in enumerate(blocks, start=1)]
+
+    async def fixed(*_: object) -> list[Block]:
+        return numbered
+
+    monkeypatch.setattr(reading, "_blocks", fixed)
+    return IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="쪽 글")])
+
+
+async def card_lines(file: IntakeFile, *lines: LineFill) -> list[str]:
+    read = await read_files(FakeLlm(Fill(projects=[ProjectFill(name="쪽 글", lines=list(lines))])), request(file))
+    return [line.text for line in read.slots.projects[0].lines] if read.slots.projects else []
+
+
+async def test_spacing_only_rewrite_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("R edis 기반 세션 분리", None))
+    assert await card_lines(file, LineFill(blocks=[2], text="Redis 기반  세션 분리")) == ["Redis 기반 세션 분리"]
+
+
+async def test_rewrite_with_changed_words_falls_back_to_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("R edis 기반 세션 분리", None))
+    assert await card_lines(file, LineFill(blocks=[2], text="Redis 기반 세션 통합")) == ["R edis 기반 세션 분리"]
+    assert await card_lines(file, LineFill(blocks=[2], text="redis 기반 세션 분리")) == ["R edis 기반 세션 분리"]
+
+
+async def test_adjacent_blocks_join_into_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("조회 지연을", None), ("200ms로 줄임", None))
+    assert await card_lines(file, LineFill(blocks=[3, 2], text="조회 지연을 200ms로 줄임")) == [
+        "조회 지연을 200ms로 줄임"
+    ]
+
+
+async def test_non_adjacent_blocks_stay_separate(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("첫 줄 글", None), ("가운데", None), ("셋째 줄 글", None))
+    assert await card_lines(file, LineFill(blocks=[2, 4], text="첫 줄 글 셋째 줄 글")) == ["첫 줄 글", "셋째 줄 글"]
+
+
+async def test_heading_and_label_blocks_are_not_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("캐시 도입", 2), ("결과", None), ("조회 지연을 줄임", None))
+    lines = [LineFill(blocks=[2]), LineFill(blocks=[3]), LineFill(blocks=[4])]
+    assert await card_lines(file, *lines) == ["조회 지연을 줄임"]

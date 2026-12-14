@@ -1,4 +1,4 @@
-from hiremate_ai.agents.intake.slots import apply_ops
+from hiremate_ai.agents.intake.slots import apply_ops, same_letters
 from hiremate_ai.agents.intake.types import (
     CompanyQuestion,
     FormSection,
@@ -99,3 +99,9 @@ def test_answer_respects_question_length() -> None:
     applied = apply_ops(slots(), answers, [too_long, unknown, fits], form())
     assert applied.ops == [fits]
     assert applied.answers == [IntakeAnswer(question_id="q1", text="결제를 좋아해서")]
+
+
+def test_same_letters_ignores_only_spacing() -> None:
+    assert same_letters("R edis 분산락", "Redis  분산락")
+    assert not same_letters("Redis", "redis")
+    assert not same_letters("Redis 락", "Redis 잠금")
