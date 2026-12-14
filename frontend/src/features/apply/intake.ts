@@ -52,6 +52,7 @@ export type IntakeOp = {
   career?: SlotCards['careers'] | null
   project?: SlotCards['projects'] | null
   education?: SlotCards['education'] | null
+  activity?: SlotCards['activities'] | null
   certificate?: SlotCards['certificates'] | null
 }
 
@@ -92,23 +93,26 @@ export type IntakeMessage = {
 const POLL_MS = 2000
 export const READ_FAILED = '파일을 읽지 못했어요. 대화나 직접 입력으로 채워 주세요.'
 const PERIOD = /^(19|20)\d{2}\.(0[1-9]|1[0-2])$/
-const KEYS = ['careers', 'projects', 'education', 'certificates'] as const
+const KEYS = ['careers', 'projects', 'education', 'activities', 'certificates'] as const
 const KINDS: Record<SlotKey, SectionKind> = {
   careers: 'CAREER',
   projects: 'PROJECT',
   education: 'EDUCATION',
+  activities: 'ACTIVITY',
   certificates: 'CERTIFICATE',
 }
 const FIELDS: Record<SlotKey, string[]> = {
   careers: ['company', 'role', 'start', 'end'],
   projects: ['name', 'where', 'start', 'end'],
   education: ['school', 'major', 'degree', 'start', 'end'],
+  activities: ['name', 'where', 'start', 'end'],
   certificates: ['name', 'date'],
 }
 const NAMES: Record<SlotKey, string> = {
   careers: 'company',
   projects: 'name',
   education: 'school',
+  activities: 'name',
   certificates: 'name',
 }
 
@@ -246,6 +250,7 @@ export function applyOps(
           ['careers', op.career],
           ['projects', op.project],
           ['education', op.education],
+          ['activities', op.activity],
           ['certificates', op.certificate],
         ] as const
       ).find(([, card]) => card)
@@ -464,7 +469,7 @@ export function useIntake(
   return { messages, question, remaining, changed, steps, pending, start, notify, say, pick }
 }
 
-/** 파일 읽기 결과 칸으로 폼의 네 칸을 바꾼다 */
+/** 파일 읽기 결과 칸으로 폼의 다섯 칸을 바꾼다 */
 export function replaceSlots(form: UseFormReturn<StructuredValues>, slots: IntakeSlots) {
   const values = fromSlots(slots)
   for (const key of KEYS) form.setValue(key, values[key], { shouldDirty: true })

@@ -24,6 +24,7 @@ function spec(patch: Partial<ApplicationFormSpec> = {}): ApplicationFormSpec {
       section('CAREER'),
       section('PROJECT'),
       section('EDUCATION', { enabled: false }),
+      section('ACTIVITY'),
       section('CERTIFICATE'),
     ],
     files: 'OPTIONAL',
@@ -89,6 +90,7 @@ const READ: ReadingStatus = {
     ],
     projects: [],
     education: [],
+    activities: [],
     certificates: [],
   },
   submitUntil: null,
@@ -333,6 +335,7 @@ describe('공통 칸 지원서', () => {
       ],
       projects: [],
       education: [],
+      activities: [],
       certificates: [],
       answers: [{ questionId: 'q1', text: '정산 배치를 다시 만든 경험을 살리고 싶어요.' }],
     })
@@ -365,6 +368,37 @@ describe('공통 칸 지원서', () => {
         team: null,
         lines: [],
         skills: ['Kafka'],
+        source: null,
+      },
+    ])
+  })
+
+  it('교육, 활동 카드를 이름, 기관, 기간, 내용으로 보내고 이름이 비면 보내지 않는다', async () => {
+    const { appended, submits, onSubmitted } = renderForm(spec())
+    await toWriting()
+    fireEvent.click(screen.getByRole('button', { name: '교육, 활동 추가' }))
+    type('교육, 활동 1 기관', '가상 교육원')
+    type('교육, 활동 1 시작', '2025.01')
+    type('교육, 활동 1 끝', '2025.06')
+    type('교육, 활동 1 내용', '- 주문 API 개발')
+    type('지원 동기', '답')
+    submit()
+    await waitFor(() =>
+      expect(screen.getByLabelText('교육, 활동 1 이름')).toHaveAttribute('aria-invalid', 'true'),
+    )
+    expect(submits()).toEqual([])
+
+    type('교육, 활동 1 이름', '가상 백엔드 과정')
+    submit()
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+    expect(sentContent(appended).activities).toEqual([
+      {
+        name: '가상 백엔드 과정',
+        where: '가상 교육원',
+        start: '2025.01',
+        end: '2025.06',
+        lines: ['주문 API 개발'],
         source: null,
       },
     ])

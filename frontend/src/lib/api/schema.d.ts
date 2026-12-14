@@ -2449,7 +2449,7 @@ export interface components {
         };
         FormSection: {
             /** @enum {string} */
-            kind: "CAREER" | "PROJECT" | "EDUCATION" | "CERTIFICATE";
+            kind: "CAREER" | "PROJECT" | "EDUCATION" | "ACTIVITY" | "CERTIFICATE";
             enabled: boolean;
             required: boolean;
             skills: boolean;
@@ -3120,6 +3120,16 @@ export interface components {
             /** Format: uuid */
             readingId: string;
         };
+        Activity: {
+            id: string;
+            name: string;
+            where: string;
+            start: string;
+            end: string;
+            current: boolean;
+            lines: components["schemas"]["Line"][];
+            source: components["schemas"]["CardSource"];
+        };
         CardSource: {
             /** @enum {string} */
             kind: "RESUME" | "PORTFOLIO" | "CHAT";
@@ -3166,6 +3176,7 @@ export interface components {
             careers: components["schemas"]["Career"][];
             projects: components["schemas"]["Project"][];
             education: components["schemas"]["Education"][];
+            activities: components["schemas"]["Activity"][];
             certificates: components["schemas"]["Certificate"][];
         };
         IntakeTurnRequest: {
@@ -3206,6 +3217,7 @@ export interface components {
             career: components["schemas"]["Career"];
             project: components["schemas"]["Project"];
             education: components["schemas"]["Education"];
+            activity: components["schemas"]["Activity"];
             certificate: components["schemas"]["Certificate"];
         };
         IntakeQuestion: {
@@ -3258,6 +3270,7 @@ export interface components {
             careers: components["schemas"]["Career"][];
             projects: components["schemas"]["Project"][];
             education: components["schemas"]["Education"][];
+            activities: components["schemas"]["Activity"][];
             certificates: components["schemas"]["Certificate"][];
             answers: components["schemas"]["Answer"][];
         };
@@ -3501,11 +3514,11 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            /** @enum {string} */
-            nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             valueNode: boolean;
             container: boolean;
             missingNode: boolean;
+            /** @enum {string} */
+            nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
             pojo: boolean;

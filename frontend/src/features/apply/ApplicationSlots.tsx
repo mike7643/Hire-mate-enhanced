@@ -36,6 +36,8 @@ export function SlotCards({ kind, skills }: { kind: SectionKind; skills: boolean
       return <ProjectCards skills={skills} />
     case 'EDUCATION':
       return <EducationCards />
+    case 'ACTIVITY':
+      return <ActivityCards />
     case 'CERTIFICATE':
       return <CertificateCards />
   }
@@ -183,6 +185,57 @@ function EducationCards() {
   )
 }
 
+function ActivityCards() {
+  const { control } = useFormContext<StructuredValues>()
+  const cards = useFieldArray({ control, name: 'activities', keyName: 'key' })
+  return (
+    <CardList
+      label="교육, 활동"
+      name="activities"
+      onAdd={() => cards.append(newCard('activities'))}
+    >
+      {cards.fields.map((field, index) => {
+        const title = `교육, 활동 ${index + 1}`
+        const manual = !field.source
+        return (
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <TextSlot
+                label="이름"
+                aria={`${title} 이름`}
+                name={`activities.${index}.name`}
+                mark={`${field.id}.name`}
+                max={LIMITS.name}
+              />
+              <OptionalSlot
+                manual={manual}
+                label="기관"
+                aria={`${title} 기관`}
+                name={`activities.${index}.where`}
+                mark={`${field.id}.where`}
+                max={LIMITS.label}
+              />
+            </div>
+            <PeriodSlot title={title} base={`activities.${index}`} mark={`${field.id}.period`} />
+            <LinesSlot
+              title={title}
+              card={field.id}
+              name={`activities.${index}.lines`}
+              label="내용"
+            />
+          </Card>
+        )
+      })}
+    </CardList>
+  )
+}
+
 function CertificateCards() {
   const { control } = useFormContext<StructuredValues>()
   const cards = useFieldArray({ control, name: 'certificates', keyName: 'key' })
@@ -229,7 +282,7 @@ function CardList({
   children,
 }: {
   label: string
-  name: 'careers' | 'projects' | 'education' | 'certificates'
+  name: 'careers' | 'projects' | 'education' | 'activities' | 'certificates'
   onAdd: () => void
   children: ReactNode
 }) {
@@ -361,7 +414,7 @@ function PeriodSlot({
   current,
 }: {
   title: string
-  base: `careers.${number}` | `projects.${number}` | `education.${number}`
+  base: `careers.${number}` | `projects.${number}` | `education.${number}` | `activities.${number}`
   mark: string
   /** 재직 중, 재학 중처럼 끝 대신 고르는 칸. 없으면(프로젝트) 끝을 비워 두면 진행 중이다 */
   current?: string
@@ -415,10 +468,13 @@ function LinesSlot({
   title,
   card,
   name,
+  label = '한 일',
 }: {
   title: string
   card: string
-  name: `careers.${number}.lines` | `projects.${number}.lines`
+  name: `careers.${number}.lines` | `projects.${number}.lines` | `activities.${number}.lines`
+  /** 칸 이름. 교육, 활동은 한 일 대신 내용이다 */
+  label?: string
 }) {
   const { setValue, formState } = useFormContext<StructuredValues>()
   const lines = useWatch<StructuredValues, typeof name>({ name })
@@ -453,9 +509,9 @@ function LinesSlot({
 
   return (
     <div className="space-y-1.5">
-      <span className="text-xs text-muted-foreground">한 일</span>
+      <span className="text-xs text-muted-foreground">{label}</span>
       <Textarea
-        aria-label={`${title} 한 일`}
+        aria-label={`${title} ${label}`}
         aria-invalid={Boolean(error)}
         value={text}
         placeholder="- 맡은 일과 결과를 한 줄씩 적어 주세요"

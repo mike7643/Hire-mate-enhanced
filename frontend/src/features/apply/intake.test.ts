@@ -9,6 +9,7 @@ const form: ApplicationFormSpec = {
     { kind: 'CAREER', enabled: true, required: false, skills: false },
     { kind: 'PROJECT', enabled: true, required: false, skills: true },
     { kind: 'EDUCATION', enabled: false, required: false, skills: false },
+    { kind: 'ACTIVITY', enabled: true, required: false, skills: false },
     { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
   ],
   files: 'OPTIONAL',
@@ -17,7 +18,7 @@ const form: ApplicationFormSpec = {
 
 type Values = Pick<
   StructuredValues,
-  'careers' | 'projects' | 'education' | 'certificates' | 'answers'
+  'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'answers'
 >
 
 function values(): Values {
@@ -51,6 +52,7 @@ function values(): Values {
       },
     ],
     education: [],
+    activities: [],
     certificates: [],
     answers: [{ questionId: 'q1', text: '' }],
   }
@@ -180,6 +182,43 @@ describe('칸 변경 적용', () => {
     })
     expect(result.values.education).toEqual([])
     expect(result.changed).toEqual(['c3'])
+  })
+
+  it('교육, 활동 카드를 더하고 그 카드에 한 일 줄을 옮긴다', () => {
+    const activity: NonNullable<IntakeOp['activity']> = {
+      id: 'c5',
+      name: '가상 백엔드 과정',
+      where: '가상 교육원',
+      start: '2025.01',
+      end: '2025.06',
+      current: false,
+      lines: [{ id: 'l5', text: '주문 API 개발' }],
+      source: { kind: 'CHAT', pages: [] },
+    }
+    const result = applyOps(
+      values(),
+      [
+        { op: 'addCard', activity },
+        { op: 'moveLine', card: 'c1', line: 'l2', to: 'c5' },
+      ],
+      form,
+    )
+
+    expect(result.values.activities).toEqual([
+      {
+        id: 'c5',
+        source: { kind: 'CHAT', pages: [] },
+        name: '가상 백엔드 과정',
+        where: '가상 교육원',
+        start: '2025.01',
+        end: '2025.06',
+        current: false,
+        lines: [
+          { id: 'l5', value: '주문 API 개발' },
+          { id: 'l2', value: '결제 배치 운영' },
+        ],
+      },
+    ])
   })
 
   it('기술 · 도구가 꺼진 공고에는 기술을 넣지 않는다', () => {
