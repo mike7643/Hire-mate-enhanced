@@ -204,3 +204,39 @@ def test_card_without_lines_uses_its_title() -> None:
     [row] = digest.sections[0].rows
     assert row.cells == ["2022.03 ~ 재직 중", "한빛카드 · 결제플랫폼팀", ""]
     assert [quote.sentence for quote in row.quotes] == ["한빛카드 · 결제플랫폼팀 · 2022.03 ~ 재직 중"]
+
+
+def test_intern_and_freelance_cards_are_not_employment() -> None:
+    content = ApplicationContent(
+        careers=[
+            ContentCareer(company="한빛페이", role="백엔드 인턴", start="2023.01", end="2023.06"),
+            ContentCareer(company="개인", role="프리랜서 개발", start="2023.07", end="2023.12"),
+            ContentCareer(company="Hanbit", role="Software Engineering Intern", start="2024.01", end="2024.02"),
+            ContentCareer(company="한빛카드", role="결제플랫폼팀", start="2024.03"),
+        ]
+    )
+
+    kinds = [period.kind for period in card_facts(content, DocumentType.RESUME).periods]
+
+    assert kinds == ["INTERN", "FREELANCE", "INTERN", "EMPLOYMENT"]
+
+
+def test_blind_card_digest_drops_education_terms() -> None:
+    detail = _sample()
+    assert detail.content is not None
+    project = detail.content.projects[0].model_copy(update={"lines": ["석사 과정에서 추천 모델을 연구했다"]})
+    content = detail.content.model_copy(
+        update={
+            "projects": [project],
+            "certificates": [ContentCertificate(name="학점은행제 학사"), ContentCertificate(name="정보처리기사")],
+        }
+    )
+    portfolio = _document(detail, DocumentType.PORTFOLIO)
+    portfolio = portfolio.model_copy(
+        update={"text": portfolio.text.replace(detail.content.projects[0].lines[0], project.lines[0])}
+    )
+
+    assert card_digest(portfolio, content, blind=True) is None
+    assert card_digest(portfolio, content) is not None
+    resume = card_digest(_document(detail, DocumentType.RESUME), content, blind=True)
+    assert resume is not None and resume.sections[-1].items == ["정보처리기사"]
