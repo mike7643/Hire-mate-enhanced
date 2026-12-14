@@ -102,6 +102,7 @@ HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 �
 올린 이력서 · 포트폴리오를 읽어 공통 칸(`IntakeSlots`)을 채우고, 지원자에게 물어볼 점(`doubts`)을 찾는다. 카드마다
 짧은 ID(c1)와 출처(`source`: 파일과 쪽, 대화면 `CHAT`)가 붙고, 한 일 줄도 ID(l1)를 가진다. backend는 `doubts`를
 그대로 보관했다가 대화를 열 때(`IntakeTurnRequest.input`의 START) 넘긴다.
+요청의 문서마다 `content`는 PDF 원본(표준 base64)이다. ai 워커가 OpenDocKit으로 쪽 구조를 다시 읽을 때 쓰고, 없으면 `pages` 글로 읽는다.
 `IntakeTurnRequest` · `IntakeTurnResult`는 확인 대화 한 번(`POST /agents/intake/turn`, SSE `done`)의 요청 · 응답이다.
 칸 값은 지원자 브라우저가 들고 매번 보내며, 응답은 칸 변경 명령(`ops`)과 지금 묻는 질문 카드다.
 `sessionLost`가 `true`면 ai 서버가 대화를 잃은 것이고, 화면은 `resolved`에 모은 질문을 빼고 START부터 다시 한다.

@@ -62,8 +62,9 @@ class IntakeTests extends IntegrationTest {
                 List.of(json.readTree("{\"id\":\"d1\"}"), json.readTree("{\"id\":\"d2\"}")))));
         when(agent.turn(any(), any(), any(), anyList(), any(), any())).thenReturn(new IntakeTurnResult(
                 "이력서 1쪽을 읽고 왼쪽처럼 정리했어요.", List.of(), null, 0, List.of(), false));
+        byte[] resume = pdf("Resume Java");
         UUID readingId = UUID.fromString(json(expect(anonymous().multipart(base(posting) + "/readings",
-                Map.of("resume", new FilePart("이력서.pdf", "application/pdf", pdf("Resume Java")))), 202))
+                Map.of("resume", new FilePart("이력서.pdf", "application/pdf", resume))), 202))
                 .path("readingId").asString());
 
         JsonNode result = done(expect(anonymous().post(base(posting) + "/intake/turn", Map.of("session", "s1",
@@ -84,6 +85,7 @@ class IntakeTests extends IntegrationTest {
         verify(agent).read(read.capture());
         assertThat(read.getValue().documents()).extracting(IntakeReadRequest.File::type)
                 .containsExactly(DocumentType.RESUME);
+        assertThat(read.getValue().documents().getFirst().content()).isEqualTo(resume);
     }
 
     @Test

@@ -3,10 +3,11 @@
 backend의 apply.Intake*, ai.application.Intake* 레코드와 같다.
 """
 
-from typing import Literal
+import base64
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field, PlainSerializer
 
 from hiremate_ai.contract import ContractModel, PdfPage
 
@@ -200,9 +201,23 @@ class IntakeReading(ContractModel):
     doubts: list[Doubt] = Field(default_factory=list)
 
 
+def _pdf_from_base64(value: object) -> object:
+    return base64.b64decode(value, validate=True) if isinstance(value, str) else value
+
+
+Base64Pdf = Annotated[
+    bytes,
+    BeforeValidator(_pdf_from_base64),
+    PlainSerializer(lambda value: base64.b64encode(value).decode("ascii"), when_used="json"),
+]
+"""JSON에서 표준 base64(줄바꿈 없음)로 오가는 PDF 원본. pydantic Base64Bytes는 줄바꿈을 넣어 쓰지 않는다."""
+
+
 class IntakeFile(ContractModel):
     type: FileType
     pages: list[PdfPage] = Field(default_factory=list)
+    content: Base64Pdf | None = None
+    """PDF 원본. 있으면 워커가 OpenDocKit으로 쪽 구조를 다시 읽는다."""
 
 
 class IntakeReadRequest(ContractModel):

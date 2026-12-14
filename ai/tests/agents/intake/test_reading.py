@@ -219,3 +219,11 @@ def test_long_line_is_split_by_sentence() -> None:
     parts = split_line(f"- {sentence} {sentence}")
     assert parts == [sentence, sentence]
     assert all(len(part) <= 300 for part in split_line("나" * 700))
+
+
+def test_intake_file_reads_base64_content() -> None:
+    file = IntakeFile.model_validate({"type": "PORTFOLIO", "pages": [], "content": "JVBERi0="})
+
+    assert file.content == b"%PDF-"
+    assert file.model_dump(mode="json", by_alias=True)["content"] == "JVBERi0="
+    assert IntakeFile.model_validate({"type": "PORTFOLIO", "pages": []}).content is None
