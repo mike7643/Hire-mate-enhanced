@@ -26,6 +26,7 @@ from hiremate_ai.agents.intake.slots import (
     MAX_NAME,
     MAX_SKILL,
     MAX_SKILLS,
+    NAME_FIELDS,
     compact,
     contains,
     same_letters,
@@ -140,7 +141,7 @@ class ProjectFill(BaseModel):
 
 
 class EducationFill(BaseModel):
-    school: str = Field(description="학교 이름. 원문 글 그대로")
+    school: str = Field(description="학교 이름 (고등학교, 대학교, 대학원). 원문 글 그대로")
     major: str | None = Field(default=None, description="전공. 원문 글 그대로")
     degree: str | None = Field(default=None, description="학위나 과정 (학사, 석사, 고등학교 등). 원문 글 그대로")
     period: str | None = Field(default=None, description="재학 기간이 적힌 원문 글 그대로")
@@ -148,8 +149,18 @@ class EducationFill(BaseModel):
     blocks: list[int] = Field(default_factory=list, description="학교, 전공, 기간이 적힌 블록 번호")
 
 
+class ActivityFill(BaseModel):
+    name: str = Field(description="교육 과정, 부트캠프, 동아리, 대외활동, 수상 이름. 원문 글 그대로")
+    where: str | None = Field(default=None, description="기관이나 단체. 원문 글 그대로")
+    period: str | None = Field(default=None, description="기간이나 수상 시기가 적힌 원문 글 그대로")
+    current: bool = Field(default=False, description="원문에 진행 중이라고 적혀 있으면 true")
+    blocks: list[int] = Field(default_factory=list, description="이름, 기관, 기간이 적힌 블록 번호")
+    lines: list[LineFill] = Field(default_factory=list, description="내용(배운 것, 한 일, 수상 내용)이 적힌 줄")
+    unsure: list[UnsureLine] = Field(default_factory=list)
+
+
 class CertificateFill(BaseModel):
-    name: str = Field(description="자격, 면허, 어학 시험 이름. 원문 글 그대로")
+    name: str = Field(description="자격증, 면허, 어학 시험 이름. 원문 글 그대로")
     date: str | None = Field(default=None, description="취득일이 적힌 원문 글 그대로")
     blocks: list[int] = Field(default_factory=list, description="자격 이름과 취득일이 적힌 블록 번호")
 
@@ -158,6 +169,7 @@ class Fill(BaseModel):
     careers: list[CareerFill] = Field(default_factory=list)
     projects: list[ProjectFill] = Field(default_factory=list)
     education: list[EducationFill] = Field(default_factory=list)
+    activities: list[ActivityFill] = Field(default_factory=list)
     certificates: list[CertificateFill] = Field(default_factory=list)
 
 
@@ -166,9 +178,15 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 원문 글을 그대로 옮기고, 줄(lines)은 블록 번호로 답한다. 줄의 text에서는 띄어쓰기만 바로잡을 수 있다.
 그 밖에는 글을 고쳐 쓰거나 요약하거나 원문에 없는 값을 만들지 않는다.
 
-- careers: 회사에 다닌 경력. 인턴과 계약직도 포함한다.
+- 칸은 문서의 섹션 제목(예: Certifications & Activities)이 아니라 항목 내용으로 고른다.
+- careers: 회사나 기관에 고용되어 일한 경력. 인턴과 계약직도 포함한다.
+  교육 과정, 부트캠프, 동아리, 대외활동은 경력이 아니다.
 - projects: 프로젝트. 회사 안 프로젝트도 따로 적는다. 한 블록이 경력과 프로젝트 양쪽에 들어가도 된다.
-- education: 학력. certificates: 자격, 면허, 어학 시험.
+  오픈소스 기여처럼 한 일이 적힌 기여도 프로젝트다.
+- education: 학교만(고등학교, 대학교, 대학원).
+- activities: 교육 과정, 부트캠프, 동아리, 대외활동, 수상.
+- certificates: 자격증, 면허, 어학 시험만.
+- 요청받지 않은 칸의 항목은 비운다. 다른 칸으로 옮기지 않는다.
 - 포트폴리오는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로 쓰인 경우가 많다.
   주제 하나를 카드 하나로 적고, 주제 제목 블록 번호를 topic_block에 적는다.
 - lines에는 한 일뿐 아니라 배경, 원인이나 문제, 고려 대안, 결과와 수치가 적힌 블록을 원문 순서대로 넣는다.
@@ -182,7 +200,13 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 
 {UNTRUSTED_RULE}"""
 
-_SECTION_NAMES = {"CAREER": "careers", "PROJECT": "projects", "EDUCATION": "education", "CERTIFICATE": "certificates"}
+_SECTION_NAMES = {
+    "CAREER": "careers",
+    "PROJECT": "projects",
+    "EDUCATION": "education",
+    "ACTIVITY": "activities",
+    "CERTIFICATE": "certificates",
+}
 
 
 async def read_files(
@@ -367,6 +391,9 @@ class _Builder:
         if self._form.enabled("EDUCATION"):
             for education in fill.education:
                 self._education(document, education, blocks, text)
+        if self._form.enabled("ACTIVITY"):
+            for activity in fill.activities:
+                self._activity(document, activity, blocks, text)
         if self._form.enabled("CERTIFICATE"):
             for certificate in fill.certificates:
                 self._certificate(document, certificate, blocks, text)
@@ -594,6 +621,20 @@ class _Builder:
         self._pages(card, fill.blocks, blocks)
         self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
 
+    def _activity(self, document: FileType, fill: ActivityFill, blocks: dict[int, Block], text: str) -> None:
+        name = self._value(fill.name, text, MAX_NAME)
+        found = self._card("activities", document, name) if name else None
+        if found is None or name is None:
+            return
+        card, note = found
+        card.setdefault("name", name)
+        card.setdefault("current", False)
+        card["where"] = card.get("where") or self._value(fill.where, text, MAX_LABEL)
+        self._pages(card, fill.blocks, blocks)
+        self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
+        self._lines("activities", document, card, fill.lines, blocks)
+        self._unsure(card, fill.unsure, blocks, text)
+
     def _certificate(self, document: FileType, fill: CertificateFill, blocks: dict[int, Block], text: str) -> None:
         name = self._value(fill.name, text, MAX_NAME)
         found = self._card("certificates", document, name) if name else None
@@ -629,5 +670,5 @@ def _label_only(text: str) -> bool:
 
 
 def _name(key: str, card: dict[str, Any]) -> str | None:
-    value = card.get({"careers": "company", "projects": "name", "education": "school", "certificates": "name"}[key])
+    value = card.get(NAME_FIELDS[key])
     return str(value) if value else None
