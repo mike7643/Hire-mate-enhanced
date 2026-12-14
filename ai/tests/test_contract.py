@@ -103,3 +103,9 @@ def test_sample_round_trip(name: str) -> None:
     model = SAMPLES[name].model_validate(sample)
 
     assert model.model_dump(mode="json") == sample
+
+
+def test_content_without_activities_reads_empty() -> None:
+    from hiremate_ai.contract import ApplicationContent
+
+    assert ApplicationContent.model_validate({"careers": []}).activities == []

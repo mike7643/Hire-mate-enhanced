@@ -226,6 +226,17 @@ class ContentEducation(ContractModel):
     source: CardSource | None = None
 
 
+class ContentActivity(ContractModel):
+    """교육 과정, 부트캠프, 동아리, 대외활동, 수상. 분석의 사실과 경력에는 쓰지 않고 서류에 그리기만 한다."""
+
+    name: str
+    where: str | None = None
+    start: str | None = None
+    end: str | None = None
+    lines: list[str] = Field(default_factory=list)
+    source: CardSource | None = None
+
+
 class ContentCertificate(ContractModel):
     name: str
     date: str | None = None
@@ -247,6 +258,7 @@ class ApplicationContent(ContractModel):
     careers: list[ContentCareer] = Field(default_factory=list)
     projects: list[ContentProject] = Field(default_factory=list)
     education: list[ContentEducation] = Field(default_factory=list)
+    activities: list[ContentActivity] = Field(default_factory=list)
     certificates: list[ContentCertificate] = Field(default_factory=list)
     answers: list[ContentAnswer] = Field(default_factory=list)
 

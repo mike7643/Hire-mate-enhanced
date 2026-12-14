@@ -22,7 +22,12 @@ import org.springframework.http.HttpStatus;
  * 기간은 YYYY.MM이고 끝이 비면 재직 중 · 진행 중 · 재학 중이다.
  */
 public record ApplicationContent(List<Career> careers, List<Project> projects, List<Education> education,
-        List<Certificate> certificates, List<Answer> answers) {
+        List<Activity> activities, List<Certificate> certificates, List<Answer> answers) {
+
+    /** 교육, 활동 칸이 생기기 전에 저장한 지원서에는 activities가 없다. 빈 목록으로 읽는다. */
+    public ApplicationContent {
+        activities = activities == null ? List.of() : activities;
+    }
 
     static final int MAX_CAREERS = 20;
     static final int MAX_PROJECTS = 30;
@@ -52,6 +57,11 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     }
 
     public record Education(String school, String major, String degree, String start, String end,
+            CardSource source) {
+    }
+
+    /** 교육 과정, 부트캠프, 동아리, 대외활동, 수상. where는 기관이나 단체다. 기간은 둘 다 비어도 된다. */
+    public record Activity(String name, String where, String start, String end, List<String> lines,
             CardSource source) {
     }
 
@@ -94,7 +104,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 cleanEducation.stream().map(Education::source), cleanCertificates.stream().map(Certificate::source))
                 .flatMap(Function.identity())
                 .forEach(source -> require(source(source, resumePages, portfolioPages)));
-        return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, cleanCertificates,
+        return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, activities, cleanCertificates,
                 checkedAnswers(form.questions()));
     }
 
@@ -205,7 +215,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     }
 
     /**
-     * 모든 글 칸(회사, 역할, 이름, 소속, 인원, 줄, 기술, 학교, 전공, 학위, 자격 이름, 문항, 답)에 mask를 적용한 사본.
+     * 모든 글 칸(회사, 역할, 이름, 소속, 인원, 줄, 기술, 학교, 전공, 학위, 활동 이름과 기관, 자격 이름, 문항, 답)에 mask를 적용한 사본.
      * 기간과 출처는 그대로 둔다. 서류 본문과 같은 규칙으로 가려 HR 화면과 AI에 줄 때 쓴다.
      */
     ApplicationContent masked(UnaryOperator<String> mask) {
@@ -220,6 +230,9 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 list(education).stream().map(entry -> new Education(text.apply(entry.school()),
                         text.apply(entry.major()), text.apply(entry.degree()), entry.start(), entry.end(),
                         entry.source())).toList(),
+                activities.stream().map(activity -> new Activity(text.apply(activity.name()),
+                        text.apply(activity.where()), activity.start(), activity.end(), all(activity.lines(), text),
+                        activity.source())).toList(),
                 list(certificates).stream().map(certificate -> new Certificate(text.apply(certificate.name()),
                         certificate.date(), certificate.source())).toList(),
                 list(answers).stream().map(answer -> new Answer(answer.questionId(), text.apply(answer.question()),
