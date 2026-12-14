@@ -148,6 +148,9 @@ class Settings(BaseSettings):
     worker_attempts: int = 2
     # 작업을 가진 워커가 이 시간 동안 소식이 없으면(멈췄으면) 다른 워커가 가져간다. 처리 중에는 주기적으로 알린다
     worker_claim_idle_seconds: float = 120
+    # 제출 전 파일 읽기의 글 뽑기. opendockit은 PDF 원본을 별도 프로세스에서 쪽별 마크다운으로 바꿔 제목 단계를 살리고,
+    # 실패하면 pdfbox로 읽는다. pdfbox는 backend가 뽑은 글을 정제 모델로 나눈다
+    intake_extractor: Literal["opendockit", "pdfbox"] = "opendockit"
     # NCS 질의 임베딩 서비스(hiremate_ai.ncs_search). ai 서버는 이 주소로 요청 문장의 벡터를 받는다.
     # 서비스가 꺼져 있으면 공고 수정은 NCS 없이 진행한다
     ncs_embed_url: str = "http://127.0.0.1:8002"

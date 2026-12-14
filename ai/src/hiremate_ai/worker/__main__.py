@@ -12,8 +12,10 @@ import socket
 from dataclasses import replace
 
 import httpx
+from opendockit import IsolatedConverter
 
 from hiremate_ai.agents.analysis.application.store import DbReviewStore
+from hiremate_ai.agents.intake.extract import opendockit_reader
 from hiremate_ai.config import settings
 from hiremate_ai.db.session import session_factory
 from hiremate_ai.llm.batch import BatchDispatcher, BatchLlm
@@ -114,10 +116,16 @@ async def main() -> None:
                         consumer=f"{options.consumer}:intake",
                         concurrency=1,
                     )
+                    markdown = None
+                    if settings.intake_extractor == "opendockit":
+                        # 지원자가 올린 파일이라 별도 프로세스에서 메모리와 시간을 제한해 바꾼다
+                        converter = await stack.enter_async_context(IsolatedConverter(workers=1))
+                        markdown = opendockit_reader(converter)
                     readers = intake_handlers(
                         instant_llm,
                         normalization_llm_factory=get_document_normalization_llm,
                         progress=progress_writer(redis, intake_options.job_stream),
+                        markdown=markdown,
                     )
                     tasks.create_task(Worker(redis, readers, intake_options).run(stop))
                     if batch is not None:
