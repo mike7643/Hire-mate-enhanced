@@ -193,6 +193,10 @@ src/hiremate_ai/
 - 지원자 분석은 자료가 들어와 서류 정제가 끝나면 AI 워커의 분석 Agent가 미리 해 둔다. Agent가 읽는 지원 문서
   본문(`ApplicantDocument.text`)은 정제를 마친 서류면 backend가 정제 문서를 펼친 글, 정제 전이거나 실패한 서류면
   PDF에서 추출한 글이다. Root는 그 결과(지원자 프로필, 서류 분석 원본)를 읽어 조합하고 원문을 직접 해석하지 않는다.
+  공통 칸 지원서는 지원자가 검토하고 고쳐서 제출한 카드가 원본이다. 이력서, 포트폴리오는 backend가 보낸 카드
+  (`ApplicantDetail.content`)로 코드가 사실, 기간, 정리 보기를 만들고(`cards.py`) 모델에게 다시 읽기를 묻지 않는다.
+  카드 글 규칙은 backend `StructuredDocuments`와 같아야 한다. 자기소개서 문항 답은 모델이 읽는다.
+  본인이 했는지 팀이 했는지는 따지지 않는다. 면접에서 확인한다.
   분석 루프의 `review_documents`(서류 Agent
   `review_application_documents`), `review_interview`(면접 Agent `analyze_interview`)는 저장된 분석이 없을 때,
   담당자가 다시 검토해 달라고 할 때, 사실 전체의 근거를 봐야 할 때만 부른다. `review_interview`에는 같은 지원자의
