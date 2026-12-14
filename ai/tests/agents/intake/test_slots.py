@@ -1,5 +1,6 @@
 from hiremate_ai.agents.intake.slots import apply_ops, same_letters
 from hiremate_ai.agents.intake.types import (
+    Activity,
     CompanyQuestion,
     FormSection,
     FormSpec,
@@ -9,12 +10,13 @@ from hiremate_ai.agents.intake.types import (
 )
 
 
-def form(*, skills: bool = True, education: bool = True) -> FormSpec:
+def form(*, skills: bool = True, education: bool = True, activity: bool = True) -> FormSpec:
     return FormSpec(
         sections=[
             FormSection(kind="CAREER", enabled=True, required=False, skills=False),
             FormSection(kind="PROJECT", enabled=True, required=False, skills=skills),
             FormSection(kind="EDUCATION", enabled=education, required=False, skills=False),
+            FormSection(kind="ACTIVITY", enabled=activity, required=False, skills=False),
             FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
         ],
         files="OPTIONAL",
@@ -105,3 +107,21 @@ def test_same_letters_ignores_only_spacing() -> None:
     assert same_letters("R edis 분산락", "Redis  분산락")
     assert not same_letters("Redis", "redis")
     assert not same_letters("Redis 락", "Redis 잠금")
+
+
+def test_activity_cards_take_lines_and_follow_the_form() -> None:
+    card = Activity(id="c9", name="가상 백엔드 과정", where="가상 교육원", start="2025.01", end="2025.06")
+    added = apply_ops(
+        slots(),
+        [],
+        [
+            IntakeOp(op="addCard", activity=card),
+            IntakeOp(op="addLine", card="c9", line="l9", text="주문 API 개발"),
+            IntakeOp(op="setLine", card="c9", line="l9", text="주문 API를 만들었어요"),
+            IntakeOp(op="moveLine", card="c1", line="l1", to="c9"),
+        ],
+        form(),
+    )
+    assert [line.text for line in added.slots.activities[0].lines] == ["주문 API를 만들었어요", "결제 API 개발"]
+    off = apply_ops(slots(), [], [IntakeOp(op="addCard", activity=card)], form(activity=False))
+    assert off.slots.activities == [] and off.ops == []

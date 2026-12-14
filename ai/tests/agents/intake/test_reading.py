@@ -4,6 +4,7 @@ import pytest
 
 from hiremate_ai.agents.intake import read_application_files, reading
 from hiremate_ai.agents.intake.reading import (
+    ActivityFill,
     Block,
     CareerFill,
     Fill,
@@ -18,12 +19,13 @@ from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, 
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
 
-def form(*, skills: bool = True, project: bool = True) -> FormSpec:
+def form(*, skills: bool = True, project: bool = True, activity: bool = True) -> FormSpec:
     return FormSpec(
         sections=[
             FormSection(kind="CAREER", enabled=True, required=True, skills=False),
             FormSection(kind="PROJECT", enabled=project, required=False, skills=skills),
             FormSection(kind="EDUCATION", enabled=False, required=False, skills=False),
+            FormSection(kind="ACTIVITY", enabled=activity, required=False, skills=False),
             FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
         ],
         files="OPTIONAL",
@@ -470,3 +472,63 @@ async def test_unsure_on_a_later_block_of_a_joined_line_is_kept(monkeypatch: pyt
 
     (card,) = read.slots.projects
     assert read.notes[card.id].unsure == [(card.lines[0].id, "나 카드")]
+
+
+ACTIVITY_BLOCKS = (
+    ("가상 백엔드 과정 (2025.01 ~ 2025.06)", None),
+    ("가상 교육원", None),
+    ("팀 프로젝트로 주문 API 개발", None),
+)
+
+
+def activity_fill(name: str = "가상 백엔드 과정") -> Fill:
+    return Fill(
+        activities=[
+            ActivityFill(
+                name=name,
+                where="가상 교육원",
+                period="2025.01 ~ 2025.06",
+                blocks=[1, 2],
+                lines=[LineFill(blocks=[3])],
+            )
+        ]
+    )
+
+
+async def test_activity_card_keeps_source_name_and_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *ACTIVITY_BLOCKS, kind="RESUME")
+
+    read = await read_files(FakeLlm(activity_fill()), request(file))
+
+    (card,) = read.slots.activities
+    assert (card.name, card.where, card.start, card.end) == ("가상 백엔드 과정", "가상 교육원", "2025.01", "2025.06")
+    assert [line.text for line in card.lines] == ["팀 프로젝트로 주문 API 개발"]
+    assert card.source is not None and (card.source.kind, card.source.pages) == ("RESUME", [1])
+
+
+async def test_activity_off_drops_cards(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *ACTIVITY_BLOCKS, kind="RESUME")
+
+    read = await read_files(FakeLlm(activity_fill()), request(file, spec=form(activity=False)))
+
+    assert read.slots.model_dump(exclude_defaults=True) == {}
+
+
+async def test_activity_name_not_in_source_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *ACTIVITY_BLOCKS, kind="RESUME")
+
+    read = await read_files(FakeLlm(activity_fill("없는 과정")), request(file))
+
+    assert read.slots.activities == []
+
+
+async def test_system_prompt_names_activities_by_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *ACTIVITY_BLOCKS, kind="RESUME")
+    llm = FakeLlm(Fill())
+
+    await read_files(llm, request(file))
+
+    system = llm.calls[0].system
+    assert "항목 내용으로 고른다" in system
+    assert "activities:" in system
+    assert "careers, projects, activities, certificates" in system

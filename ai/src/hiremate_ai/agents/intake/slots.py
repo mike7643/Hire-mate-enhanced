@@ -13,7 +13,7 @@ from typing import Any
 from hiremate_ai.agents.intake.types import FormSpec, IntakeAnswer, IntakeOp, IntakeSlots
 
 PERIOD = re.compile(r"^(19|20)\d{2}\.(0[1-9]|1[0-2])$")
-MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "certificates": 30}
+MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "activities": 20, "certificates": 30}
 MAX_LINES = 20
 MAX_LINE = 300
 MAX_SKILLS = 20
@@ -22,17 +22,38 @@ MAX_NAME = 100
 MAX_LABEL = 50
 MAX_TEAM = 20
 
-SECTION_KEYS = {"CAREER": "careers", "PROJECT": "projects", "EDUCATION": "education", "CERTIFICATE": "certificates"}
+SECTION_KEYS = {
+    "CAREER": "careers",
+    "PROJECT": "projects",
+    "EDUCATION": "education",
+    "ACTIVITY": "activities",
+    "CERTIFICATE": "certificates",
+}
 KEY_SECTIONS = {key: kind for kind, key in SECTION_KEYS.items()}
-NAME_FIELDS = {"careers": "company", "projects": "name", "education": "school", "certificates": "name"}
+NAME_FIELDS = {
+    "careers": "company",
+    "projects": "name",
+    "education": "school",
+    "activities": "name",
+    "certificates": "name",
+}
+# 한 일(내용) 줄을 가진 칸
+LINE_KEYS = ("careers", "projects", "activities")
 # 칸마다 글 칸과 길이 상한. None은 기간(YYYY.MM)이다.
 FIELDS: dict[str, dict[str, int | None]] = {
     "careers": {"company": MAX_NAME, "role": MAX_LABEL, "start": None, "end": None},
     "projects": {"name": MAX_NAME, "where": MAX_LABEL, "team": MAX_TEAM, "start": None, "end": None},
     "education": {"school": MAX_NAME, "major": MAX_NAME, "degree": MAX_LABEL, "start": None, "end": None},
+    "activities": {"name": MAX_NAME, "where": MAX_LABEL, "start": None, "end": None},
     "certificates": {"name": MAX_NAME, "date": None},
 }
-_OP_CARDS = {"career": "careers", "project": "projects", "education": "education", "certificate": "certificates"}
+_OP_CARDS = {
+    "career": "careers",
+    "project": "projects",
+    "education": "education",
+    "activity": "activities",
+    "certificate": "certificates",
+}
 _SPACE = re.compile(r"\s+")
 
 
@@ -61,7 +82,7 @@ class Applied:
 
 def cards(data: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
     """(칸 키, 카드) 화면 순서대로."""
-    for key in ("careers", "projects", "education", "certificates"):
+    for key in ("careers", "projects", "education", "activities", "certificates"):
         for card in data[key]:
             yield key, card
 
@@ -163,7 +184,7 @@ def _set(key: str, card: dict[str, Any], field: str | None, value: str | None) -
 
 
 def _line(data: dict[str, Any], key: str, card: dict[str, Any], op: IntakeOp) -> bool:
-    if key not in ("careers", "projects"):
+    if key not in LINE_KEYS:
         return False
     lines: list[dict[str, Any]] = card["lines"]
     line = next((line for line in lines if line["id"] == op.line), None)
@@ -187,7 +208,7 @@ def _line(data: dict[str, Any], key: str, card: dict[str, Any], op: IntakeOp) ->
         lines.remove(line)
         return True
     target = _find(data, op.to)
-    if target is None or target[0] not in ("careers", "projects") or target[1] is card:
+    if target is None or target[0] not in LINE_KEYS or target[1] is card:
         return False
     if len(target[1]["lines"]) >= MAX_LINES:
         return False
