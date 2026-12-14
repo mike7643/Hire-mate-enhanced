@@ -11,6 +11,7 @@ import com.hiremate.TestFixtures;
 import com.hiremate.TestMailConfiguration;
 import com.hiremate.recruit.StageDraft;
 import com.hiremate.recruit.StageType;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -645,6 +646,35 @@ class PostingTests extends IntegrationTest {
         assertThat(saved.path("questions").get(0).path("id").asString()).isNotBlank();
         assertThat(saved.path("sections").get(1).path("skills").asBoolean()).isTrue();
         assertThat(json(expect(hr.get(base), 200)).path("applicationForm")).isEqualTo(saved);
+    }
+
+    @Test
+    @DisplayName("교육, 활동 칸이 생기기 전에 저장한 구성은 리비전이 그 칸을 꺼서 자격 앞에 넣고, 다시 돌려도 한 번만 넣는다")
+    void migrationAddsActivitySectionToSavedForms() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String recruitmentId = draft.path("recruitmentId").asString();
+        String base = "/api/recruitments/" + recruitmentId + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "OPTIONAL", question("q1", "지원 동기", 500)));
+        expect(hr.put(base, content), 200);
+        jdbc.update("""
+                update job_postings set application_form = jsonb_set(application_form, '{sections}',
+                  (select jsonb_agg(s) from jsonb_array_elements(application_form->'sections') s
+                   where s->>'kind' <> 'ACTIVITY'))
+                where recruitment_id = ?::uuid""", recruitmentId);
+        String migration = new String(getClass().getResourceAsStream(
+                "/db/migration/V70__application_form_activity.sql").readAllBytes(), StandardCharsets.UTF_8);
+
+        jdbc.execute(migration);
+        jdbc.execute(migration);
+
+        JsonNode form = json(expect(hr.get(base), 200)).path("applicationForm");
+        assertThat(form.path("sections").valueStream().map(section -> section.path("kind").asString()).toList())
+                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE");
+        assertThat(form.path("sections").get(3).path("enabled").asBoolean()).isFalse();
+        content.put("applicationForm", form);
+        expect(hr.put(base, content), 200);
     }
 
     @Test

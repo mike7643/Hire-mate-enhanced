@@ -32,6 +32,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     static final int MAX_CAREERS = 20;
     static final int MAX_PROJECTS = 30;
     static final int MAX_EDUCATION = 10;
+    static final int MAX_ACTIVITIES = 20;
     static final int MAX_CERTIFICATES = 30;
     static final int MAX_LINES = 20;
     static final int MAX_LINE = 300;
@@ -81,12 +82,15 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
         List<Career> cleanCareers = list(careers).stream().map(ApplicationContent::clean).toList();
         List<Project> cleanProjects = list(projects).stream().map(ApplicationContent::clean).toList();
         List<Education> cleanEducation = list(education).stream().map(ApplicationContent::clean).toList();
+        List<Activity> cleanActivities = activities.stream().map(ApplicationContent::clean).toList();
         List<Certificate> cleanCertificates = list(certificates).stream().map(ApplicationContent::clean).toList();
         require(cleanCareers.size() <= MAX_CAREERS && cleanProjects.size() <= MAX_PROJECTS
-                && cleanEducation.size() <= MAX_EDUCATION && cleanCertificates.size() <= MAX_CERTIFICATES);
+                && cleanEducation.size() <= MAX_EDUCATION && cleanActivities.size() <= MAX_ACTIVITIES
+                && cleanCertificates.size() <= MAX_CERTIFICATES);
         section(form, SectionKind.CAREER, cleanCareers.size());
         section(form, SectionKind.PROJECT, cleanProjects.size());
         section(form, SectionKind.EDUCATION, cleanEducation.size());
+        section(form, SectionKind.ACTIVITY, cleanActivities.size());
         section(form, SectionKind.CERTIFICATE, cleanCertificates.size());
         boolean skills = form.section(SectionKind.PROJECT).skills();
         cleanCareers.forEach(career -> require(filled(career.company(), MAX_NAME) && within(career.role(), MAX_LABEL)
@@ -98,13 +102,17 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 && period(project.start(), project.end(), false)));
         cleanEducation.forEach(entry -> require(filled(entry.school(), MAX_NAME) && within(entry.major(), MAX_NAME)
                 && within(entry.degree(), MAX_LABEL) && period(entry.start(), entry.end(), false)));
+        cleanActivities.forEach(activity -> require(filled(activity.name(), MAX_NAME)
+                && within(activity.where(), MAX_LABEL) && lines(activity.lines())
+                && period(activity.start(), activity.end(), false)));
         cleanCertificates.forEach(certificate -> require(filled(certificate.name(), MAX_NAME)
                 && (certificate.date() == null || PERIOD.matcher(certificate.date()).matches())));
         Stream.of(cleanCareers.stream().map(Career::source), cleanProjects.stream().map(Project::source),
-                cleanEducation.stream().map(Education::source), cleanCertificates.stream().map(Certificate::source))
+                cleanEducation.stream().map(Education::source), cleanActivities.stream().map(Activity::source),
+                cleanCertificates.stream().map(Certificate::source))
                 .flatMap(Function.identity())
                 .forEach(source -> require(source(source, resumePages, portfolioPages)));
-        return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, activities, cleanCertificates,
+        return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, cleanActivities, cleanCertificates,
                 checkedAnswers(form.questions()));
     }
 
@@ -189,6 +197,12 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
         require(entry != null);
         return new Education(trim(entry.school()), trim(entry.major()), trim(entry.degree()), trim(entry.start()),
                 trim(entry.end()), clean(entry.source()));
+    }
+
+    private static Activity clean(Activity activity) {
+        require(activity != null);
+        return new Activity(trim(activity.name()), trim(activity.where()), trim(activity.start()),
+                trim(activity.end()), kept(activity.lines()), clean(activity.source()));
     }
 
     private static Certificate clean(Certificate certificate) {

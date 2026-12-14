@@ -1,5 +1,6 @@
 package com.hiremate.apply;
 
+import com.hiremate.apply.ApplicationContent.Activity;
 import com.hiremate.apply.ApplicationContent.Answer;
 import com.hiremate.apply.ApplicationContent.Career;
 import com.hiremate.apply.ApplicationContent.Education;
@@ -32,7 +33,10 @@ final class StructuredDocuments {
     private StructuredDocuments() {
     }
 
-    /** 경력, 이력서에서 읽은 프로젝트, 학력을 구성 순서대로. 모두 비면 empty다. */
+    /**
+     * 경력, 이력서에서 읽은 프로젝트, 학력, 교육과 활동을 구성 순서대로. 교육, 활동은 출처와 관계없이 그린다.
+     * 모두 비면 empty다.
+     */
     static Optional<NormalizedDocument> resume(UUID documentId, ApplicationContent content, ApplicationFormSpec form) {
         Ids ids = new Ids();
         List<Block> blocks = new ArrayList<>();
@@ -47,6 +51,9 @@ final class StructuredDocuments {
             } else if (section.kind() == SectionKind.EDUCATION && !content.education().isEmpty()) {
                 blocks.add(new Section(ids.block(), PAGE, SectionKind.EDUCATION.label(),
                         content.education().stream().map(entry -> education(entry, ids)).toList()));
+            } else if (section.kind() == SectionKind.ACTIVITY && !content.activities().isEmpty()) {
+                blocks.add(new Section(ids.block(), PAGE, SectionKind.ACTIVITY.label(),
+                        content.activities().stream().map(activity -> activity(activity, ids)).toList()));
             }
         }
         return document(documentId, "resume", "이력서", blocks);
@@ -109,6 +116,14 @@ final class StructuredDocuments {
     private static Block education(Education entry, Ids ids) {
         return new Paragraph(ids.block(), PAGE, joined(entry.school(), entry.major(), entry.degree(),
                 period(entry.start(), entry.end(), "재학 중")));
+    }
+
+    /** 시기가 하나(시작과 끝이 같음)인 수상 같은 카드는 그 달만 적는다. */
+    private static Block activity(Activity activity, Ids ids) {
+        String when = present(activity.start()) && activity.start().equals(activity.end()) ? activity.start()
+                : period(activity.start(), activity.end(), "진행 중");
+        return new Section(ids.block(), PAGE, joined(activity.name(), activity.where(), when),
+                lines(activity.lines(), ids));
     }
 
     private static Section answerSection(Answer answer, Ids ids) {
