@@ -4,6 +4,7 @@ from pathlib import Path
 
 from hiremate_ai.agents.analysis.application.cards import (
     SKILL_PREFIX,
+    card_digest,
     card_facts,
     card_period,
     card_title,
@@ -15,6 +16,8 @@ from hiremate_ai.contract import (
     ApplicantDocument,
     ApplicationContent,
     CardSource,
+    ContentCareer,
+    ContentCertificate,
     ContentEducation,
     ContentProject,
     DocumentType,
@@ -137,3 +140,67 @@ def test_merge_keeps_card_facts() -> None:
         ("정산 배치 개편", "PROJECT"),
     ]
     assert periods[0].months is not None and periods[0].months > 50
+
+
+def test_portfolio_digest_from_cards() -> None:
+    detail = _sample()
+    assert detail.content is not None
+    project = detail.content.projects[0]
+
+    digest = card_digest(_document(detail, DocumentType.PORTFOLIO), detail.content)
+
+    assert digest is not None and digest.document is DocumentType.PORTFOLIO
+    [section] = digest.sections
+    assert (section.title, section.layout, section.columns) == ("프로젝트", "cards", ["기간", "소속", "내용"])
+    [row] = section.rows
+    assert (row.title, row.tags) == ("정산 배치 개편", ["Kafka"])
+    assert row.cells == ["2024.01 ~ 2024.06", "한빛카드", project.lines[0]]
+    assert [quote.sentence for quote in row.quotes] == project.lines
+
+
+def test_resume_digest_from_cards() -> None:
+    detail = _sample()
+    assert detail.content is not None
+    content = detail.content.model_copy(
+        update={"certificates": [ContentCertificate(name="정보처리기사", date="2020.11")]}
+    )
+
+    digest = card_digest(_document(detail, DocumentType.RESUME), content)
+
+    assert digest is not None
+    careers = digest.sections[0]
+    assert (careers.title, careers.columns) == ("경력", ["기간", "소속 · 역할", "주요 업무"])
+    assert careers.rows[0].cells == [
+        "2022.03 ~ 재직 중",
+        card_title("한빛카드", "결제플랫폼팀"),
+        detail.content.careers[0].lines[0],
+    ]
+    # 포트폴리오에 그린 프로젝트는 이력서 정리에 넣지 않는다. 자격은 지원자가 제출한 칸 그대로 보인다
+    assert [section.title for section in digest.sections] == ["경력", "기술 · 자격"]
+    assert digest.sections[1].items == ["정보처리기사 (2020.11)"]
+
+
+def test_card_without_quotable_line_is_dropped() -> None:
+    detail = _sample()
+    ghost = ContentCareer(company="서류에 없는 회사", start="2019.01", end="2019.12")
+    content = ApplicationContent(careers=[ghost])
+
+    assert card_digest(_document(detail, DocumentType.RESUME), content) is None
+
+
+def test_card_without_lines_uses_its_title() -> None:
+    career = ContentCareer(company="한빛카드", role="결제플랫폼팀", start="2022.03")
+    document = ApplicantDocument(
+        type=DocumentType.RESUME,
+        file_id=None,
+        file_name="이력서",
+        size=0,
+        text="이력서\n경력\n한빛카드 · 결제플랫폼팀 · 2022.03 ~ 재직 중",
+    )
+
+    digest = card_digest(document, ApplicationContent(careers=[career]))
+
+    assert digest is not None
+    [row] = digest.sections[0].rows
+    assert row.cells == ["2022.03 ~ 재직 중", "한빛카드 · 결제플랫폼팀", ""]
+    assert [quote.sentence for quote in row.quotes] == ["한빛카드 · 결제플랫폼팀 · 2022.03 ~ 재직 중"]
