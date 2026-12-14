@@ -28,6 +28,7 @@ from hiremate_ai.agents.generation.interview.types import InterviewQuestionDraft
 from hiremate_ai.agents.generation.report import compose_report, enrich
 from hiremate_ai.agents.generation.report.enrich import DbStageItems
 from hiremate_ai.agents.intake import read_application_files
+from hiremate_ai.agents.intake.extract import MarkdownReader
 from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest
 from hiremate_ai.api import assessment, interview, report
 from hiremate_ai.config import settings
@@ -180,6 +181,7 @@ def intake_handlers(
     *,
     normalization_llm_factory: Callable[[], StructuredLlmClient] | None = None,
     progress: Progress | None = None,
+    markdown: MarkdownReader | None = None,
 ) -> Mapping[str, Handler]:
     """지원자가 제출 전에 올린 파일 읽기 (intake/read). HR 작업과 다른 스트림의 워커가 처리한다.
 
@@ -202,7 +204,7 @@ def intake_handlers(
                 await progress("intake/read", str(request.reading_id), partial.model_dump(mode="json", by_alias=True))
 
         with without_bodies():
-            reading = await read_application_files(llm, request, normalize, file_read)
+            reading = await read_application_files(llm, request, normalize, file_read, markdown)
         return reading.model_dump(mode="json", by_alias=True)
 
     return {"intake/read": _traced("intake/read", intake_read)}

@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.guardrails import personal_fact
 from hiremate_ai.agents.intake.dates import Month, marks_current, parse_month, parse_period
+from hiremate_ai.agents.intake.extract import MarkdownReader
+from hiremate_ai.agents.intake.markdown import markdown_blocks
 from hiremate_ai.agents.intake.slots import (
     MAX_CARDS,
     MAX_LABEL,
@@ -188,17 +190,19 @@ async def read_files(
     request: IntakeReadRequest,
     normalize: Normalizer | None = None,
     on_file: FileRead | None = None,
+    markdown: MarkdownReader | None = None,
 ) -> Read:
     """올린 파일을 읽어 칸을 채운다. 글이 없는 문서는 읽지 않은 것으로 둔다.
 
     파일이 여럿이면 마지막 파일 전까지 한 파일을 다 읽을 때마다 지금까지 채운 칸을 on_file로 알린다.
+    markdown이 있고 파일에 PDF 원본이 있으면 정제 대신 그 마크다운으로 블록을 만든다.
     """
     builder = _Builder(request.form, request.blind)
     documents: list[ReadDocument] = []
     for index, file in enumerate(request.documents):
         if index > 0 and on_file is not None:
             await on_file(list(documents), builder.slots())
-        blocks = await _blocks(request, file, normalize)
+        blocks = await _blocks(request, file, normalize, markdown)
         documents.append(ReadDocument(type=file.type, pages=len(file.pages), read=bool(blocks)))
         if not blocks:
             continue
@@ -223,9 +227,21 @@ def _sections(form: FormSpec) -> str:
     return ", ".join(_SECTION_NAMES[section.kind] for section in form.sections if section.enabled) or "없음"
 
 
-async def _blocks(request: IntakeReadRequest, file: IntakeFile, normalize: Normalizer | None) -> list[Block]:
+async def _blocks(
+    request: IntakeReadRequest, file: IntakeFile, normalize: Normalizer | None, markdown: MarkdownReader | None = None
+) -> list[Block]:
     if not any(page.text.strip() for page in file.pages):
         return []
+    if markdown is not None and file.content:
+        try:
+            found = markdown_blocks(await markdown(file.content))
+            if found:
+                return [
+                    Block(number, block.text, (block.page,), block.heading)
+                    for number, block in enumerate(found, start=1)
+                ]
+        except Exception as error:  # 변환이 실패하면 PDFBox 글로 읽는다
+            logger.warning("지원자 파일 마크다운 변환 실패 type=%s reason=%s", file.type, type(error).__name__)
     if normalize is not None:
         try:
             document = await normalize(

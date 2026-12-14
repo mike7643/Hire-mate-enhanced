@@ -343,3 +343,47 @@ async def test_prompt_marks_headings(monkeypatch: pytest.MonkeyPatch) -> None:
         return Fill()
 
     await read_files(FakeLlm(check), request(file))
+
+
+async def no_normalize(document: DocumentNormalizationRequest) -> NormalizedDocument:
+    raise AssertionError("마크다운으로 읽으면 정제를 부르지 않는다")
+
+
+async def test_markdown_reader_replaces_normalization() -> None:
+    file = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="별빛\n작업 글")], content=b"%PDF-")
+
+    async def markdown(content: bytes) -> list[tuple[int, str]]:
+        assert content == b"%PDF-"
+        return [(1, "# 별빛\n\n작업 글 줄")]
+
+    def check(call: LlmCall) -> Fill:
+        assert "[1] (제목1) 별빛\n[2] 작업 글 줄" in call.user
+        return Fill()
+
+    await read_files(FakeLlm(check), request(file), no_normalize, markdown=markdown)
+
+
+async def test_markdown_failure_falls_back_to_page_lines() -> None:
+    file = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="별빛\n작업 글")], content=b"%PDF-")
+
+    async def broken(content: bytes) -> list[tuple[int, str]]:
+        raise RuntimeError("변환 실패")
+
+    async def empty(content: bytes) -> list[tuple[int, str]]:
+        return [(1, "[Image]")]
+
+    def check(call: LlmCall) -> Fill:
+        assert "[1] 별빛\n[2] 작업 글" in call.user
+        return Fill()
+
+    await read_files(FakeLlm(check), request(file), markdown=broken)
+    await read_files(FakeLlm(check), request(file), markdown=empty)
+
+
+async def test_without_content_markdown_is_not_used() -> None:
+    file = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="별빛")])
+
+    async def markdown(content: bytes) -> list[tuple[int, str]]:
+        raise AssertionError("PDF 원본이 없으면 부르지 않는다")
+
+    await read_files(FakeLlm(Fill()), request(file), markdown=markdown)

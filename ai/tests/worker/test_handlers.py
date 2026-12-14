@@ -477,3 +477,25 @@ async def test_intake_read_reports_cards_of_each_file_before_the_last(
     assert [career["company"] for career in partial["slots"]["careers"]] == ["한빛카드 결제플랫폼팀"]
     assert partial["doubts"] == []
     assert len(result["documents"]) == 2
+
+
+async def test_intake_read_passes_the_markdown_reader() -> None:
+    contents: list[bytes] = []
+
+    async def markdown(content: bytes) -> list[tuple[int, str]]:
+        contents.append(content)
+        return [(1, "# 별빛")]
+
+    handlers = intake_handlers(FakeLlm(Fill()), markdown=markdown)
+    payload = {
+        "readingId": str(uuid4()),
+        "companyId": str(uuid4()),
+        "recruitmentId": str(uuid4()),
+        "blind": False,
+        "form": {"sections": [], "files": "OPTIONAL", "questions": []},
+        "documents": [{"type": "PORTFOLIO", "pages": [{"number": 1, "text": "별빛"}], "content": "JVBERi0="}],
+    }
+
+    await handlers["intake/read"](payload)
+
+    assert contents == [b"%PDF-"]
