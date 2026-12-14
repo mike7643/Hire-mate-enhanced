@@ -34,6 +34,7 @@ FORM = FormSpec(
     sections=[
         FormSection(kind="CAREER", enabled=True, required=True, skills=False),
         FormSection(kind="PROJECT", enabled=True, required=False, skills=True),
+        FormSection(kind="ACTIVITY", enabled=True, required=False, skills=False),
         FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
     ],
     files="OPTIONAL",
@@ -285,6 +286,38 @@ async def test_fill_adds_a_chat_card_with_facts_from_the_message() -> None:
     assert [line.text for line in op.career.lines] == ["주문 API 개발", "처리량 3배 증가"]
     assert op.career.source is not None and op.career.source.kind == "CHAT"
     assert result.reply == "추가했어요."
+
+
+async def test_fill_adds_an_activity_card_from_the_message() -> None:
+    chat = Chat()
+    await chat.start()
+    message = "2025년 1월부터 2025년 6월까지 가상 교육원의 가상 백엔드 과정을 들으며 주문 API를 만들었어요"
+
+    result = await chat.say(
+        message,
+        Plan(
+            kind="fill",
+            cards=[
+                PlanCard(
+                    section="ACTIVITY",
+                    name="가상 백엔드 과정",
+                    label="가상 교육원",
+                    period="2025년 1월부터 2025년 6월까지",
+                    lines=["주문 API를 만들었어요"],
+                )
+            ],
+        ),
+    )
+
+    (op,) = result.ops
+    assert op.op == "addCard" and op.activity is not None
+    assert (op.activity.name, op.activity.where, op.activity.start, op.activity.end) == (
+        "가상 백엔드 과정",
+        "가상 교육원",
+        "2025.01",
+        "2025.06",
+    )
+    assert [line.text for line in op.activity.lines] == ["주문 API를 만들었어요"]
 
 
 async def test_text_that_fits_no_slot_asks_where_to_put_it() -> None:

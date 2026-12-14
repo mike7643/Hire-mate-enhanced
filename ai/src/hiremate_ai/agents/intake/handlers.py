@@ -17,6 +17,7 @@ from hiremate_ai.agents.intake.reading import split_line
 from hiremate_ai.agents.intake.slots import (
     FIELDS,
     KEY_SECTIONS,
+    LINE_KEYS,
     MAX_LINE,
     NAME_FIELDS,
     SECTION_KEYS,
@@ -30,6 +31,7 @@ from hiremate_ai.agents.intake.slots import (
 )
 from hiremate_ai.agents.intake.types import (
     SECTION_LABELS,
+    Activity,
     CardSource,
     Career,
     Certificate,
@@ -62,6 +64,7 @@ _FIELD_NAMES: dict[str, dict[str, str]] = {
     "careers": {"name": "company", "role": "role"},
     "projects": {"name": "name", "where": "where"},
     "education": {"name": "school", "major": "major", "degree": "degree"},
+    "activities": {"name": "name", "where": "where"},
     "certificates": {"name": "name"},
 }
 
@@ -77,9 +80,10 @@ class PlanChange(BaseModel):
 
 class PlanCard(BaseModel):
     section: SectionKind
-    name: str = Field(description="회사, 프로젝트, 학교, 자격 이름. 지원자 글 그대로")
+    name: str = Field(description="회사, 프로젝트, 학교, 교육 과정이나 활동, 자격 이름. 지원자 글 그대로")
     label: str | None = Field(
-        default=None, description="경력이면 직무, 프로젝트면 소속, 학력이면 전공. 지원자 글 그대로"
+        default=None,
+        description="경력이면 직무, 프로젝트면 소속, 학력이면 전공, 교육과 활동이면 기관. 지원자 글 그대로",
     )
     degree: str | None = Field(default=None, description="학력의 학위나 과정")
     period: str | None = Field(default=None, description="기간. 지원자 글 그대로 (예: 2021년 3월부터 지금까지)")
@@ -135,7 +139,7 @@ class Request:
 _PLAN_SYSTEM = f"""너는 지원자가 지원서를 채우도록 돕는 도우미다. 지원자 글을 읽고 할 일의 종류 하나를 고른다.
 
 - edit: 지원서에 있는 값을 바꾼다. 바꿀 글(find)과 새 값(value), 또는 카드 번호와 칸(card, field)과 새 값.
-- fill: 지원서에 없는 경력, 프로젝트, 학력, 자격이나 기존 카드의 한 일을 지원자 글로 채운다.
+- fill: 지원서에 없는 경력, 프로젝트, 학력, 교육과 활동, 자격이나 기존 카드의 한 일을 지원자 글로 채운다.
   어느 칸에도 맞지 않는 글이면 nowhere를 true로 한다.
 - move: 한 일 줄을 다른 카드로 옮긴다. remove: 카드나 줄을 지운다.
 - draft: 회사 문항의 답 초안을 써 달라는 요청.
@@ -438,6 +442,11 @@ def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: l
             source=source,
         )
         return IntakeOp(op="addCard", education=education)
+    if key == "activities":
+        activity = Activity(
+            id=card_id, name=name, where=label, start=start, end=end, current=current, lines=rows, source=source
+        )
+        return IntakeOp(op="addCard", activity=activity)
     return IntakeOp(op="addCard", certificate=Certificate(id=card_id, name=name, date=start, source=source))
 
 
@@ -451,7 +460,7 @@ def _fill_card(
 ) -> list[IntakeOp]:
     """이미 있는 같은 이름 카드의 빈 칸과 한 일을 채운다."""
     ops: list[IntakeOp] = []
-    label_field = {"careers": "role", "projects": "where", "education": "major"}.get(key)
+    label_field = {"careers": "role", "projects": "where", "education": "major", "activities": "where"}.get(key)
     label = _optional(request, planned.label)
     if label_field and label and not card.get(label_field):
         ops.append(IntakeOp(op="set", card=card["id"], field=label_field, value=label))
@@ -464,7 +473,7 @@ def _fill_card(
             ops.append(IntakeOp(op="setCurrent", card=card["id"], current=True))
         elif read.end and read.end.value:
             ops.append(IntakeOp(op="set", card=card["id"], field="end", value=read.end.value))
-    if key in ("careers", "projects"):
+    if key in LINE_KEYS:
         ops += [IntakeOp(op="addLine", card=card["id"], line=new_id(used, "l"), text=text) for text in lines]
     return ops
 
@@ -480,7 +489,7 @@ def _nowhere(request: Request) -> Outcome:
             ops=[IntakeOp(op="addLine", card=card["id"], line=line_id, text=text)],
         )
         for key, card in cards(data)
-        if key in ("careers", "projects")
+        if key in LINE_KEYS
     ][:5]
     if not options or not text or not _allowed(request, text):
         return Outcome("이 내용은 지원서 칸에 맞는 곳이 없어요.")
