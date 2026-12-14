@@ -4,10 +4,12 @@
 FakeLlm에는 호출 내용을 보고 답하는 대본(Script)을 넣는다.
 """
 
+import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -30,7 +32,7 @@ from hiremate_ai.agents.analysis.application.review import ClaimReview, ReviewJu
 from hiremate_ai.agents.analysis.application.types import Criterion, EvaluationRules, ScreeningRubric
 from hiremate_ai.agents.analysis.application.verify import Verification
 from hiremate_ai.agents.analysis.application.warnings import _Warnings
-from hiremate_ai.contract import CriterionCategory, CriterionType, PostingContent
+from hiremate_ai.contract import ApplicantDetail, CriterionCategory, CriterionType, PostingContent
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
 type ReviewVerdict = Literal["SUPPORTED", "OVERSTATED", "UNSUPPORTED"]
@@ -244,3 +246,11 @@ def yumin_script() -> Script:
             "P-01": verdict("P-01", "MET", YUMIN_API),
         },
     )
+
+
+CARD_SAMPLE = Path(__file__).resolve().parents[2] / "contract" / "ApplicantDetail.json"
+
+
+def card_applicant() -> ApplicantDetail:
+    """공통 칸 지원서로 낸 가상 지원자(계약 샘플). 이력서, 포트폴리오 서류 글은 backend가 카드로 그린 글이다."""
+    return ApplicantDetail.model_validate(json.loads(CARD_SAMPLE.read_text(encoding="utf-8")))
