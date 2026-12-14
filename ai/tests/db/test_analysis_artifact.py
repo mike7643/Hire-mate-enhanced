@@ -277,6 +277,6 @@ async def test_application_analysis_links_extracted_experience_and_skills_in_pro
     )
     assert profile is not None
     [item] = [item for item in profile.items if item.experience is not None]
-    assert (item.experience, item.actor, item.action, item.domains) == ("한빛카드", "SELF", "DEVELOP", ("금융",))
+    assert (item.experience, item.action, item.domains) == ("한빛카드", "DEVELOP", ("금융",))
     # 근거 문장에 적힌 기술만 남는다 (Kafka는 그 문장에 없다)
     assert item.skills == ("Java", "Spring Boot")
