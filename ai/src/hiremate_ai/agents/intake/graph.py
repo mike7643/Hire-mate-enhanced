@@ -1,8 +1,12 @@
 """확인 대화 그래프: entry → ask ⇄ request.
 
-ask는 남은 확인할 점(Doubt)을 하나씩 interrupt로 묻는다. 번호를 고르면 그 선택지의 변경을 그대로 내고, 글로 답하면
-모델 한 번으로 그 질문의 답인지 해석한다. 답이 아니면 request로 처리한 뒤 같은 질문을 다시 묻는다.
-interrupt 상태(남은 질문, 질문 수, 최근 대화)는 ai 서버 프로세스 메모리(InMemorySaver)에만 둔다.
+ask는 기다리는 질문(Waiting)을 하나씩 interrupt로 묻는다. 파일에서 찾은 질문(Doubt)과 대화 중에 생긴 질문(CHOICE 고르기,
+EDITS 수정안 카드, CLARIFY 되묻기)이 있고, 대화 중에 생긴 질문은 순서 번호를 붙이지 않고 먼저 묻는다.
+번호를 고르면 그 선택지의 변경을 내고, 글로 답하면 모델 한 번으로 해석한다. 답이 아니면 request로 처리한 뒤 다시 묻는다.
+request는 좁은 ReAct 루프(assistant.assist)를 돌고, 쌓인 질문을 기다리는 질문 앞에 넣는다.
+ask는 재개할 때 처음부터 다시 실행되므로 interrupt 앞에서는 상태만 읽는다.
+지금 칸 값으로 거르는 일은 답을 받은 뒤에 한다.
+interrupt 상태(기다리는 질문, 질문 수, 최근 대화)는 ai 서버 프로세스 메모리(InMemorySaver)에만 둔다.
 칸 값과 회사 문항 답은 턴마다 화면이 보내고, 실행 context로만 다룬다(체크포인트에 넣지 않는다).
 """
 
@@ -22,29 +26,33 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
 
+from hiremate_ai.agents.intake.assistant import assist
 from hiremate_ai.agents.intake.dates import parse_month
-from hiremate_ai.agents.intake.handlers import FAILED_REPLY, Outcome, Request, handle
-from hiremate_ai.agents.intake.slots import apply_ops, contains
+from hiremate_ai.agents.intake.edits import fix
+from hiremate_ai.agents.intake.handlers import Work, allowed_text
+from hiremate_ai.agents.intake.slots import contains
 from hiremate_ai.agents.intake.types import (
+    CHAT_KINDS,
     FILE_LABELS,
-    Doubt,
-    IntakeAnswer,
+    Edit,
     IntakeInput,
     IntakeOp,
     IntakePosting,
     IntakeQuestion,
-    IntakeSlots,
     IntakeTurnRequest,
     IntakeTurnResult,
+    Waiting,
 )
+from hiremate_ai.agents.intake.undo import Sheet, Step, remember
 from hiremate_ai.llm.chat import ModelCallBudget, new_model_call_budget, using_model_call_budget
-from hiremate_ai.llm.client import StructuredLlmClient
+from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 
 logger = logging.getLogger(__name__)
 
-MODEL_CALLS = 6
-"""턴 하나의 모델 호출 예산 (계획, 답 해석, 초안과 다시 쓰기)."""
+MODEL_CALLS = 10
+"""턴 하나의 모델 호출 예산. 답 해석 1, 루프 4(도구 세 번과 마지막 답), 오타 찾기 1, 답 초안 2(다시 쓰기 포함)에
+형식 오류 다시 묻기 몫 2를 더했다."""
 MAX_TURNS = 60
 IDLE_SECONDS = 3 * 60 * 60
 MAX_SESSIONS = 1000
@@ -53,8 +61,11 @@ HISTORY = 12
 TURN_LIMIT_REPLY = "더 이상 요청을 받을 수 없어요. 왼쪽에서 직접 고쳐 주세요."
 WRONG_NUMBER_REPLY = "그 번호는 없어요. 다시 골라 주세요."
 UNCLEAR_REPLY = "답을 알아듣지 못했어요. 번호를 고르거나 날짜를 2023.05처럼 적어 주세요."
+EDITS_HELP_REPLY = "어떤 수정안을 고칠지 알아듣지 못했어요. '1, 3번 고쳐 줘', '2번은 ○○로', '그만'처럼 말해 주세요."
 NO_QUESTION_REPLY = "지금은 고를 질문이 없어요. 바꿀 내용을 적어 주세요."
 DONE_REPLY = "여쭤볼 것은 다 여쭤봤어요. 더 고칠 곳은 눌러서 바로 고치거나 여기에 적어 주세요."
+GONE_REPLY = "그사이 글이 바뀐 곳은 고치지 않고 뺐어요."
+OK_REPLY = "알겠어요."
 ANSWER_STATUS = "답을 확인하고 있어요"
 
 _NUMBERS = re.compile(r"^\s*(\d{1,2})(?:\s*(?:,|\s)\s*(\d{1,2}))*\s*번?\s*$")
@@ -62,32 +73,33 @@ _NUMBERS = re.compile(r"^\s*(\d{1,2})(?:\s*(?:,|\s)\s*(\d{1,2}))*\s*번?\s*$")
 
 @dataclass
 class TurnContext:
-    """턴 하나 동안의 값. 저장하지 않는다."""
+    """턴 하나 동안의 값. 저장하지 않는다. changes는 되돌릴 목록의 사본이고 턴을 마치면 세션에 둔다."""
 
-    llm: StructuredLlmClient
+    llm: LlmClient
     posting: IntakePosting
-    slots: IntakeSlots
-    answers: list[IntakeAnswer]
+    sheet: Sheet
     input: IntakeInput
     budget: ModelCallBudget
     status: Callable[[str], None]
+    changes: list[list[Step]] = field(default_factory=list)
     replies: list[str] = field(default_factory=list)
-    ops: list[IntakeOp] = field(default_factory=list)
     resolved: list[str] = field(default_factory=list)
 
     def apply(self, ops: list[IntakeOp]) -> list[IntakeOp]:
-        applied = apply_ops(self.slots, self.answers, ops, self.posting.form)
-        self.slots, self.answers = applied.slots, applied.answers
-        self.ops += applied.ops
-        return applied.ops
+        return self.sheet.apply(ops)
 
 
 class IntakeState(TypedDict, total=False):
     doubts: list[dict[str, Any]]
+    """기다리는 질문 (Waiting)."""
     total: int
     asked: int
+    made: int
+    """대화 중에 만든 질문 수. 질문 ID(x1, x2)를 매긴다."""
     history: list[dict[str, str]]
     message: str | None
+    hints: list[str]
+    tries: int
 
 
 class Interpretation(BaseModel):
@@ -96,9 +108,31 @@ class Interpretation(BaseModel):
     date: str | None = Field(default=None, description="답에 적힌 날짜. 지원자 글 그대로")
 
 
+class EditChange(BaseModel):
+    number: int = Field(description="수정안 번호")
+    text: str = Field(description="대신 넣을 글. 지원자 글 그대로")
+
+
+class EditsAnswer(BaseModel):
+    kind: Literal["pick", "stop", "other", "unclear"] = Field(
+        description="pick 고칠 수정안을 고름, stop 그만 보기, other 수정안과 상관없는 다른 부탁, unclear 알 수 없음"
+    )
+    numbers: list[int] = Field(default_factory=list, description="pick: 그대로 넣을 수정안 번호")
+    changes: list[EditChange] = Field(
+        default_factory=list, description="pick: 지원자가 다른 글로 고쳐 달라고 한 수정안 번호와 그 글"
+    )
+
+
 _INTERPRET_SYSTEM = f"""너는 지원서 확인 질문에 지원자가 글로 한 답을 해석한다.
 지원자 글이 질문의 답이면 answer를 true로 하고, 선택지 가운데 하나를 뜻하면 그 번호를, 날짜를 말했으면 날짜 글을 적는다.
 질문과 상관없는 요청이나 다른 이야기면 answer를 false로 한다.
+
+{UNTRUSTED_RULE}"""
+
+_EDITS_SYSTEM = f"""너는 오타 수정안 목록을 보고 지원자가 글로 한 답을 해석한다.
+- 고칠 번호를 말하면 pick과 numbers를 쓴다. "3번 빼고 다"면 3번을 뺀 모든 번호다. "다"나 "모두"면 모든 번호다.
+- 어떤 번호를 다른 글로 고쳐 달라고 하면 pick과 changes에 그 번호와 글을 지원자 글 그대로 쓴다.
+- 그만 보겠다고 하면 stop이다. 수정안과 상관없는 다른 부탁이면 other다. 알 수 없으면 unclear다.
 
 {UNTRUSTED_RULE}"""
 
@@ -123,88 +157,198 @@ def intro(context: TurnContext, count: int) -> str:
     return "지원서를 같이 채워 볼게요. 채울 내용을 알려 주세요."
 
 
-def question_of(doubt: Doubt, asked: int, total: int) -> IntakeQuestion:
-    """화면의 질문 카드. 대화 중 되묻기(CHOICE)는 번호(index, total)를 붙이지 않는다."""
-    choice = doubt.kind == "CHOICE"
+def question_of(item: Waiting, asked: int, total: int) -> IntakeQuestion:
+    """화면의 질문 카드. 대화 중에 생긴 질문은 번호(index, total)를 붙이지 않는다."""
     return IntakeQuestion(
-        id=doubt.id,
-        text=doubt.text,
-        quote=doubt.quote,
-        options=[option.label for option in doubt.options],
-        free=doubt.free is not None,
-        multiple=doubt.multiple,
-        targets=doubt.targets,
-        index=0 if choice else asked + 1,
-        total=0 if choice else total,
+        id=item.id,
+        text=item.text,
+        quote=item.quote,
+        options=[option.label for option in item.options],
+        free=item.free is not None or item.kind in ("EDITS", "CLARIFY"),
+        multiple=item.multiple,
+        targets=item.targets,
+        index=0 if item.chat else asked + 1,
+        total=0 if item.chat else total,
+        edits=item.edits,
     )
+
+
+def _dump(items: list[Waiting]) -> list[dict[str, Any]]:
+    return [item.model_dump(mode="json") for item in items]
 
 
 def _entry(state: IntakeState, runtime: Runtime[TurnContext]) -> Command[Literal["ask", "request", "__end__"]]:
     context = runtime.context
     if context.input.kind == "START":
-        doubts = [doubt.model_dump(mode="json", by_alias=True) for doubt in context.input.doubts or []]
+        doubts = [Waiting.of(doubt) for doubt in context.input.doubts or []]
         context.replies.append(intro(context, len(doubts)))
         return Command(
-            goto="ask", update={"doubts": doubts, "total": len(doubts), "asked": 0, "history": [], "message": None}
+            goto="ask",
+            update={"doubts": _dump(doubts), "total": len(doubts), "asked": 0, "made": 0, "history": []}
+            | _request_cleared(),
         )
     if context.input.kind == "MESSAGE":
-        return Command(goto="request", update={"message": context.input.text or ""})
-    context.replies.append(NO_QUESTION_REPLY)
+        return Command(goto="request", update={"message": context.input.text or "", "hints": [], "tries": 0})
+    if context.input.kind == "PICK":
+        context.replies.append(NO_QUESTION_REPLY)
     return Command(goto="__end__")
+
+
+def _request_cleared() -> dict[str, Any]:
+    return {"message": None, "hints": [], "tries": 0}
 
 
 async def _ask(state: IntakeState, runtime: Runtime[TurnContext]) -> Command[Literal["ask", "request", "__end__"]]:
     context = runtime.context
-    doubts = state.get("doubts") or []
-    if not doubts:
+    waiting = state.get("doubts") or []
+    if not waiting:
         return Command(goto="__end__")
-    doubt = Doubt.model_validate(doubts[0])
-    rest = doubts[1:]
+    item = Waiting.model_validate(waiting[0])
+    rest = waiting[1:]
     asked = state.get("asked", 0)
-    question = question_of(doubt, asked, state.get("total", 0))
+    question = question_of(item, asked, state.get("total", 0))
     # 여기까지는 다시 실행해도 같은 값이다. interrupt 뒤부터가 지원자 답을 처리하는 부분이다
     answer = IntakeInput.model_validate(interrupt(question.model_dump(mode="json", by_alias=True)))
+    if answer.kind == "DISMISS":
+        if not item.chat:
+            return Command(goto="ask")
+        context.replies.append(OK_REPLY)
+        return Command(goto="ask", update={"doubts": rest})
+    if item.kind == "EDITS":
+        return await _edits_answer(context, item, rest, answer)
     numbers = answer.choices if answer.kind == "PICK" else _numbers(answer.text or "")
+    if item.kind == "CLARIFY":
+        return _clarify_answer(context, item, rest, answer, numbers)
     if numbers is not None:
         if (
             not numbers
-            or any(not 1 <= number <= len(doubt.options) for number in numbers)
-            or (len(set(numbers)) > 1 and not doubt.multiple)
+            or any(not 1 <= number <= len(item.options) for number in numbers)
+            or (len(set(numbers)) > 1 and not item.multiple)
         ):
             context.replies.append(WRONG_NUMBER_REPLY)
             return Command(goto="ask")
-        picked = [op for number in sorted(set(numbers)) for op in doubt.options[number - 1].ops]
-        context.apply(picked)
-        return _resolve(context, doubt, rest, asked, choice_reply="고쳤어요." if picked else "알겠어요.")
+        picked = [item.options[number - 1] for number in sorted(set(numbers))]
+        applied = context.apply([op for option in picked for op in option.ops])
+        done, gone = _fix_all(context, [(edit, None) for option in picked for edit in option.edits])
+        reply = "고쳤어요." if applied or done else OK_REPLY
+        return _resolve(context, item, rest, asked, choice_reply=f"{reply} {GONE_REPLY}" if gone else reply)
     text = (answer.text or "").strip()
-    if doubt.kind == "CHOICE":
+    if item.kind == "CHOICE":
         # 고르지 않고 다른 말을 했다: 되묻기를 접고 그 말을 처리한다
-        return Command(goto="request", update={"doubts": rest, "message": text})
+        return Command(goto="request", update={"doubts": rest, "message": text, "hints": [], "tries": 0})
     try:
-        answered = await _interpret(context, doubt, text)
+        answered = await _interpret(context, item, text)
     except Exception as error:
         logger.warning("확인 질문 답을 해석하지 못했다 reason=%s", type(error).__name__)
         context.replies.append(UNCLEAR_REPLY)
         return Command(goto="ask")
     if answered is None:
-        return Command(goto="request", update={"message": text})
-    ops = answered
-    if ops and not context.apply(ops):
+        return Command(goto="request", update={"message": text, "hints": [], "tries": 0})
+    if answered and not context.apply(answered):
         context.replies.append(UNCLEAR_REPLY)
         return Command(goto="ask")
-    return _resolve(context, doubt, rest, asked, choice_reply="")
+    return _resolve(context, item, rest, asked, choice_reply="")
 
 
 def _resolve(
-    context: TurnContext, doubt: Doubt, rest: list[dict[str, Any]], asked: int, *, choice_reply: str
+    context: TurnContext, item: Waiting, rest: list[dict[str, Any]], asked: int, *, choice_reply: str
 ) -> Command[Literal["ask", "request", "__end__"]]:
-    if doubt.kind == "CHOICE":
+    if item.chat:
         context.replies.append(choice_reply)
         return Command(goto="ask", update={"doubts": rest})
-    context.resolved.append(doubt.id)
-    if not any(item.get("kind") != "CHOICE" for item in rest):
+    context.resolved.append(item.id)
+    if not any(waiting.get("kind") not in CHAT_KINDS for waiting in rest):
         context.replies.append(DONE_REPLY)
     return Command(goto="ask", update={"doubts": rest, "asked": asked + 1})
+
+
+def _fix_all(context: TurnContext, picks: list[tuple[Edit, str | None]]) -> tuple[int, int]:
+    """수정안을 지금 칸 값에 차례로 넣는다. (넣은 수, 그사이 글이 바뀌어 넣지 못한 수)."""
+    done = 0
+    gone = 0
+    for edit, after in picks:
+        ops = fix(context.sheet, edit, after)
+        if ops is not None and context.apply(ops):
+            done += 1
+        else:
+            gone += 1
+    return done, gone
+
+
+async def _edits_answer(
+    context: TurnContext, item: Waiting, rest: list[dict[str, Any]], answer: IntakeInput
+) -> Command[Literal["ask", "request", "__end__"]]:
+    """수정안 카드의 답. 번호는 지원자가 본 카드(item.edits)의 순서다. 지금 칸 값으로 거르는 것은 여기서 한다."""
+    numbers = answer.choices if answer.kind == "PICK" else _numbers(answer.text or "")
+    if numbers is not None:
+        if not numbers or any(not 1 <= number <= len(item.edits) for number in numbers):
+            context.replies.append(WRONG_NUMBER_REPLY)
+            return Command(goto="ask")
+        return _pick_edits(context, item, rest, dict.fromkeys(numbers))
+    text = (answer.text or "").strip()
+    try:
+        read = await _read_edits(context, item, text)
+    except Exception as error:
+        logger.warning("수정안 답을 해석하지 못했다 reason=%s", type(error).__name__)
+        read = EditsAnswer(kind="unclear")
+    if read.kind == "stop":
+        context.replies.append(OK_REPLY)
+        return Command(goto="ask", update={"doubts": rest})
+    if read.kind == "other":
+        # 다른 부탁을 먼저 처리하고 카드로 돌아온다. 카드는 접지 않는다
+        return Command(goto="request", update={"message": text, "hints": [], "tries": 0})
+    picks: dict[int, str | None] = {number: None for number in read.numbers if 1 <= number <= len(item.edits)}
+    for own in read.changes:
+        written = " ".join(own.text.split())
+        if (
+            1 <= own.number <= len(item.edits)
+            and written
+            and contains(text, written)
+            and allowed_text(context.posting, written)
+        ):
+            picks[own.number] = written
+    if read.kind != "pick" or not picks:
+        context.replies.append(EDITS_HELP_REPLY)
+        return Command(goto="ask")
+    return _pick_edits(context, item, rest, picks)
+
+
+def _pick_edits(
+    context: TurnContext, item: Waiting, rest: list[dict[str, Any]], picks: dict[int, str | None]
+) -> Command[Literal["ask", "request", "__end__"]]:
+    done, gone = _fix_all(context, [(item.edits[number - 1], after) for number, after in sorted(picks.items())])
+    left = [edit for number, edit in enumerate(item.edits, 1) if number not in picks]
+    remaining = [edit for edit in left if fix(context.sheet, edit) is not None]
+    reply = "고쳤어요." if done else ""
+    if gone or len(remaining) < len(left):
+        reply = f"{reply} {GONE_REPLY}".strip()
+    context.replies.append(reply)
+    if not remaining:
+        return Command(goto="ask", update={"doubts": rest})
+    again = item.model_copy(
+        update={"edits": remaining, "targets": list(dict.fromkeys(edit.target for edit in remaining))}
+    )
+    return Command(goto="ask", update={"doubts": [again.model_dump(mode="json"), *rest]})
+
+
+def _clarify_answer(
+    context: TurnContext, item: Waiting, rest: list[dict[str, Any]], answer: IntakeInput, numbers: list[int] | None
+) -> Command[Literal["ask", "request", "__end__"]]:
+    """되묻기의 답. 처음 부탁과 합쳐 다시 처리한다. 버튼으로 고른 대상은 지원자 글과 섞지 않고 hints로 준다."""
+    update: dict[str, Any] = {"doubts": rest, "tries": item.tries}
+    if numbers is not None and item.options:
+        if len(numbers) != 1 or not 1 <= numbers[0] <= len(item.options):
+            context.replies.append(WRONG_NUMBER_REPLY)
+            return Command(goto="ask")
+        hint = item.options[numbers[0] - 1].hint
+        return Command(
+            goto="request", update=update | {"message": item.request, "hints": [*item.hints, *([hint] if hint else [])]}
+        )
+    text = (answer.text or "").strip()
+    if not text:
+        context.replies.append(WRONG_NUMBER_REPLY if answer.kind == "PICK" else UNCLEAR_REPLY)
+        return Command(goto="ask")
+    return Command(goto="request", update=update | {"message": f"{item.request}\n{text}", "hints": item.hints})
 
 
 def _numbers(text: str) -> list[int] | None:
@@ -214,18 +358,18 @@ def _numbers(text: str) -> list[int] | None:
     return [int(number) for number in re.findall(r"\d{1,2}", text)]
 
 
-async def _interpret(context: TurnContext, doubt: Doubt, text: str) -> list[IntakeOp] | None:
+async def _interpret(context: TurnContext, item: Waiting, text: str) -> list[IntakeOp] | None:
     """글 답을 변경으로. 질문의 답이 아니면 None이고, 답인데 쓸 값이 없으면 ValueError다."""
-    free = doubt.free
+    free = item.free
     if free is not None and len(text) <= 20:
         month = parse_month(text)
         if month is not None and month.value is not None:
             return [IntakeOp(op="set", card=free.card, field=free.field, value=month.value)]
     context.status(ANSWER_STATUS)
-    options = "\n".join(f"{number}. {option.label}" for number, option in enumerate(doubt.options, 1))
-    parts = [f"질문: {doubt.text}"]
-    if doubt.quote is not None:
-        parts.append(data_block("document", doubt.quote.text, label=doubt.quote.label))
+    options = "\n".join(f"{number}. {option.label}" for number, option in enumerate(item.options, 1))
+    parts = [f"질문: {item.text}"]
+    if item.quote is not None:
+        parts.append(data_block("document", item.quote.text, label=item.quote.label))
     parts.append("선택지:\n" + (options or "(없음)"))
     if free is not None:
         parts.append("날짜로도 답할 수 있다.")
@@ -236,8 +380,8 @@ async def _interpret(context: TurnContext, doubt: Doubt, text: str) -> list[Inta
         )
     if not result.answer:
         return None
-    if result.option is not None and 1 <= result.option <= len(doubt.options):
-        return list(doubt.options[result.option - 1].ops)
+    if result.option is not None and 1 <= result.option <= len(item.options):
+        return list(item.options[result.option - 1].ops)
     date = " ".join((result.date or "").split())
     month = parse_month(date) if free is not None and date and contains(text, date) else None
     if free is not None and month is not None and month.value is not None:
@@ -245,37 +389,49 @@ async def _interpret(context: TurnContext, doubt: Doubt, text: str) -> list[Inta
     raise ValueError("답에서 쓸 값을 찾지 못했다")
 
 
+async def _read_edits(context: TurnContext, item: Waiting, text: str) -> EditsAnswer:
+    context.status(ANSWER_STATUS)
+    listed = "\n".join(
+        f"{number}. {edit.place}: '{edit.before}' → '{edit.after}'" for number, edit in enumerate(item.edits, 1)
+    )
+    user = f"수정안:\n{data_block('edits', listed)}\n\n지원자 글:\n{text}"
+    with using_model_call_budget(context.budget):
+        return await context.llm.structured(EditsAnswer, agent="intake.edits", system=_EDITS_SYSTEM, user=user)
+
+
 async def _request(state: IntakeState, runtime: Runtime[TurnContext]) -> Command[Literal["ask"]]:
     context = runtime.context
     message = state.get("message") or ""
     history = list(state.get("history") or [])
-    request = Request(
-        llm=context.llm,
+    work = Work(
         posting=context.posting,
-        slots=context.slots,
-        answers=context.answers,
+        sheet=context.sheet,
         message=message,
-        history=history,
         status=context.status,
+        hints=list(state.get("hints") or []),
+        history=history,
+        changes=context.changes,
+        tries=state.get("tries", 0),
     )
-    try:
-        with using_model_call_budget(context.budget):
-            outcome = await handle(request)
-    except Exception as error:
-        logger.warning("지원서 확인 요청을 처리하지 못했다 reason=%s", type(error).__name__)
-        outcome = Outcome(FAILED_REPLY)
-    context.slots, context.answers = request.slots, request.answers
-    context.ops += outcome.ops
-    if outcome.reply:
-        context.replies.append(outcome.reply)
-    doubts = list(state.get("doubts") or [])
-    if outcome.choice is not None:
-        choice = outcome.choice.model_copy(update={"id": f"x{len(history) // 2 + 1}"})
-        doubts.insert(0, choice.model_dump(mode="json", by_alias=True))
+    with using_model_call_budget(context.budget):
+        reply = await assist(work, context.llm)
+    context.replies.append(reply)
+    made = state.get("made", 0)
+    new: list[Waiting] = []
+    for question in work.questions:
+        made += 1
+        new.append(question.model_copy(update={"id": f"x{made}"}))
+    waiting = list(state.get("doubts") or [])
+    if any(question.kind == "EDITS" for question in new):
+        # 새 수정안 카드가 앞선 카드를 대신한다
+        waiting = [item for item in waiting if item.get("kind") != "EDITS"]
     history.append({"role": "applicant", "text": message})
-    if outcome.reply:
-        history.append({"role": "assistant", "text": outcome.reply})
-    return Command(goto="ask", update={"doubts": doubts, "message": None, "history": history[-HISTORY:]})
+    if reply:
+        history.append({"role": "assistant", "text": reply})
+    return Command(
+        goto="ask",
+        update={"doubts": [*_dump(new), *waiting], "made": made, "history": history[-HISTORY:]} | _request_cleared(),
+    )
 
 
 def build_graph(checkpointer: InMemorySaver) -> CompiledStateGraph[IntakeState, TurnContext, IntakeState, IntakeState]:
@@ -289,19 +445,23 @@ def build_graph(checkpointer: InMemorySaver) -> CompiledStateGraph[IntakeState, 
 
 async def run_turn(
     graph: CompiledStateGraph[IntakeState, TurnContext, IntakeState, IntakeState],
-    llm: StructuredLlmClient,
+    llm: LlmClient,
     request: IntakeTurnRequest,
     status: Callable[[str], None],
+    changes: list[list[Step]] | None = None,
 ) -> IntakeTurnResult:
-    """대화 한 번. 남은 질문이 있으면 지원자 답으로 이어 가고, 없으면 새로 실행한다."""
+    """대화 한 번. 기다리는 질문이 있으면 지원자 답으로 이어 가고, 없으면 새로 실행한다.
+
+    changes는 세션의 되돌릴 목록이다. 턴을 마치면 되돌린 턴을 빼고 이번 턴의 변경을 더한다.
+    """
     context = TurnContext(
         llm=llm,
         posting=request.posting,
-        slots=request.slots,
-        answers=request.answers,
+        sheet=Sheet(request.posting.form, request.slots, request.answers),
         input=request.input,
         budget=new_model_call_budget(MODEL_CALLS),
         status=status,
+        changes=list(changes or []),
     )
     config: RunnableConfig = {"configurable": {"thread_id": request.session}}
     snapshot = await graph.aget_state(config)
@@ -311,21 +471,27 @@ async def run_turn(
         if waiting and request.input.kind != "START"
         else {}
     )
-    result = await graph.ainvoke(value, config, context=context)
+    # 아무 칸도 바꾸지 않고 끝난 실행은 None을 돌려준다
+    result = await graph.ainvoke(value, config, context=context) or {}
+    if changes is not None:
+        changes[:] = remember(context.changes, context.sheet.steps)
     interrupts = result.get("__interrupt__") or []
     question = IntakeQuestion.model_validate(interrupts[0].value) if interrupts else None
     doubts = result.get("doubts") or []
     return IntakeTurnResult(
         reply="\n".join(reply for reply in context.replies if reply),
-        ops=context.ops,
+        ops=context.sheet.ops,
         question=question,
-        remaining=sum(1 for doubt in doubts if doubt.get("kind") != "CHOICE"),
+        remaining=sum(1 for doubt in doubts if doubt.get("kind") not in CHAT_KINDS),
         resolved=context.resolved,
     )
 
 
 class IntakeSessions:
-    """확인 대화 세션들. 쓰지 않은 지 오래된 세션은 지우고, 세션 수와 세션당 턴 수에 상한을 둔다."""
+    """확인 대화 세션들. 쓰지 않은 지 오래된 세션은 지우고, 세션 수와 세션당 턴 수에 상한을 둔다.
+
+    세션마다 되돌릴 변경 목록도 메모리에 둔다.
+    """
 
     def __init__(
         self,
@@ -344,10 +510,9 @@ class IntakeSessions:
         self._used: dict[str, float] = {}
         self._turns: dict[str, int] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._changes: dict[str, list[list[Step]]] = {}
 
-    async def turn(
-        self, llm: StructuredLlmClient, request: IntakeTurnRequest, status: Callable[[str], None]
-    ) -> IntakeTurnResult:
+    async def turn(self, llm: LlmClient, request: IntakeTurnRequest, status: Callable[[str], None]) -> IntakeTurnResult:
         session = request.session
         await self._sweep(keep=session)
         lock = self._locks.setdefault(session, asyncio.Lock())
@@ -361,7 +526,8 @@ class IntakeSessions:
             self._turns[session] = turns + 1
             if request.input.kind == "START":
                 await self._saver.adelete_thread(session)
-            return await run_turn(self.graph, llm, request, status)
+                self._changes[session] = []
+            return await run_turn(self.graph, llm, request, status, self._changes.setdefault(session, []))
 
     async def _sweep(self, *, keep: str) -> None:
         now = self._clock()
@@ -378,3 +544,4 @@ class IntakeSessions:
             self._used.pop(session, None)
             self._turns.pop(session, None)
             self._locks.pop(session, None)
+            self._changes.pop(session, None)

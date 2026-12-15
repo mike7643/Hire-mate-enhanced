@@ -1,18 +1,21 @@
-"""확인 대화에서 지원자가 쓴 요청을 처리한다: 계획 호출 한 번으로 종류를 정하고, 칸 변경은 코드가 만든다.
+"""확인 대화의 도구가 부르는 처리기. 칸 변경은 코드가 만들어 턴의 칸 사본(Sheet)에 쌓는다.
 
-모델이 낸 값은 지원자 글에 있어야 칸에 들어간다. 바꿀 곳이 여러 곳이거나 맞는 칸이 없으면 되묻는다(CHOICE).
+칸에는 지원자 글에 적힌 값만 넣는다. 바꿀 곳이 여러 곳이면 어디인지 고르게 하고(CHOICE), 카드를 통째로 지우는 것은
+한 번 더 묻는다. 처리기는 모델에게 돌려줄 짧은 결과 글을 내고, 지원자에게 할 말(notes)과 질문은 Work에 쌓는다.
+되묻기(CLARIFY)의 질문과 버튼 글은 코드가 쓴다.
 """
 
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from hiremate_ai.agents.guardrails import personal_fact
 from hiremate_ai.agents.intake.dates import marks_current, parse_month, parse_period
 from hiremate_ai.agents.intake.doubts import card_name, period_text
+from hiremate_ai.agents.intake.edits import CARD_WORDS, replace, texts
 from hiremate_ai.agents.intake.reading import split_line
 from hiremate_ai.agents.intake.slots import (
     FIELDS,
@@ -21,8 +24,6 @@ from hiremate_ai.agents.intake.slots import (
     MAX_LINE,
     NAME_FIELDS,
     SECTION_KEYS,
-    Applied,
-    apply_ops,
     cards,
     compact,
     contains,
@@ -35,26 +36,36 @@ from hiremate_ai.agents.intake.types import (
     CardSource,
     Career,
     Certificate,
-    Doubt,
-    DoubtOption,
+    Edit,
     Education,
     IntakeAnswer,
     IntakeOp,
     IntakePosting,
     IntakeSlots,
     Line,
+    Option,
     Project,
     SectionKind,
+    Waiting,
 )
+from hiremate_ai.agents.intake.undo import Sheet, Step
 from hiremate_ai.llm.client import StructuredLlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 
 PERSONAL_REPLY = "나이, 성별, 출신 지역, 가족, 신체 정보는 지원서에 넣지 않아요."
 BLIND_REPLY = "블라인드 채용이라 학력과 학교 이름은 지원서에 넣지 않아요."
 FAILED_REPLY = "요청을 처리하지 못했어요. 다시 말씀해 주시거나 왼쪽에서 직접 고쳐 주세요."
-
-PLAN_STATUS = "요청을 살펴보고 있어요"
+GIVE_UP_REPLY = "여러 번 여쭤봐도 알아듣지 못했어요. 바꿀 곳을 눌러서 왼쪽에서 직접 고쳐 주세요."
+CHANGED_REPLY = "고쳤어요."
+ADDED_REPLY = "추가했어요."
 DRAFT_STATUS = "답 초안을 쓰고 있어요"
+
+MAX_ASKS = 2
+"""같은 부탁에 되묻는 수."""
+MAX_BUTTONS = 6
+
+ChangeField = Literal["name", "role", "where", "major", "degree", "start", "end", "current", "skill", "line"]
+Missing = Literal["target", "value", "period", "problem"]
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _LATIN = re.compile(r"[A-Za-z][A-Za-z0-9+#.\-]*[A-Za-z0-9+#]|[A-Za-z]")
@@ -67,42 +78,11 @@ _FIELD_NAMES: dict[str, dict[str, str]] = {
     "activities": {"name": "name", "where": "where"},
     "certificates": {"name": "name"},
 }
-
-
-class PlanChange(BaseModel):
-    card: str | None = Field(default=None, description="바꿀 카드 번호 (c1처럼). 지원자가 카드를 분명히 가리켰을 때만")
-    field: Literal["name", "role", "where", "major", "degree", "start", "end", "current", "line", "skill"] | None = (
-        Field(default=None, description="바꿀 칸. find 없이 칸을 채우거나 바꿀 때")
-    )
-    find: str | None = Field(default=None, description="지원서에서 바꿀 글. 지원서 칸에 적힌 글 그대로")
-    value: str | None = Field(default=None, description="새 값. 지원자 글에 적힌 글 그대로")
-
-
-class PlanCard(BaseModel):
-    section: SectionKind
-    name: str = Field(description="회사, 프로젝트, 학교, 교육 과정이나 활동, 자격 이름. 지원자 글 그대로")
-    label: str | None = Field(
-        default=None,
-        description="경력이면 직무, 프로젝트면 소속, 학력이면 전공, 교육과 활동이면 기관. 지원자 글 그대로",
-    )
-    degree: str | None = Field(default=None, description="학력의 학위나 과정")
-    period: str | None = Field(default=None, description="기간. 지원자 글 그대로 (예: 2021년 3월부터 지금까지)")
-    lines: list[str] = Field(default_factory=list, description="한 일. 지원자 글의 사실만 짧은 문장으로")
-    skills: list[str] = Field(default_factory=list, description="쓴 기술과 도구 이름. 지원자 글 그대로")
-
-
-class Plan(BaseModel):
-    kind: Literal["edit", "fill", "move", "remove", "draft", "reply"]
-    changes: list[PlanChange] = Field(default_factory=list, description="edit: 바꿀 곳과 새 값")
-    cards: list[PlanCard] = Field(default_factory=list, description="fill: 지원서에 없는 새 카드")
-    card: str | None = Field(default=None, description="fill: 한 일을 더할 카드 / move, remove: 대상 카드 번호")
-    lines: list[str] = Field(
-        default_factory=list, description="fill: 기존 카드에 더할 한 일 / move, remove: 옮기거나 지울 줄의 글"
-    )
-    to: str | None = Field(default=None, description="move: 줄을 옮길 카드 번호")
-    question: str | None = Field(default=None, description="draft: 답을 쓸 회사 문항 번호 (Q1처럼)")
-    nowhere: bool = Field(default=False, description="fill: 지원자 글이 어느 칸에도 맞지 않으면 true")
-    reply: str | None = Field(default=None, description="reply: 지원자에게 할 짧은 답")
+_ASKS: dict[str, str] = {
+    "value": "어떤 값으로 바꿀까요? 넣을 글을 그대로 적어 주세요.",
+    "period": "기간을 2023.05 ~ 2024.02처럼 적어 주세요.",
+    "problem": "어떤 걸 도와드릴까요? '오타 확인해 줘'나 '직무를 서버 개발자로 바꿔 줘'처럼 말해 주세요.",
+}
 
 
 class Draft(BaseModel):
@@ -110,70 +90,33 @@ class Draft(BaseModel):
 
 
 @dataclass
-class Outcome:
-    """요청 하나를 처리한 결과. 되묻기(choice)가 있으면 그 질문이 다음에 나간다."""
+class Work:
+    """지원자 부탁 하나를 처리하는 동안의 값. 도구가 runtime.context로 읽는다. 저장하지 않는다.
 
-    reply: str
-    ops: list[IntakeOp] = field(default_factory=list)
-    choice: Doubt | None = None
+    모델 연결은 넣지 않는다. 모델을 부르는 도구는 assistant가 모델 연결을 담아 만든다.
 
+    sheet는 턴의 칸 사본이고 changes는 되돌릴 목록이다. message는 지원자 글(되물은 답을 합친 글), hints는 되묻기에서
+    버튼으로 고른 대상이다. 버튼 글은 코드가 쓴 글이라 칸에 넣을 값의 근거로 쓰지 않는다.
+    """
 
-@dataclass
-class Request:
-    """요청을 처리하는 데 필요한 지금의 값."""
-
-    llm: StructuredLlmClient
     posting: IntakePosting
-    slots: IntakeSlots
-    answers: list[IntakeAnswer]
+    sheet: Sheet
     message: str
-    history: list[dict[str, str]]
     status: Callable[[str], None]
+    hints: list[str] = field(default_factory=list)
+    history: list[dict[str, str]] = field(default_factory=list)
+    changes: list[list[Step]] = field(default_factory=list)
+    tries: int = 0
+    notes: list[str] = field(default_factory=list)
+    later: list[str] = field(default_factory=list)
+    """질문 카드로 이어지는 말. 바꾼 사실을 알린 뒤에 붙인다."""
+    questions: list[Waiting] = field(default_factory=list)
+    missed: bool = False
+    """바꿀 대상을 찾지 못했다. 아무것도 바꾸지 못하고 끝나면 되묻는다."""
 
-    def apply(self, ops: list[IntakeOp]) -> Applied:
-        applied = apply_ops(self.slots, self.answers, ops, self.posting.form)
-        self.slots, self.answers = applied.slots, applied.answers
-        return applied
-
-
-_PLAN_SYSTEM = f"""너는 지원자가 지원서를 채우도록 돕는 도우미다. 지원자 글을 읽고 할 일의 종류 하나를 고른다.
-
-- edit: 지원서에 있는 값을 바꾼다. 바꿀 글(find)과 새 값(value), 또는 카드 번호와 칸(card, field)과 새 값.
-- fill: 지원서에 없는 경력, 프로젝트, 학력, 교육과 활동, 자격이나 기존 카드의 한 일을 지원자 글로 채운다.
-  어느 칸에도 맞지 않는 글이면 nowhere를 true로 한다.
-- move: 한 일 줄을 다른 카드로 옮긴다. remove: 카드나 줄을 지운다.
-- draft: 회사 문항의 답 초안을 써 달라는 요청.
-- reply: 질문에 답하거나 할 일이 없을 때. 두 문장 안으로 답한다.
-
-값은 지원자 글에 적힌 그대로 옮긴다. 지원자 글에 없는 사실을 만들지 않는다.
-나이, 성별, 출신 지역, 혼인 여부, 가족, 신체 조건은 어느 칸에도 넣지 않는다.
-합격 가능성이나 평가는 말하지 않는다. 지원서 제출은 지원자가 직접 한다.
-
-{UNTRUSTED_RULE}"""
-
-_DRAFT_SYSTEM = f"""너는 지원자의 회사 문항 답 초안을 쓴다. 지원자 말투(~습니다)로 쓴다.
-사실은 지원서 칸과 지원자가 대화에서 한 말에서만 쓴다. 숫자, 회사, 기술 이름을 새로 만들지 않는다.
-나이, 성별, 출신 지역, 혼인 여부, 가족, 신체 조건은 쓰지 않는다. 글자 수 상한을 넘기지 않는다.
-
-{UNTRUSTED_RULE}"""
-
-
-async def handle(request: Request) -> Outcome:
-    """지원자 글 하나를 처리한다."""
-    request.status(PLAN_STATUS)
-    plan = await request.llm.structured(Plan, agent="intake.plan", system=_PLAN_SYSTEM, user=_plan_prompt(request))
-    match plan.kind:
-        case "edit":
-            return _edit(request, plan)
-        case "fill":
-            return _fill(request, plan)
-        case "move":
-            return _move(request, plan)
-        case "remove":
-            return _remove(request, plan)
-        case "draft":
-            return await _draft(request, plan)
-    return _reply(request, plan.reply)
+    def note(self, text: str) -> None:
+        if text and text not in self.notes:
+            self.notes.append(text)
 
 
 def summary(slots: IntakeSlots, posting: IntakePosting, answers: list[IntakeAnswer]) -> str:
@@ -204,208 +147,179 @@ def summary(slots: IntakeSlots, posting: IntakePosting, answers: list[IntakeAnsw
     return "\n".join(rows) or "(비어 있음)"
 
 
-def _plan_prompt(request: Request) -> str:
-    form = request.posting.form
-    sections = [
-        SECTION_LABELS[section.kind] + (" (기술 칸 있음)" if section.kind == "PROJECT" and section.skills else "")
-        for section in form.sections
-        if section.enabled
+def allowed_text(posting: IntakePosting, value: str) -> bool:
+    """지원서에 넣어도 되는 글인가. 개인 정보는 늘, 학력과 학교 이름은 블라인드 공고에서 막는다."""
+    return not personal_fact(value, blind=posting.blind)
+
+
+def allowed(work: Work, value: str) -> bool:
+    return allowed_text(work.posting, value)
+
+
+def blocked(work: Work, value: str) -> str:
+    """막은 값에 맞는 안내."""
+    return PERSONAL_REPLY if personal_fact(value) else BLIND_REPLY
+
+
+def change(work: Work, *, find: str, value: str, card: str, field: ChangeField | None) -> str:
+    """지원서에 있는 값을 바꾼다. 새 값은 지원자 글에 있어야 한다."""
+    clean = _from_message(work, value)
+    if field != "current" and clean is None:
+        return "넣지 않았다: 새 값이 지원자 글에 없다. 지원자 글에 적힌 값만 넣는다. 값을 모르면 ask_back을 부른다."
+    if clean is not None and not allowed(work, clean):
+        work.note(blocked(work, clean))
+        return "넣지 않았다: 지원서에 넣지 않는 정보다."
+    if find:
+        return _replace_text(work, find, clean or "", card)
+    found = _card(work, card)
+    if found is None or field is None:
+        work.missed = True
+        return "바꿀 곳을 찾지 못했다. 대상을 모르면 ask_back을 부른다."
+    key, data = found
+    ops = _field_ops(work, key, data, field, clean)
+    if not ops or not work.sheet.apply(ops):
+        return "넣지 못했다: 이 칸에 넣을 수 없는 값이다. 기간은 2023.05처럼 월까지 있어야 한다."
+    work.note(CHANGED_REPLY)
+    return f"고쳤다: {card_name(key, data)} {CARD_WORDS[key]}"
+
+
+def _replace_text(work: Work, find: str, value: str, card: str) -> str:
+    sheet = work.sheet
+    places = [
+        (text, new)
+        for text in texts(sheet.slots, sheet.answers, sheet.form)
+        if (not card or text.card == card) and (new := replace(text.text, find, value)) is not None and new != text.text
     ]
-    history = "\n".join(
-        f"{'지원자' if item['role'] == 'applicant' else '도우미'}: {item['text']}" for item in request.history
+    if not places:
+        work.missed = True
+        return (
+            f"'{find}' 글을 지원서에서 찾지 못했다. 지원서에 적힌 글로 다시 부르거나, 대상을 모르면 ask_back을 부른다."
+        )
+    if len(places) == 1:
+        text, new = places[0]
+        if not sheet.apply(text.ops(new)):
+            return "고치지 못했다: 칸 길이 상한을 넘거나 넣을 수 없는 값이다."
+        work.note(CHANGED_REPLY)
+        return f"고쳤다: {text.place}"
+    edits = [Edit(id="", place=text.place, before=find, after=value, target=text.target) for text, _ in places]
+    work.questions.append(
+        Waiting(
+            id="",
+            kind="CHOICE",
+            text=f"'{find}' 글이 여러 곳에 있어요. 어디를 바꿀까요?",
+            targets=list(dict.fromkeys(edit.target for edit in edits)),
+            options=[
+                Option(label=f"{text.place}: {_short(text.text)}", edits=[edit])
+                for (text, _), edit in zip(places, edits, strict=True)
+            ]
+            + [Option(label="모두 바꿔 주세요", edits=edits)],
+        )
     )
-    return "\n\n".join(
-        [
-            f"공고: {request.posting.company_name} {request.posting.title}",
-            "받는 칸: " + (", ".join(sections) or "없음"),
-            data_block("application", summary(request.slots, request.posting, request.answers)),
-            "이전 대화:\n" + (history or "(없음)"),
-            f"지원자 글:\n{request.message}",
-        ]
-    )
+    return f"'{find}' 글이 {len(places)}곳에 있어 어디를 바꿀지 지원자에게 묻는다."
 
 
-def _allowed(request: Request, value: str) -> bool:
-    return not personal_fact(value, blind=request.posting.blind)
-
-
-def _from_message(request: Request, value: str | None) -> str | None:
-    """지원자 글에 있는 값만. 공백을 하나로 줄인다."""
-    clean = " ".join((value or "").split())
-    return clean if clean and contains(request.message, clean) else None
-
-
-@dataclass(frozen=True)
-class _Place:
-    label: str
-    ops: list[IntakeOp]
-
-
-def _places(request: Request, find: str, value: str, card_id: str | None) -> Iterator[_Place]:
-    """find가 적힌 곳마다 바꾸는 변경."""
-    data = request.slots.model_dump()
-    for key, card in cards(data):
-        if card_id and card["id"] != card_id:
-            continue
-        name = card_name(key, card)
-        word = SECTION_LABELS[KEY_SECTIONS[key]]
-        for field_name, limit in FIELDS[key].items():
-            old = card.get(field_name)
-            if limit is None or not old:
-                continue
-            new = _replace(old, find, value)
-            if new is not None and new != old:
-                yield _Place(
-                    f"{name} {word}: {old}", [IntakeOp(op="set", card=card["id"], field=field_name, value=new)]
-                )
-        for line in card.get("lines", []):
-            new = _replace(line["text"], find, value)
-            if new is not None and new != line["text"]:
-                short = line["text"] if len(line["text"]) <= 40 else line["text"][:39] + "…"
-                yield _Place(
-                    f"{name} {word}: {short}", [IntakeOp(op="setLine", card=card["id"], line=line["id"], text=new)]
-                )
-        for skill in card.get("skills", []):
-            if compact(skill) == compact(find):
-                yield _Place(
-                    f"{name} {word}: 기술 {skill}",
-                    [
-                        IntakeOp(op="removeSkill", card=card["id"], skill=skill),
-                        IntakeOp(op="addSkill", card=card["id"], skill=value),
-                    ],
-                )
-
-
-def _replace(old: str, find: str, value: str) -> str | None:
-    if compact(old) == compact(find):
-        return value
-    return old.replace(find, value, 1) if find in old else None
-
-
-def _edit(request: Request, plan: Plan) -> Outcome:
-    ops: list[IntakeOp] = []
-    choice: Doubt | None = None
-    blocked = False
-    missing: list[str] = []
-    for change in plan.changes:
-        value = _from_message(request, change.value)
-        if change.field != "current" and value is None:
-            continue
-        if value is not None and not _allowed(request, value):
-            blocked = True
-            continue
-        if change.find:
-            places = list(_places(request, change.find, value or "", change.card))
-            if not places:
-                missing.append(change.find)
-            elif len(places) == 1:
-                ops += places[0].ops
-            elif choice is None:
-                choice = Doubt(
-                    id="",
-                    kind="CHOICE",
-                    text=f"'{change.find}' 글이 여러 곳에 있어요. 어디를 바꿀까요?",
-                    targets=[_ref(op) for place in places for op in place.ops[:1]],
-                    options=[DoubtOption(label=place.label, ops=place.ops) for place in places]
-                    + [DoubtOption(label="모두 바꿔 주세요", ops=[op for place in places for op in place.ops])],
-                )
-            continue
-        ops += _field_ops(request, change, value)
-    applied = request.apply(ops)
-    if blocked:
-        return Outcome(PERSONAL_REPLY, applied.ops, choice)
-    if choice is not None:
-        return Outcome("", applied.ops, choice)
-    if applied.ops:
-        return Outcome("고쳤어요.", applied.ops)
-    if missing:
-        return Outcome(f"'{missing[0]}' 글을 지원서에서 찾지 못했어요. 바꿀 곳을 눌러서 직접 고쳐 주세요.")
-    return Outcome("어느 칸을 바꿀지 찾지 못했어요. 바꿀 곳을 눌러서 직접 고쳐 주세요.")
-
-
-def _field_ops(request: Request, change: PlanChange, value: str | None) -> list[IntakeOp]:
-    data = request.slots.model_dump()
-    found = next(((key, card) for key, card in cards(data) if card["id"] == change.card), None)
-    if found is None or change.field is None:
-        return []
-    key, card = found
-    match change.field:
+def _field_ops(
+    work: Work, key: str, card: dict[str, Any], field_name: ChangeField, value: str | None
+) -> list[IntakeOp]:
+    match field_name:
         case "start" | "end":
             month = parse_month(value or "")
             if month is None or month.value is None or key == "certificates":
                 return []
-            return [IntakeOp(op="set", card=card["id"], field=change.field, value=month.value)]
+            return [IntakeOp(op="set", card=card["id"], field=field_name, value=month.value)]
         case "current":
-            return [IntakeOp(op="setCurrent", card=card["id"], current=True)] if marks_current(request.message) else []
+            return [IntakeOp(op="setCurrent", card=card["id"], current=True)] if marks_current(work.message) else []
         case "skill":
             return [IntakeOp(op="addSkill", card=card["id"], skill=value)]
         case "line":
-            used = used_ids(request.slots)
+            used = used_ids(work.sheet.slots)
             return [
                 IntakeOp(op="addLine", card=card["id"], line=new_id(used, "l"), text=text)
                 for text in split_line(value or "")
             ]
-    name = _FIELD_NAMES[key].get(change.field)
+    name = _FIELD_NAMES[key].get(field_name)
     return [IntakeOp(op="set", card=card["id"], field=name, value=value)] if name else []
 
 
-def _fill(request: Request, plan: Plan) -> Outcome:
-    if plan.nowhere and not plan.cards and not plan.lines:
-        return _nowhere(request)
-    ops: list[IntakeOp] = []
-    blocked = False
-    used = used_ids(request.slots)
-    data = request.slots.model_dump()
-    for planned in plan.cards:
-        key = SECTION_KEYS[planned.section]
-        if not request.posting.form.enabled(planned.section):
-            continue
-        name = _from_message(request, planned.name)
-        if name is None:
-            continue
-        if not _allowed(request, name):
-            blocked = True
-            continue
-        same = next((card for card in data[key] if compact(card_name(key, card)) == compact(name)), None)
-        lines, dropped = _lines(request, planned.lines)
-        blocked |= dropped
-        if same is not None:
-            ops += _fill_card(request, key, same, planned, lines, used)
-            continue
-        ops.append(_new_card(request, key, name, planned, lines, used))
-    if plan.card and plan.lines:
-        lines, dropped = _lines(request, plan.lines)
-        blocked |= dropped
-        ops += [IntakeOp(op="addLine", card=plan.card, line=new_id(used, "l"), text=text) for text in lines]
-    applied = request.apply(ops)
-    if applied.ops:
-        return Outcome(("추가했어요. " + PERSONAL_REPLY) if blocked else "추가했어요.", applied.ops)
-    if blocked:
-        return Outcome(PERSONAL_REPLY)
-    if plan.nowhere:
-        return _nowhere(request)
-    return Outcome("지원서에 넣을 내용을 찾지 못했어요. 회사나 프로젝트 이름, 기간, 한 일을 적어 주시면 넣을게요.")
+def add(
+    work: Work,
+    *,
+    section: SectionKind | None,
+    name: str,
+    label: str,
+    degree: str,
+    period: str,
+    lines: list[str],
+    skills: list[str],
+    card: str,
+) -> str:
+    """지원서에 없는 카드나 한 일을 지원자 글로 채운다."""
+    kept, dropped = _lines(work, lines)
+    if dropped:
+        work.note(PERSONAL_REPLY)
+    used = used_ids(work.sheet.slots)
+    if card:
+        found = _card(work, card)
+        if found is None or found[0] not in LINE_KEYS:
+            work.missed = True
+            return f"{card} 카드에 한 일을 더할 수 없다. 경력, 프로젝트, 활동 카드에만 더한다."
+        ops = [IntakeOp(op="addLine", card=card, line=new_id(used, "l"), text=text) for text in kept]
+        return _added(work, ops)
+    if section is None or not name:
+        return _nowhere(work, kept) if kept else "넣을 내용이 없다. 새 카드는 section과 name을 쓴다."
+    if not work.posting.form.enabled(section):
+        return f"이 공고는 {SECTION_LABELS[section]} 칸을 받지 않는다."
+    clean = _from_message(work, name)
+    if clean is None:
+        return "넣지 않았다: 이름이 지원자 글에 없다. 지원자 글에 적힌 이름만 넣는다."
+    if not allowed(work, clean):
+        work.note(blocked(work, clean))
+        return "넣지 않았다: 지원서에 넣지 않는 정보다."
+    key = SECTION_KEYS[section]
+    data = work.sheet.slots.model_dump()
+    same = next((item for item in data[key] if compact(card_name(key, item)) == compact(clean)), None)
+    planned = _Planned(label=label, degree=degree, period=period, skills=skills)
+    if same is not None:
+        return _added(work, _fill_card(work, key, same, planned, kept, used))
+    return _added(work, [_new_card(work, key, clean, planned, kept, used)])
 
 
-def _lines(request: Request, lines: list[str]) -> tuple[list[str], bool]:
+def _added(work: Work, ops: list[IntakeOp]) -> str:
+    if not work.sheet.apply(ops):
+        return "넣을 것이 없다: 이름과 한 일은 지원자 글에 적힌 사실이어야 한다."
+    work.note(ADDED_REPLY)
+    return "넣었다."
+
+
+@dataclass(frozen=True)
+class _Planned:
+    label: str
+    degree: str
+    period: str
+    skills: list[str]
+
+
+def _lines(work: Work, lines: list[str]) -> tuple[list[str], bool]:
     """지원자 글의 사실만 담은 한 일 줄. 숫자와 영문 이름은 지원자 글에 있어야 한다."""
     kept: list[str] = []
     dropped = False
     for line in lines:
-        if not _allowed(request, line):
+        if not line.strip():
+            continue
+        if not allowed(work, line):
             dropped = True
             continue
-        if _unknown_facts(line, request.message):
+        if _unknown_facts(line, work.message):
             continue
         kept += split_line(line)
     return kept, dropped
 
 
-def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: list[str], used: set[str]) -> IntakeOp:
+def _new_card(work: Work, key: str, name: str, planned: _Planned, lines: list[str], used: set[str]) -> IntakeOp:
     card_id = new_id(used, "c")
     source = CardSource(kind="CHAT")
-    label = _optional(request, planned.label)
-    period = _from_message(request, planned.period)
+    label = _optional(work, planned.label)
+    period = _from_message(work, planned.period)
     read = parse_period(period) if period else None
     start = read.start.value if read and read.start else None
     end = read.end.value if read and read.end else None
@@ -417,7 +331,7 @@ def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: l
         )
         return IntakeOp(op="addCard", career=career)
     if key == "projects":
-        skills = [skill for skill in (_optional(request, item) for item in planned.skills) if skill]
+        skills = [skill for skill in (_optional(work, item) for item in planned.skills) if skill]
         project = Project(
             id=card_id,
             name=name,
@@ -426,7 +340,7 @@ def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: l
             end=end,
             current=current,
             lines=rows,
-            skills=skills if request.posting.form.skills() else [],
+            skills=skills if work.posting.form.skills() else [],
             source=source,
         )
         return IntakeOp(op="addCard", project=project)
@@ -435,7 +349,7 @@ def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: l
             id=card_id,
             school=name,
             major=label,
-            degree=_optional(request, planned.degree),
+            degree=_optional(work, planned.degree),
             start=start,
             end=end,
             current=current,
@@ -450,21 +364,16 @@ def _new_card(request: Request, key: str, name: str, planned: PlanCard, lines: l
     return IntakeOp(op="addCard", certificate=Certificate(id=card_id, name=name, date=start, source=source))
 
 
-def _optional(request: Request, value: str | None) -> str | None:
-    found = _from_message(request, value)
-    return found if found and _allowed(request, found) else None
-
-
 def _fill_card(
-    request: Request, key: str, card: dict[str, Any], planned: PlanCard, lines: list[str], used: set[str]
+    work: Work, key: str, card: dict[str, Any], planned: _Planned, lines: list[str], used: set[str]
 ) -> list[IntakeOp]:
     """이미 있는 같은 이름 카드의 빈 칸과 한 일을 채운다."""
     ops: list[IntakeOp] = []
     label_field = {"careers": "role", "projects": "where", "education": "major", "activities": "where"}.get(key)
-    label = _optional(request, planned.label)
+    label = _optional(work, planned.label)
     if label_field and label and not card.get(label_field):
         ops.append(IntakeOp(op="set", card=card["id"], field=label_field, value=label))
-    period = _from_message(request, planned.period)
+    period = _from_message(work, planned.period)
     if period and key != "certificates" and not card.get("start") and not card.get("end"):
         read = parse_period(period)
         if read.start and read.start.value:
@@ -478,81 +387,205 @@ def _fill_card(
     return ops
 
 
-def _nowhere(request: Request) -> Outcome:
-    data = request.slots.model_dump()
-    text = split_line(request.message)[0][:MAX_LINE] if request.message.strip() else ""
-    used = used_ids(request.slots)
-    line_id = new_id(used, "l")
+def _nowhere(work: Work, lines: list[str]) -> str:
+    """맞는 칸이 없는 글을 어느 카드의 한 일로 넣을지 묻는다."""
+    text = lines[0][:MAX_LINE]
+    line_id = new_id(used_ids(work.sheet.slots), "l")
     options = [
-        DoubtOption(
-            label=f"{card_name(key, card)} {SECTION_LABELS[KEY_SECTIONS[key]]}의 한 일로",
+        Option(
+            label=f"{card_name(key, card)} {CARD_WORDS[key]}의 한 일로",
             ops=[IntakeOp(op="addLine", card=card["id"], line=line_id, text=text)],
         )
-        for key, card in cards(data)
+        for key, card in cards(work.sheet.slots.model_dump())
         if key in LINE_KEYS
-    ][:5]
-    if not options or not text or not _allowed(request, text):
-        return Outcome("이 내용은 지원서 칸에 맞는 곳이 없어요.")
-    return Outcome(
-        "",
-        choice=Doubt(
+    ][: MAX_BUTTONS - 1]
+    if not options:
+        work.note("이 내용은 지원서 칸에 맞는 곳이 없어요.")
+        return "맞는 칸이 없어 넣지 않았다."
+    work.questions.append(
+        Waiting(
             id="",
             kind="CHOICE",
             text="이 내용은 맞는 칸이 없어요. 어디에 넣을까요?",
-            options=[*options, DoubtOption(label="넣지 않을게요")],
-        ),
+            options=[*options, Option(label="넣지 않을게요")],
+        )
     )
+    return "맞는 칸이 없어 어디에 넣을지 지원자에게 묻는다."
 
 
-def _line_places(request: Request, card_id: str | None, texts: list[str]) -> list[tuple[str, str]]:
-    """(카드, 줄) 가운데 글이 맞는 줄."""
-    data = request.slots.model_dump()
+def move_lines(work: Work, *, lines: list[str], to: str) -> str:
+    target = _card(work, to)
+    if target is None or target[0] not in LINE_KEYS:
+        work.missed = True
+        return f"{to} 카드로 옮길 수 없다. 경력, 프로젝트, 활동 카드로만 옮긴다."
+    places = _line_places(work, None, lines)
+    if not work.sheet.apply([IntakeOp(op="moveLine", card=card, line=line, to=to) for card, line in places]):
+        work.missed = True
+        return "옮길 줄을 찾지 못했다. 줄 번호(l1처럼)로 다시 부른다."
+    work.note("옮겼어요.")
+    return "옮겼다."
+
+
+def remove(work: Work, *, card: str, lines: list[str]) -> str:
+    if lines:
+        places = _line_places(work, card or None, lines)
+        if not work.sheet.apply([IntakeOp(op="removeLine", card=card_id, line=line) for card_id, line in places]):
+            work.missed = True
+            return "지울 줄을 찾지 못했다. 줄 번호(l1처럼)로 다시 부른다."
+        work.note("지웠어요.")
+        return "지웠다."
+    found = _card(work, card)
+    if found is None:
+        work.missed = True
+        return "지울 카드를 찾지 못했다."
+    key, data = found
+    # 카드 하나를 통째로 지우는 것은 한 번 더 묻는다
+    work.questions.append(
+        Waiting(
+            id="",
+            kind="CHOICE",
+            text=f"{card_name(key, data)} {_object(SECTION_LABELS[KEY_SECTIONS[key]])} 지울까요?",
+            targets=[data["id"]],
+            options=[
+                Option(label="지워 주세요", ops=[IntakeOp(op="removeCard", card=data["id"])]),
+                Option(label="그대로 둘게요"),
+            ],
+        )
+    )
+    return "카드를 지울지 지원자에게 묻는다."
+
+
+_DRAFT_SYSTEM = f"""너는 지원자의 회사 문항 답 초안을 쓴다. 지원자 말투(~습니다)로 쓴다.
+사실은 지원서 칸과 지원자가 대화에서 한 말에서만 쓴다. 숫자, 회사, 기술 이름을 새로 만들지 않는다.
+나이, 성별, 출신 지역, 혼인 여부, 가족, 신체 조건은 쓰지 않는다. 글자 수 상한을 넘기지 않는다.
+
+{UNTRUSTED_RULE}"""
+
+
+async def write_answer(work: Work, llm: StructuredLlmClient, *, question: str) -> str:
+    """회사 문항의 답 초안을 쓴다. 지원서와 지원자 말에 없는 사실이 들어가면 한 번 다시 쓰게 한다."""
+    questions = work.posting.form.questions
+    number = int(question[1:]) if re.fullmatch(r"[Qq]\d+", question.strip()) else 0
+    if 1 <= number <= len(questions):
+        chosen = questions[number - 1]
+    elif len(questions) == 1:
+        chosen = questions[0]
+    elif questions:
+        work.note("어느 문항의 답을 쓸지 알려 주세요.")
+        return "문항을 정하지 못했다."
+    else:
+        work.note("이 공고에는 회사 문항이 없어요.")
+        return "회사 문항이 없다."
+    work.status(DRAFT_STATUS)
+    sheet = work.sheet
+    spoken = "\n".join([*(item["text"] for item in work.history if item["role"] == "applicant"), work.message])
+    form_text = summary(sheet.slots, work.posting, [])
+    facts = form_text + "\n" + spoken
+    user = "\n\n".join(
+        [
+            f"문항: {chosen.text}\n글자 수 상한: {chosen.max_length}자",
+            data_block("application", form_text),
+            "지원자가 대화에서 한 말:\n" + spoken,
+        ]
+    )
+    for attempt in range(2):
+        draft = await llm.structured(Draft, agent="intake.draft", system=_DRAFT_SYSTEM, user=user)
+        text = _cut(draft.text, chosen.max_length)
+        unknown = _unknown_facts(text, facts)
+        if (
+            text
+            and not unknown
+            and allowed(work, text)
+            and sheet.apply([IntakeOp(op="setAnswer", question_id=chosen.id, text=text)])
+        ):
+            work.note("답 초안을 썼어요. 직접 다듬어 주세요.")
+            return "답 초안을 넣었다."
+        if attempt == 0:
+            user += "\n\n지원서와 지원자 말에 없는 사실을 쓰지 마라: " + ", ".join(unknown or ["개인 정보"])
+    work.note("지원서와 말씀하신 내용에 없는 사실이 들어가서 초안을 쓰지 않았어요. 넣을 내용을 더 알려 주세요.")
+    return "초안을 쓰지 못했다."
+
+
+def ask_back(work: Work, *, missing: Missing, card: str) -> str:
+    """무엇을 모르는지(missing)로 되묻는 질문을 쌓는다. 질문과 버튼 글은 코드가 쓴다. 같은 부탁에 MAX_ASKS번까지다."""
+    if any(question.kind == "CLARIFY" for question in work.questions):
+        return "이미 되물었다."
+    if work.tries >= MAX_ASKS:
+        work.note(GIVE_UP_REPLY)
+        return "더 묻지 않는다. 지원자에게 직접 고치는 방법을 알렸다."
+    text = _ASKS.get(missing, "")
+    options: list[Option] = []
+    if missing == "target":
+        text, options = _targets(work, card)
+    work.questions.append(
+        Waiting(
+            id="",
+            kind="CLARIFY",
+            text=text,
+            options=options,
+            request=work.message,
+            hints=work.hints,
+            tries=work.tries + 1,
+        )
+    )
+    return "지원자에게 되물었다. 답을 받으면 다시 처리한다."
+
+
+def _targets(work: Work, card: str) -> tuple[str, list[Option]]:
+    """대상을 고르는 버튼. card가 줄이 있는 카드면 그 줄, 아니면 카드들."""
+    data = work.sheet.slots.model_dump()
+    found = _card(work, card)
+    if found is not None and found[1].get("lines"):
+        key, chosen = found
+        owner = f"{card_name(key, chosen)} {CARD_WORDS[key]}"
+        options = [
+            Option(
+                label=_short(line["text"]), hint=f"{chosen['id']}.{line['id']} ({owner}의 줄 '{_short(line['text'])}')"
+            )
+            for line in chosen["lines"][:MAX_BUTTONS]
+        ]
+        return f"{owner}의 어느 줄을 말씀하시는 건가요?", options
+    options = [
+        Option(
+            label=f"{card_name(key, item)} {CARD_WORDS[key]}",
+            hint=f"{item['id']} ({card_name(key, item)} {CARD_WORDS[key]})",
+        )
+        for key, item in cards(data)
+    ][:MAX_BUTTONS]
+    if not options:
+        return "어느 칸을 말씀하시는 건가요? 직접 적어 주세요.", []
+    return "어느 카드를 말씀하시는 건가요?", options
+
+
+def _card(work: Work, card_id: str | None) -> tuple[str, dict[str, Any]] | None:
+    if not card_id:
+        return None
+    return next(((key, card) for key, card in cards(work.sheet.slots.model_dump()) if card["id"] == card_id), None)
+
+
+def _from_message(work: Work, value: str | None) -> str | None:
+    """지원자 글에 있는 값만. 공백을 하나로 줄인다."""
+    clean = " ".join((value or "").split())
+    return clean if clean and contains(work.message, clean) else None
+
+
+def _optional(work: Work, value: str | None) -> str | None:
+    found = _from_message(work, value)
+    return found if found and allowed(work, found) else None
+
+
+def _line_places(work: Work, card_id: str | None, refs: list[str]) -> list[tuple[str, str]]:
+    """(카드, 줄) 가운데 줄 번호나 글이 맞는 줄."""
     found: list[tuple[str, str]] = []
-    for _, card in cards(data):
+    for _, card in cards(work.sheet.slots.model_dump()):
         if card_id and card["id"] != card_id:
             continue
         found += [
             (card["id"], line["id"])
             for line in card.get("lines", [])
-            if any(contains(line["text"], text) or line["id"] == text for text in texts)
+            if any(line["id"] == ref or contains(line["text"], ref) for ref in refs)
         ]
     return found
-
-
-def _move(request: Request, plan: Plan) -> Outcome:
-    places = _line_places(request, plan.card, plan.lines) if plan.lines else []
-    applied = request.apply([IntakeOp(op="moveLine", card=card, line=line, to=plan.to) for card, line in places])
-    return (
-        Outcome("옮겼어요.", applied.ops)
-        if applied.ops
-        else Outcome("옮길 줄을 찾지 못했어요. 줄을 끌어서 옮겨 주세요.")
-    )
-
-
-def _remove(request: Request, plan: Plan) -> Outcome:
-    if plan.lines:
-        places = _line_places(request, plan.card, plan.lines)
-        applied = request.apply([IntakeOp(op="removeLine", card=card, line=line) for card, line in places])
-        return Outcome("지웠어요.", applied.ops) if applied.ops else Outcome("지울 줄을 찾지 못했어요.")
-    data = request.slots.model_dump()
-    found = next(((key, card) for key, card in cards(data) if card["id"] == plan.card), None)
-    if found is None:
-        return Outcome("지울 카드를 찾지 못했어요.")
-    key, card = found
-    # 카드 하나를 통째로 지우는 것은 한 번 더 묻는다
-    return Outcome(
-        "",
-        choice=Doubt(
-            id="",
-            kind="CHOICE",
-            text=f"{card_name(key, card)} {_object(SECTION_LABELS[KEY_SECTIONS[key]])} 지울까요?",
-            targets=[card["id"]],
-            options=[
-                DoubtOption(label="지워 주세요", ops=[IntakeOp(op="removeCard", card=card["id"])]),
-                DoubtOption(label="그대로 둘게요"),
-            ],
-        ),
-    )
 
 
 def _unknown_facts(text: str, source: str) -> list[str]:
@@ -574,52 +607,8 @@ def _cut(text: str, limit: int) -> str:
     return kept or text[:limit]
 
 
-async def _draft(request: Request, plan: Plan) -> Outcome:
-    questions = request.posting.form.questions
-    number = int(plan.question[1:]) if plan.question and re.fullmatch(r"[Qq]\d+", plan.question) else 0
-    if 1 <= number <= len(questions):
-        question = questions[number - 1]
-    elif len(questions) == 1:
-        question = questions[0]
-    elif questions:
-        return Outcome("어느 문항의 답을 쓸지 알려 주세요.")
-    else:
-        return Outcome("이 공고에는 회사 문항이 없어요.")
-    request.status(DRAFT_STATUS)
-    spoken = "\n".join([*(item["text"] for item in request.history if item["role"] == "applicant"), request.message])
-    facts = summary(request.slots, request.posting, []) + "\n" + spoken
-    user = "\n\n".join(
-        [
-            f"문항: {question.text}\n글자 수 상한: {question.max_length}자",
-            data_block("application", summary(request.slots, request.posting, [])),
-            "지원자가 대화에서 한 말:\n" + spoken,
-        ]
-    )
-    for attempt in range(2):
-        draft = await request.llm.structured(Draft, agent="intake.draft", system=_DRAFT_SYSTEM, user=user)
-        text = _cut(draft.text, question.max_length)
-        unknown = _unknown_facts(text, facts)
-        if text and not unknown and _allowed(request, text):
-            applied = request.apply([IntakeOp(op="setAnswer", question_id=question.id, text=text)])
-            if applied.ops:
-                return Outcome("답 초안을 썼어요. 직접 다듬어 주세요.", applied.ops)
-        if attempt == 0:
-            user += "\n\n지원서와 지원자 말에 없는 사실을 쓰지 마라: " + ", ".join(unknown or ["개인 정보"])
-    return Outcome("지원서와 말씀하신 내용에 없는 사실이 들어가서 초안을 쓰지 않았어요. 넣을 내용을 더 알려 주세요.")
-
-
-def _reply(request: Request, reply: str | None) -> Outcome:
-    text = " ".join((reply or "").split())[:500]
-    data = request.slots.model_dump()
-    empty = [
-        SECTION_LABELS[section.kind]
-        for section in request.posting.form.sections
-        if section.enabled and section.required and not data[SECTION_KEYS[section.kind]]
-    ]
-    notice = f"아직 비어 있는 필수 칸: {', '.join(empty)}" if empty else ""
-    if not text:
-        text = "왼쪽 내용은 눌러서 바로 고치거나 여기에 적어 주세요."
-    return Outcome(f"{text} {notice}".strip() if notice else text)
+def _short(text: str) -> str:
+    return text if len(text) <= 40 else text[:39] + "…"
 
 
 def _object(word: str) -> str:
@@ -627,15 +616,3 @@ def _object(word: str) -> str:
     last = word[-1] if word else ""
     has_final = "가" <= last <= "힣" and (ord(last) - ord("가")) % 28 != 0
     return f"{word}{'을' if has_final else '를'}"
-
-
-def _ref(op: IntakeOp) -> str:
-    if op.line:
-        return f"{op.card}.{op.line}"
-    if op.field in ("start", "end"):
-        return f"{op.card}.period"
-    if op.field:
-        return f"{op.card}.{op.field}"
-    if op.skill:
-        return f"{op.card}.skills"
-    return op.card or ""
