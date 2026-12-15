@@ -54,6 +54,7 @@ from hiremate_ai.agents.intake.types import (
     IntakeSlots,
     IntakeTurnRequest,
     IntakeTurnResult,
+    Language,
     Line,
     Quote,
     ReadDocument,
@@ -67,6 +68,7 @@ FORM = FormSpec(
         FormSection(kind="EDUCATION", enabled=True, required=False, skills=False),
         FormSection(kind="ACTIVITY", enabled=True, required=False, skills=False),
         FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
+        FormSection(kind="LANGUAGE", enabled=True, required=False, skills=False),
     ],
     files="OPTIONAL",
     questions=[CompanyQuestion(id="motive", text="지원 동기를 적어 주세요", max_length=200)],
@@ -498,6 +500,106 @@ async def test_fill_adds_an_activity_card_from_the_message() -> None:
         "2025.06",
     )
     assert [line.text for line in op.activity.lines] == ["주문 API를 만들었어요"]
+
+
+EXAM_SLOTS = SLOTS.model_copy(
+    update={
+        "languages": [
+            Language(id="c7", name="토익", score="800", date="2023.02"),
+            Language(id="c8", name="오픽"),
+        ]
+    }
+)
+
+
+async def test_language_goes_in_with_its_score_and_date() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say(
+        "2025년 3월에 본 토익 900점 추가해 줘",
+        call("add", section="LANGUAGE", name="토익 900", label="900", period="2025년 3월"),
+        DONE,
+    )
+
+    (card,) = chat.slots.languages
+    assert (card.name, card.score, card.date) == ("토익", "900", "2025.03")
+    assert card.source is not None and card.source.kind == "CHAT"
+    assert result.reply == "추가했어요."
+
+    undone = await chat.say("되돌려 줘", call("undo"), DONE)
+    assert [op.op for op in undone.ops] == ["removeCard"]
+    assert chat.slots == SLOTS
+
+
+async def test_language_fills_an_empty_score_and_keeps_another_attempt() -> None:
+    chat = Chat(slots=EXAM_SLOTS)
+    await chat.start()
+
+    await chat.say(
+        "오픽 IH, 토익 900 넣어 줘",
+        [
+            call("add", section="LANGUAGE", name="오픽", label="IH"),
+            call("add", section="LANGUAGE", name="토익", label="900"),
+        ],
+        DONE,
+    )
+
+    assert [(card.name, card.score) for card in chat.slots.languages] == [
+        ("토익", "800"),
+        ("오픽", "IH"),
+        ("토익", "900"),
+    ]
+
+
+async def test_language_score_and_date_change() -> None:
+    chat = Chat(slots=EXAM_SLOTS)
+    await chat.start()
+
+    await chat.say(
+        "토익 점수를 850으로, 시기를 2023.05로 바꿔 줘",
+        [
+            call("change", card="c7", field="score", value="850"),
+            call("change", card="c7", field="start", value="2023.05"),
+        ],
+        DONE,
+    )
+    assert (chat.slots.languages[0].score, chat.slots.languages[0].date) == ("850", "2023.05")
+
+    await chat.say("850을 870으로 바꿔 줘", call("change", find="850", value="870"), DONE)
+    assert chat.slots.languages[0].score == "870"
+
+    wrong = await chat.say("토익 점수 올려 줘", call("change", card="c7", field="score", value="990"), DONE)
+    assert wrong.ops == []
+
+
+async def test_language_goes_to_certificates_when_the_posting_has_no_language_slot() -> None:
+    sections = [
+        section.model_copy(update={"enabled": False}) if section.kind == "LANGUAGE" else section
+        for section in FORM.sections
+    ]
+    form = FORM.model_copy(update={"sections": sections})
+    chat = Chat(posting=POSTING.model_copy(update={"form": form}))
+    await chat.start()
+
+    await chat.say(
+        "오픽 등급은 IH이고 2025년 3월에 땄어요",
+        call("add", section="LANGUAGE", name="오픽", label="IH", period="2025년 3월"),
+        DONE,
+    )
+
+    assert chat.slots.languages == []
+    assert [(card.name, card.date) for card in chat.slots.certificates] == [("오픽 IH", "2025.03")]
+    assert "자격 (어학 시험 포함" in chat.llm.calls[0].user
+
+
+async def test_removing_one_attempt_names_its_score() -> None:
+    chat = Chat(slots=EXAM_SLOTS)
+    await chat.start()
+
+    result = await chat.say("토익 지워 줘", call("remove", card="c7"), DONE)
+
+    assert result.question is not None and result.question.text == "토익 800 어학을 지울까요?"
 
 
 async def test_text_that_fits_no_slot_asks_where_to_put_it() -> None:

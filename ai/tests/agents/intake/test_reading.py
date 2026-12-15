@@ -30,7 +30,9 @@ from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, 
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
 
-def form(*, skills: bool = True, project: bool = True, activity: bool = True, certificate: bool = True, language: bool = True) -> FormSpec:
+def form(
+    *, skills: bool = True, project: bool = True, activity: bool = True, certificate: bool = True, language: bool = True
+) -> FormSpec:
     return FormSpec(
         sections=[
             FormSection(kind="CAREER", enabled=True, required=True, skills=False),
@@ -613,7 +615,9 @@ LANGUAGE_BLOCKS = (
 
 
 def language_fill(*languages: LanguageFill) -> Fill:
-    return Fill(certificates=[CertificateFill(name="정보처리기사", date="2024.06", blocks=[1])], languages=list(languages))
+    return Fill(
+        certificates=[CertificateFill(name="정보처리기사", date="2024.06", blocks=[1])], languages=list(languages)
+    )
 
 
 async def test_languages_keep_scores_and_each_attempt(monkeypatch: pytest.MonkeyPatch) -> None:

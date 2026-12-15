@@ -91,7 +91,8 @@ async def change(
     """지원서에 있는 값을 고친다.
 
     글을 바꾸면 find와 value를 쓴다. 카드의 칸을 채우거나 바꾸면 card, field, value를 쓴다.
-    field: name 이름, role 직무, where 소속, major 전공, degree 학위, start 시작, end 끝, current 지금 하는 중,
+    field: name 이름, role 직무, where 소속, major 전공, degree 학위,
+    score 어학 점수나 등급, start 시작이나 취득 시기, end 끝, current 지금 하는 중,
     skill 기술 더하기, line 한 일 더하기.
     """
     return handlers.change(runtime.context, find=find, value=value, card=card, field=field)
@@ -101,8 +102,10 @@ async def change(
 async def add(
     runtime: ToolRuntime[Work],
     section: SectionKind | None = None,
-    name: Annotated[str, Field(description="회사, 프로젝트, 학교, 과정이나 활동, 자격 이름")] = "",
-    label: Annotated[str, Field(description="경력은 직무, 프로젝트는 소속, 학력은 전공, 활동은 기관")] = "",
+    name: Annotated[str, Field(description="회사, 프로젝트, 학교, 과정이나 활동, 자격, 어학 시험 이름")] = "",
+    label: Annotated[
+        str, Field(description="경력은 직무, 프로젝트는 소속, 학력은 전공, 활동은 기관, 어학은 점수나 등급")
+    ] = "",
     degree: Annotated[str, Field(description="학력의 학위나 과정")] = "",
     period: Annotated[str, Field(description="기간. 지원자 글 그대로")] = "",
     lines: Annotated[Texts, Field(description="한 일. 지원자 글의 사실만 짧은 문장으로")] = None,
@@ -402,10 +405,12 @@ def _spoken(work: Work, text: str) -> str:
 
 def _prompt(work: Work) -> str:
     form = work.posting.form
+    marks = {
+        "PROJECT": " (기술 칸 있음)" if form.skills() else "",
+        "CERTIFICATE": "" if form.enabled("LANGUAGE") else " (어학 시험 포함. 어학 시험은 section을 LANGUAGE로 쓴다)",
+    }
     sections = [
-        SECTION_LABELS[section.kind] + (" (기술 칸 있음)" if section.kind == "PROJECT" and section.skills else "")
-        for section in form.sections
-        if section.enabled
+        SECTION_LABELS[section.kind] + marks.get(section.kind, "") for section in form.sections if section.enabled
     ]
     history = "\n".join(
         f"{'지원자' if item['role'] == 'applicant' else '도우미'}: {item['text']}" for item in work.history

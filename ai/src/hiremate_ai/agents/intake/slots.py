@@ -123,7 +123,8 @@ def new_id(used: set[str], prefix: str) -> str:
 
 
 def card_label(key: str, card: dict[str, Any]) -> str:
-    return str(card.get(NAME_FIELDS[key]) or "")
+    """카드를 부르는 이름. 어학은 같은 시험의 카드가 여럿일 수 있어 점수를 붙인다."""
+    return exam_line(str(card.get(NAME_FIELDS[key]) or ""), card.get("score"))
 
 
 def apply_ops(slots: IntakeSlots, answers: list[IntakeAnswer], ops: list[IntakeOp], form: FormSpec) -> Applied:
