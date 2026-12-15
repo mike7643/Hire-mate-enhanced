@@ -267,9 +267,25 @@ async def test_spacing_only_rewrite_is_kept(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 async def test_rewrite_with_changed_words_falls_back_to_source(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("R edis 기반 세션 분리", None))
-    assert await card_lines(file, LineFill(blocks=[2], text="Redis 기반 세션 통합")) == ["R edis 기반 세션 분리"]
-    assert await card_lines(file, LineFill(blocks=[2], text="redis 기반 세션 분리")) == ["R edis 기반 세션 분리"]
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("Redis 기반 세 션 분리", None))
+    assert await card_lines(file, LineFill(blocks=[2], text="Redis 기반 세션 통합")) == ["Redis 기반 세 션 분리"]
+    assert await card_lines(file, LineFill(blocks=[2], text="redis 기반 세션 분리")) == ["Redis 기반 세 션 분리"]
+
+
+async def test_split_capital_word_is_joined_without_rewrite(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("R edis 기반 재고 캐시 분리, R edisson 잠금 적용", None))
+    assert await card_lines(file, LineFill(blocks=[2])) == ["Redis 기반 재고 캐시 분리, Redisson 잠금 적용"]
+
+
+async def test_english_words_after_a_or_i_stay_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("A rest API 문서와 I am 소개 문구", None))
+    assert await card_lines(file, LineFill(blocks=[2])) == ["A rest API 문서와 I am 소개 문구"]
+
+
+async def test_leading_subheading_block_is_dropped_from_joined_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("쪽 글", None), ("작업 내용", None), ("Redis 기반 재고 캐시 분리", None))
+    assert await card_lines(file, LineFill(blocks=[2, 3])) == ["Redis 기반 재고 캐시 분리"]
+    assert await card_lines(file, LineFill(blocks=[2])) == []
 
 
 async def test_adjacent_blocks_join_into_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
