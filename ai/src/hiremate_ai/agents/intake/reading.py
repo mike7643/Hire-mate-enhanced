@@ -201,6 +201,8 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 {UNTRUSTED_RULE}"""
 
 _RANGE = re.compile(r"[~\-–—]")
+# 2025-08, 2025-08-15처럼 날짜 안의 줄표는 기간 표시가 아니다. 날짜를 지운 뒤에 기간 표시를 찾는다
+_HYPHEN_DATE = re.compile(r"\d{4}-\d{1,2}(?:-\d{1,2})?(?!\d)")
 
 _SECTION_NAMES = {
     "CAREER": "careers",
@@ -636,7 +638,12 @@ class _Builder:
         self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
         # 수상일처럼 날짜 하나만 적힌 항목은 그 달에 끝난 것이다. 물결표나 줄표가 있으면 아직 진행 중이다
         raw = " ".join((fill.period or "").split())
-        if card.get("start") and not card.get("end") and not card.get("current") and not _RANGE.search(raw):
+        if (
+            card.get("start")
+            and not card.get("end")
+            and not card.get("current")
+            and not _RANGE.search(_HYPHEN_DATE.sub("", raw))
+        ):
             card["end"] = card["start"]
         self._lines("activities", document, card, fill.lines, blocks)
         self._unsure(card, fill.unsure, blocks, text)
