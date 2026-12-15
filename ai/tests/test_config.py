@@ -38,6 +38,17 @@ def test_local_profile_preserves_openai_key_but_does_not_use_it() -> None:
     assert config.openai_api_key.get_secret_value() == "example-key"
 
 
+def test_local_profile_turns_reasoning_off_when_left_blank(monkeypatch: pytest.MonkeyPatch) -> None:
+    # .env.example을 그대로 복사하면 빈 값이 들어온다
+    monkeypatch.setenv("LLM_REASONING_EFFORT", "")
+    assert Settings(_env_file=None, llm_profile="local").llm_reasoning_effort == "none"
+    assert Settings(_env_file=None, llm_profile="custom").llm_reasoning_effort is None
+
+
+def test_local_profile_keeps_a_chosen_reasoning_effort() -> None:
+    assert Settings(_env_file=None, llm_profile="local", llm_reasoning_effort="low").llm_reasoning_effort == "low"
+
+
 def test_local_profile_rejects_non_gemma_model() -> None:
     with pytest.raises(ValidationError, match="LOCAL_LLM_MODEL.*Gemma 4"):
         Settings(_env_file=None, llm_profile="local", local_llm_model="qwen3.5:9b-q4_K_M")
