@@ -627,7 +627,7 @@ export function StructuredApplicationForm({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                경력 · 프로젝트 · 학력 · 자격 칸을 파일 내용으로 바꿀까요?
+                경력, 프로젝트, 학력, 교육 및 활동, 자격 칸을 파일 내용으로 바꿀까요?
               </AlertDialogTitle>
               <AlertDialogDescription>
                 지금 칸에 적힌 내용은 지워지고, 회사 문항 답은 그대로 남아요.

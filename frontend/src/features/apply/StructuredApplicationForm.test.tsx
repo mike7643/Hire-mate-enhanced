@@ -631,7 +631,9 @@ describe('올린 파일 읽기와 확인 대화', () => {
 
     const dialog = await screen.findByRole('alertdialog')
     expect(
-      within(dialog).getByText('경력 · 프로젝트 · 학력 · 자격 칸을 파일 내용으로 바꿀까요?'),
+      within(dialog).getByText(
+        '경력, 프로젝트, 학력, 교육 및 활동, 자격 칸을 파일 내용으로 바꿀까요?',
+      ),
     ).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))
 
