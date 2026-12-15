@@ -14,7 +14,15 @@ from hiremate_ai.agents.intake.reading import (
     read_files,
     split_line,
 )
-from hiremate_ai.agents.intake.types import FileType, FormSection, FormSpec, IntakeFile, IntakeReadRequest
+from hiremate_ai.agents.intake.types import (
+    FilePage,
+    FileText,
+    FileType,
+    FormSection,
+    FormSpec,
+    IntakeFile,
+    IntakeReadRequest,
+)
 from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, NormalizedDocument, PdfPage
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
@@ -589,3 +597,19 @@ async def test_system_prompt_names_activities_by_content(monkeypatch: pytest.Mon
     assert "항목 내용으로 고른다" in system
     assert "activities:" in system
     assert "careers, projects, activities, certificates" in system
+
+
+async def test_reading_keeps_the_page_texts_but_not_the_pdf() -> None:
+    portfolio = PORTFOLIO.model_copy(
+        update={"pages": [*PORTFOLIO.pages, PdfPage(number=3, text="  ")], "content": b"%PDF-1.7"}
+    )
+
+    reading = await read_application_files(FakeLlm(Fill()), request(portfolio), markdown=None)
+
+    assert reading.texts == [
+        FileText(
+            type="PORTFOLIO",
+            pages=[FilePage(number=1, text="포트폴리오"), FilePage(number=2, text=PORTFOLIO.pages[1].text)],
+        )
+    ]
+    assert "content" not in reading.model_dump_json()

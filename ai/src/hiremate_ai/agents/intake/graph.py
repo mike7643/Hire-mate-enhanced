@@ -30,11 +30,12 @@ from hiremate_ai.agents.intake.assistant import assist
 from hiremate_ai.agents.intake.dates import parse_month
 from hiremate_ai.agents.intake.edits import fix
 from hiremate_ai.agents.intake.handlers import Work, allowed_text
-from hiremate_ai.agents.intake.slots import contains
+from hiremate_ai.agents.intake.slots import contains, new_id, used_ids
 from hiremate_ai.agents.intake.types import (
     CHAT_KINDS,
     FILE_LABELS,
     Edit,
+    FileText,
     IntakeInput,
     IntakeOp,
     IntakePosting,
@@ -50,9 +51,9 @@ from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 
 logger = logging.getLogger(__name__)
 
-MODEL_CALLS = 10
-"""턴 하나의 모델 호출 예산. 답 해석 1, 루프 4(도구 세 번과 마지막 답), 오타 찾기 1, 답 초안 2(다시 쓰기 포함)에
-형식 오류 다시 묻기 몫 2를 더했다."""
+MODEL_CALLS = 12
+"""턴 하나의 모델 호출 예산. 답 해석 1, 루프 5(assistant.LOOP_CALLS), 오타 찾기 1, 답 초안 2(다시 쓰기 포함),
+파일 찾기 1에 형식 오류 다시 묻기 몫 2를 더했다."""
 MAX_TURNS = 60
 IDLE_SECONDS = 3 * 60 * 60
 MAX_SESSIONS = 1000
@@ -65,6 +66,7 @@ EDITS_HELP_REPLY = "어떤 수정안을 고칠지 알아듣지 못했어요. '1,
 NO_QUESTION_REPLY = "지금은 고를 질문이 없어요. 바꿀 내용을 적어 주세요."
 DONE_REPLY = "여쭤볼 것은 다 여쭤봤어요. 더 고칠 곳은 눌러서 바로 고치거나 여기에 적어 주세요."
 GONE_REPLY = "그사이 글이 바뀐 곳은 고치지 않고 뺐어요."
+NOT_APPLIED_REPLY = "고르신 것을 넣지 못했어요. 그사이 왼쪽 내용이 바뀌었으면 직접 고쳐 주세요."
 OK_REPLY = "알겠어요."
 ANSWER_STATUS = "답을 확인하고 있어요"
 
@@ -82,6 +84,8 @@ class TurnContext:
     budget: ModelCallBudget
     status: Callable[[str], None]
     changes: list[list[Step]] = field(default_factory=list)
+    texts: list[FileText] = field(default_factory=list)
+    """읽어 둔 파일의 쪽별 글. 실행 context로만 쓰고 체크포인트에 넣지 않는다."""
     replies: list[str] = field(default_factory=list)
     resolved: list[str] = field(default_factory=list)
 
@@ -132,7 +136,9 @@ _INTERPRET_SYSTEM = f"""너는 지원서 확인 질문에 지원자가 글로 �
 _EDITS_SYSTEM = f"""너는 오타 수정안 목록을 보고 지원자가 글로 한 답을 해석한다.
 - 고칠 번호를 말하면 pick과 numbers를 쓴다. "3번 빼고 다"면 3번을 뺀 모든 번호다. "다"나 "모두"면 모든 번호다.
 - 어떤 번호를 다른 글로 고쳐 달라고 하면 pick과 changes에 그 번호와 글을 지원자 글 그대로 쓴다.
-- 그만 보겠다고 하면 stop이다. 수정안과 상관없는 다른 부탁이면 other다. 알 수 없으면 unclear다.
+- 그만 보겠다고 하면 stop이다.
+- 수정안을 고르는 말이 아니면 other다. "되돌려 줘", 다른 칸을 고쳐 달라는 말, 질문은 모두 other다.
+- 수정안을 고르려는 말인데 어느 번호인지 알 수 없을 때만 unclear다.
 
 {UNTRUSTED_RULE}"""
 
@@ -228,10 +234,15 @@ async def _ask(state: IntakeState, runtime: Runtime[TurnContext]) -> Command[Lit
             context.replies.append(WRONG_NUMBER_REPLY)
             return Command(goto="ask")
         picked = [item.options[number - 1] for number in sorted(set(numbers))]
-        applied = context.apply([op for option in picked for op in option.ops])
+        applied = context.apply(_fresh(context.sheet, [op for option in picked for op in option.ops]))
         done, gone = _fix_all(context, [(edit, None) for option in picked for edit in option.edits])
-        reply = "고쳤어요." if applied or done else OK_REPLY
-        return _resolve(context, item, rest, asked, choice_reply=f"{reply} {GONE_REPLY}" if gone else reply)
+        if applied or done:
+            reply = _done_reply(applied) + (f" {GONE_REPLY}" if gone else "")
+        elif gone:
+            reply = GONE_REPLY
+        else:
+            reply = NOT_APPLIED_REPLY if any(option.ops for option in picked) else OK_REPLY
+        return _resolve(context, item, rest, asked, choice_reply=reply)
     text = (answer.text or "").strip()
     if item.kind == "CHOICE":
         # 고르지 않고 다른 말을 했다: 되묻기를 접고 그 말을 처리한다
@@ -260,6 +271,31 @@ def _resolve(
     if not any(waiting.get("kind") not in CHAT_KINDS for waiting in rest):
         context.replies.append(DONE_REPLY)
     return Command(goto="ask", update={"doubts": rest, "asked": asked + 1})
+
+
+def _fresh(sheet: Sheet, ops: list[IntakeOp]) -> list[IntakeOp]:
+    """질문을 만든 뒤 화면에서 같은 ID의 줄이 생겼으면 더할 줄에 새 ID를 준다."""
+    used = used_ids(sheet.slots)
+    fresh: list[IntakeOp] = []
+    for op in ops:
+        if op.op == "addLine" and op.line in used:
+            op = op.model_copy(update={"line": new_id(used, "l")})
+        elif op.op == "addLine" and op.line:
+            used.add(op.line)
+        fresh.append(op)
+    return fresh
+
+
+def _done_reply(ops: list[IntakeOp]) -> str:
+    """고른 선택지로 바꾼 것을 알리는 말."""
+    kinds = {op.op for op in ops}
+    if kinds and kinds <= {"removeCard", "removeLine"}:
+        return "지웠어요."
+    if kinds and kinds <= {"addCard", "addLine", "addSkill"}:
+        return "넣었어요."
+    if kinds == {"moveLine"}:
+        return "옮겼어요."
+    return "고쳤어요."
 
 
 def _fix_all(context: TurnContext, picks: list[tuple[Edit, str | None]]) -> tuple[int, int]:
@@ -394,7 +430,11 @@ async def _read_edits(context: TurnContext, item: Waiting, text: str) -> EditsAn
     listed = "\n".join(
         f"{number}. {edit.place}: '{edit.before}' → '{edit.after}'" for number, edit in enumerate(item.edits, 1)
     )
-    user = f"수정안:\n{data_block('edits', listed)}\n\n지원자 글:\n{text}"
+    last = len(item.edits)
+    user = (
+        f"수정안:\n{data_block('edits', listed)}\n\n수정안은 1번부터 {last}번까지 있다. 마지막은 {last}번이다."
+        f"\n\n지원자 글:\n{text}"
+    )
     with using_model_call_budget(context.budget):
         return await context.llm.structured(EditsAnswer, agent="intake.edits", system=_EDITS_SYSTEM, user=user)
 
@@ -411,6 +451,7 @@ async def _request(state: IntakeState, runtime: Runtime[TurnContext]) -> Command
         hints=list(state.get("hints") or []),
         history=history,
         changes=context.changes,
+        texts=context.texts,
         tries=state.get("tries", 0),
     )
     with using_model_call_budget(context.budget):
@@ -462,6 +503,7 @@ async def run_turn(
         budget=new_model_call_budget(MODEL_CALLS),
         status=status,
         changes=list(changes or []),
+        texts=request.texts,
     )
     config: RunnableConfig = {"configurable": {"thread_id": request.session}}
     snapshot = await graph.aget_state(config)

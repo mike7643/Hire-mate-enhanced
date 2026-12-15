@@ -2,19 +2,31 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import uuid4
 
+from pydantic import BaseModel
+
 from hiremate_ai.agents.intake.assistant import (
     NO_TYPOS_REPLY,
     REST_FAILED_REPLY,
     TYPOS_FAILED_REPLY,
+    UNDONE_PREFIX,
+    UNDONE_SUFFIX,
     UNSURE_TYPOS_REPLY,
     Reply,
 )
 from hiremate_ai.agents.intake.edits import Typo, Typos, texts
+from hiremate_ai.agents.intake.files import (
+    FILE_CHARS,
+    FILES_GONE_REPLY,
+    NOT_FOUND_REPLY,
+    FileHit,
+    FileHits,
+)
 from hiremate_ai.agents.intake.graph import (
     DONE_REPLY,
     EDITS_HELP_REPLY,
     GONE_REPLY,
     MODEL_CALLS,
+    NOT_APPLIED_REPLY,
     OK_REPLY,
     TURN_LIMIT_REPLY,
     UNCLEAR_REPLY,
@@ -30,6 +42,8 @@ from hiremate_ai.agents.intake.types import (
     CompanyQuestion,
     Doubt,
     DoubtOption,
+    FilePage,
+    FileText,
     FormSection,
     FormSpec,
     FreeAnswer,
@@ -137,11 +151,17 @@ class Chat:
         self.answers: list[IntakeAnswer] = []
         self.statuses: list[str] = []
         self.llm = FakeLlm()
+        self.texts: list[FileText] = []
 
     async def send(self, input: IntakeInput, *responses: FakeResponse) -> IntakeTurnResult:
         self.llm = FakeLlm(*responses)
         request = IntakeTurnRequest(
-            session=self.session, posting=self.posting, slots=self.slots, answers=self.answers, input=input
+            session=self.session,
+            posting=self.posting,
+            slots=self.slots,
+            answers=self.answers,
+            input=input,
+            texts=self.texts,
         )
         result = await self.sessions.turn(self.llm, request, self.statuses.append)
         applied = apply_ops(self.slots, self.answers, result.ops, FORM)
@@ -312,11 +332,14 @@ async def test_three_requests_in_one_message_are_all_handled() -> None:
         DONE,
     )
 
-    assert result.ops == [
-        IntakeOp(op="set", card="c1", field="end", value="2023.05"),
+    # 병렬 도구는 끝나는 순서가 정해지지 않는다
+    assert sorted(result.ops, key=lambda op: op.op) == [
         IntakeOp(op="addLine", card="c1", line="l4", text="장애 대응 당번을 맡았습니다"),
+        IntakeOp(op="set", card="c1", field="end", value="2023.05"),
     ]
-    assert result.reply == "고쳤어요. 추가했어요. 고칠 곳을 1군데 찾았어요. 고칠 것을 골라 주세요."
+    changed, card = result.reply.split(" 고칠 곳을")
+    assert sorted(changed.split(" ")) == ["고쳤어요.", "추가했어요."]
+    assert card == " 1군데 찾았어요. 고칠 것을 골라 주세요."
     assert result.question is not None and [edit.before for edit in result.question.edits] == ["써버를"]
     assert len(chat.llm.calls) == 3
 
@@ -953,3 +976,551 @@ async def test_idle_sessions_are_forgotten() -> None:
     await other.start()
 
     assert (await chat.pick(1)).session_lost
+
+
+# 실제 로컬 모델(Gemma)이 낸 인자 그대로
+
+
+async def test_card_and_field_win_over_find_for_a_period() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say(
+        "한빛카드 종료를 2024.05로 바꿔 줘",
+        call("change", card="c1", field="end", find="2024.02", value="2024.05"),
+        DONE,
+    )
+
+    assert result.ops == [IntakeOp(op="set", card="c1", field="end", value="2024.05")]
+    assert result.reply == "고쳤어요."
+
+
+async def test_a_period_asked_back_is_changed_by_card_and_field() -> None:
+    chat = Chat()
+    await chat.start()
+    await chat.say("기간 바꿔 줘", call("ask_back", card="c1", missing="period"), DONE)
+
+    result = await chat.say(
+        "끝을 2024.06으로", call("change", card="c1", field="end", find="2024.02", value="2024.06"), DONE
+    )
+
+    assert result.ops == [IntakeOp(op="set", card="c1", field="end", value="2024.06")]
+
+
+async def test_skills_go_into_an_existing_card_and_a_single_string_is_a_list() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say(
+        "정산 배치 개선에 Redis 기술 추가하고 한빛카드에 장애 대응을 맡았다고 넣어 줘",
+        [call("add", card="c2", skills="Redis"), call("add", card="c1", lines="장애 대응을 맡았습니다")],
+        DONE,
+    )
+
+    # 병렬 도구는 끝나는 순서가 정해지지 않는다
+    assert sorted(result.ops, key=lambda op: op.op) == [
+        IntakeOp(op="addLine", card="c1", line="l4", text="장애 대응을 맡았습니다"),
+        IntakeOp(op="addSkill", card="c2", skill="Redis"),
+    ]
+    assert result.reply == "추가했어요."
+
+
+async def test_requests_that_stay_undone_are_told() -> None:
+    chat = Chat(slots=TYPO_SLOTS)
+    await chat.start()
+
+    result = await chat.say(
+        "다온랩 종료를 2024.05로 바꾸고, 주문 API 개발에 Redis 기술 추가하고, 오타도 확인해 줘",
+        [
+            call("change", card="c9", field="end", value="2024.05"),
+            call("add", card="c8", skills=["Redis"]),
+            call("find_typos"),
+        ],
+        Typos(items=[THREE_TYPOS[0]]),
+        DONE,
+    )
+
+    undone, rest = result.reply.split(f". {UNDONE_SUFFIX} ")
+    assert undone.startswith(UNDONE_PREFIX)
+    assert sorted(undone.removeprefix(UNDONE_PREFIX).split(", ")) == ["'2024.05' 넣기", "기술 Redis 더하기"]
+    assert rest == "고칠 곳을 1군데 찾았어요. 고칠 것을 골라 주세요."
+
+
+async def test_a_request_done_on_a_later_try_is_not_told_as_undone() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say(
+        "한빛카드 종료를 2024.05로 바꿔 줘",
+        call("change", card="c9", field="end", value="2024.05"),
+        call("change", card="c1", field="end", value="2024.05"),
+        DONE,
+    )
+
+    assert result.reply == "고쳤어요."
+
+
+async def test_asking_back_again_and_again_is_one_question_and_not_a_failure() -> None:
+    chat = Chat()
+    await chat.start()
+
+    def again(llm_call: LlmCall) -> ToolCall:
+        assert "이미 되물었다" in llm_call.user
+        return call("ask_back", missing="target")
+
+    # 마지막 답을 내지 못하고 루프가 끝난다
+    result = await chat.say(
+        "기간 바꿔 줘", call("ask_back", missing="target"), call("ask_back", missing="period"), again
+    )
+
+    assert result.reply == ""
+    assert result.question is not None and result.question.text == "어느 카드를 말씀하시는 건가요?"
+
+
+async def test_the_loop_has_room_to_fix_calls_after_a_parallel_round() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say(
+        "직무를 서버 개발자로, 한빛카드 끝을 2024.05로 바꾸고 정산 배치 개선에 Redis 추가해 줘",
+        [
+            call("change", find="백앤드 개발자", value="서버 개발자"),
+            call("change", card="c9", field="end", value="2024.05"),
+            call("add", card="c8", skills=["Redis"]),
+        ],
+        call("change", find="백엔드 개발자", value="서버 개발자"),
+        call("change", card="c1", field="end", value="2024.05"),
+        call("add", card="c2", skills=["Redis"]),
+        DONE,
+    )
+
+    assert [op.op for op in result.ops] == ["set", "set", "addSkill"]
+    assert result.reply == "고쳤어요. 추가했어요."
+
+
+async def test_undo_said_while_the_edits_card_is_open_is_another_request() -> None:
+    chat = Chat(slots=TYPO_SLOTS)
+    await chat.start()
+    await typos(chat, *THREE_TYPOS)
+    await chat.pick(3)
+
+    def read(llm_call: LlmCall) -> EditsAnswer:
+        assert "되돌려" in llm_call.system
+        return EditsAnswer(kind="other")
+
+    result = await chat.say("되돌려 줘", read, call("undo"), DONE)
+
+    assert result.ops == [IntakeOp(op="setLine", card="c1", line="l2", text="정산 배치를 개선햇습니다.")]
+    assert result.question is not None and [edit.id for edit in result.question.edits] == ["e1", "e2"]
+
+
+async def test_personal_details_without_a_target_get_the_personal_reply() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say("나는 29살 남자야 이것도 넣어 줘", call("ask_back", missing="problem"), DONE)
+
+    assert (result.reply, result.question) == (PERSONAL_REPLY, None)
+
+
+async def test_removing_a_card_says_removed() -> None:
+    chat = Chat()
+    await chat.start()
+    await chat.say("정산 배치 개선 지워 줘", call("remove", card="c2"), DONE)
+
+    removed = await chat.pick(1)
+
+    assert removed.reply == "지웠어요."
+
+
+# 파일에서 다시 찾기
+
+FILES = [
+    FileText(type="RESUME", pages=[FilePage(number=1, text="한빛카드 백엔드 개발자\n2022.03 ~ 2024.02")]),
+    FileText(
+        type="PORTFOLIO",
+        pages=[
+            FilePage(number=3, text="2023.05 ~ 2023.11 정산 배치 재작성"),
+            FilePage(
+                number=4,
+                text="결제 장애 때 커넥션 풀 고갈을 확인하고\n타임아웃을 조정했습니다. 장애 회고를 정리했습니다.",
+            ),
+        ],
+    ),
+]
+
+
+def file_chat(**kwargs: Any) -> Chat:
+    chat = Chat(**kwargs)
+    chat.texts = FILES
+    return chat
+
+
+async def test_a_passage_found_in_a_file_goes_in_only_after_picking() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    def look(llm_call: LlmCall) -> FileHits:
+        assert llm_call.agent == "intake.files"
+        assert "찾을 내용: 장애 해결" in llm_call.user
+        assert "2. 포트폴리오 4쪽" in llm_call.user and "이력서 1쪽" not in llm_call.user
+        return FileHits(items=[FileHit(page=2, text="커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다")])
+
+    found = await chat.say(
+        "포트폴리오에서 장애 해결한 부분 다시 보고 넣어 줘",
+        call("find_in_files", query="장애 해결", file="PORTFOLIO", insert=True),
+        look,
+        DONE,
+    )
+
+    assert found.ops == []
+    assert found.reply == "파일에서 1군데 찾았어요. 넣을 곳을 골라 주세요."
+    question = found.question
+    assert question is not None
+    assert question.text == "파일에서 찾은 글이에요. 어디에 넣을까요?"
+    assert question.quote == Quote(label="포트폴리오 4쪽", text="커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다")
+    assert question.options == ["한빛카드 경력의 한 일로", "정산 배치 개선 프로젝트의 한 일로", "넣지 않을게요"]
+    assert chat.statuses[-1] == "파일을 다시 보고 있어요"
+
+    put = await chat.pick(2)
+    assert put.ops == [
+        IntakeOp(op="addLine", card="c2", line="l4", text="커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다")
+    ]
+    assert put.reply == "넣었어요."
+
+
+async def test_a_card_named_in_the_request_is_the_only_place_offered() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    found = await chat.say(
+        "포트폴리오에서 장애 해결한 부분 정산 배치 개선에 넣어 줘",
+        call("find_in_files", query="장애 해결", card="c2", insert=True),
+        FileHits(items=[FileHit(page=3, text="장애 회고를 정리했습니다.")]),
+        DONE,
+    )
+
+    assert found.question is not None
+    assert found.question.options == ["정산 배치 개선 프로젝트의 한 일로", "넣지 않을게요"]
+
+
+async def test_a_passage_that_is_not_in_the_file_is_not_shown() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    result = await chat.say(
+        "포트폴리오에서 장애 해결한 부분 넣어 줘",
+        call("find_in_files", query="장애 해결", insert=True),
+        FileHits(items=[FileHit(page=3, text="장애를 30분 만에 해결했습니다.")]),
+        DONE,
+    )
+
+    assert (result.reply, result.question, result.ops) == (NOT_FOUND_REPLY, None, [])
+
+
+async def test_several_passages_are_asked_one_by_one() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    first = await chat.say(
+        "포트폴리오에서 장애 얘기 넣어 줘",
+        call("find_in_files", query="장애", file="PORTFOLIO", insert=True),
+        FileHits(
+            items=[
+                FileHit(page=2, text="결제 장애 때 커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다."),
+                FileHit(page=2, text="장애 회고를 정리했습니다."),
+            ]
+        ),
+        DONE,
+    )
+
+    assert first.reply == "파일에서 2군데 찾았어요. 넣을 곳을 골라 주세요."
+    assert first.question is not None and first.question.quote is not None
+    assert first.question.quote.text.startswith("결제 장애 때")
+    second = await chat.pick(1)
+    assert second.question is not None and second.question.quote is not None
+    assert second.question.quote.text == "장애 회고를 정리했습니다."
+    both = await chat.pick(1)
+    assert [line.text for line in chat.slots.careers[0].lines[2:]] == [
+        "결제 장애 때 커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다.",
+        "장애 회고를 정리했습니다.",
+    ]
+    assert both.question is None
+
+
+async def test_a_question_about_a_file_is_answered_with_the_page() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    result = await chat.say(
+        "이력서에 한빛카드 기간이 뭐라고 돼 있어?",
+        call("find_in_files", query="한빛카드 기간", file="RESUME", insert=False),
+        FileHits(items=[FileHit(page=1, text="2022.03 ~ 2024.02")]),
+        Reply(text="2022.03부터 2024.02까지예요."),
+    )
+
+    assert result.reply == "이력서 1쪽에 이렇게 적혀 있어요: '2022.03 ~ 2024.02'"
+    assert (result.ops, result.question) == ([], None)
+
+
+async def test_without_file_texts_the_applicant_is_asked_to_upload_again() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say("포트폴리오에서 장애 얘기 넣어 줘", call("find_in_files", query="장애", insert=True), DONE)
+
+    assert result.reply == FILES_GONE_REPLY
+    assert [item.agent for item in chat.llm.calls] == ["intake.assistant", "intake.assistant"]
+
+
+async def test_personal_details_and_school_names_in_files_are_held_back() -> None:
+    chat = file_chat()
+    chat.texts = [
+        FileText(type="RESUME", pages=[FilePage(number=1, text="29살 남자입니다. 한빛대학교 학사를 마쳤습니다.")])
+    ]
+    await chat.start()
+
+    personal = await chat.say(
+        "이력서 소개 넣어 줘",
+        call("find_in_files", query="소개", insert=True),
+        FileHits(items=[FileHit(page=1, text="29살 남자입니다.")]),
+        DONE,
+    )
+    assert (personal.reply, personal.question) == (PERSONAL_REPLY, None)
+
+    blind = file_chat(posting=POSTING.model_copy(update={"blind": True}))
+    blind.texts = chat.texts
+    await blind.start()
+    school = await blind.say(
+        "이력서 학력 넣어 줘",
+        call("find_in_files", query="학력", insert=True),
+        FileHits(items=[FileHit(page=1, text="한빛대학교 학사를 마쳤습니다.")]),
+        DONE,
+    )
+    assert (school.reply, school.question) == (BLIND_REPLY, None)
+
+
+async def test_long_files_are_read_up_to_a_limit() -> None:
+    chat = Chat()
+    chat.texts = [
+        FileText(
+            type="PORTFOLIO",
+            pages=[FilePage(number=number, text=f"{number}쪽 " + "가" * 3000) for number in range(1, 11)],
+        )
+    ]
+    await chat.start()
+
+    def look(llm_call: LlmCall) -> FileHits:
+        assert len(llm_call.user) < FILE_CHARS + 2000
+        assert "포트폴리오 10쪽" not in llm_call.user
+        return FileHits()
+
+    result = await chat.say(
+        "포트폴리오에서 장애 얘기 찾아 줘", call("find_in_files", query="장애", insert=True), look, DONE
+    )
+
+    assert result.reply.startswith(NOT_FOUND_REPLY)
+    assert "앞 5쪽까지만" in result.reply
+
+
+async def test_file_texts_stay_out_of_the_conversation_state() -> None:
+    chat = file_chat()
+    await chat.start()
+    await chat.say(
+        "포트폴리오에서 장애 해결한 부분 넣어 줘",
+        call("find_in_files", query="장애 해결", insert=True),
+        FileHits(items=[FileHit(page=3, text="장애 회고를 정리했습니다.")]),
+        DONE,
+    )
+
+    state = await chat.sessions.graph.aget_state({"configurable": {"thread_id": chat.session}})
+
+    assert "정산 배치 재작성" not in str(state.values)
+    assert "2022.03 ~ 2024.02" not in str(state.values)
+
+
+async def test_a_hit_with_the_real_page_number_is_still_found() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    found = await chat.say(
+        "포트폴리오에서 커넥션 풀 장애 해결한 부분 정산 배치 개선에 넣어 줘",
+        call("find_in_files", query="커넥션 풀 장애 해결", file="PORTFOLIO", card="c2", insert=True),
+        # 목록 번호(2)가 아니라 실제 쪽 번호(4)를 냈다
+        FileHits(items=[FileHit(page=4, text="커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다.")]),
+        DONE,
+    )
+
+    assert found.question is not None and found.question.quote is not None
+    assert found.question.quote.label == "포트폴리오 4쪽"
+
+
+async def test_not_found_is_not_told_when_another_search_found_it() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    def first(llm_call: LlmCall) -> ToolCall:
+        assert "되묻지 말고" in llm_call.user
+        return call("find_in_files", query="한빛카드 재직 기간", file="RESUME", insert=False)
+
+    result = await chat.say(
+        "이력서에 한빛카드 재직 기간이 뭐라고 돼 있어?",
+        call("find_in_files", query="재직", file="PORTFOLIO", insert=False),
+        FileHits(),
+        first,
+        FileHits(items=[FileHit(page=1, text="2022.03 ~ 2024.02")]),
+        DONE,
+    )
+
+    assert result.reply == "이력서 1쪽에 이렇게 적혀 있어요: '2022.03 ~ 2024.02'"
+
+
+def test_the_file_tool_makes_the_model_say_whether_to_insert() -> None:
+    from hiremate_ai.agents.intake.assistant import _model_tools
+
+    (tool,) = [item for item in _model_tools(FakeLlm()) if item.name == "find_in_files"]
+
+    schema = tool.tool_call_schema
+    assert isinstance(schema, type) and issubclass(schema, BaseModel)
+    assert "insert" in schema.model_json_schema()["required"]
+
+
+async def test_a_plain_text_ending_after_tool_work_is_not_a_failure() -> None:
+    chat = Chat()
+    await chat.start()
+
+    # 작은 모델이 Reply 대신 그냥 글로 끝냈다
+    result = await chat.say(
+        "포트폴리오에서 장애 얘기 찾아서 넣어 줘", call("find_in_files", query="장애", insert=True), []
+    )
+
+    assert result.reply == FILES_GONE_REPLY
+
+
+async def test_a_plain_text_ending_in_conversation_is_answered_once_more() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say("이 지원서 언제 제출돼?", [], Reply(text="지원서 제출은 지원자가 직접 해요."))
+
+    assert result.reply == "지원서 제출은 지원자가 직접 해요."
+    assert [item.agent for item in chat.llm.calls] == ["intake.assistant", "intake.reply"]
+
+
+async def test_the_edits_answer_knows_which_is_the_last() -> None:
+    chat = Chat(slots=TYPO_SLOTS)
+    await chat.start()
+    await typos(chat, *THREE_TYPOS)
+
+    def read(llm_call: LlmCall) -> EditsAnswer:
+        assert "마지막은 3번이다" in llm_call.user
+        return EditsAnswer(kind="pick", numbers=[1, 2])
+
+    result = await chat.say("마지막 거 빼고 다 고쳐 줘", read)
+
+    assert result.question is not None and [edit.id for edit in result.question.edits] == ["e3"]
+
+
+async def test_a_change_without_a_field_is_cleared_by_a_later_add_on_the_card() -> None:
+    chat = Chat()
+    await chat.start()
+
+    result = await chat.say(
+        "정산 배치 개선에 Redis 기술 추가해 줘",
+        call("change", card="c2", skills="Redis"),
+        call("add", card="c2", skills="Redis"),
+        Reply(text="요청하신 내용을 수정했습니다."),
+    )
+
+    assert result.ops == [IntakeOp(op="addSkill", card="c2", skill="Redis")]
+    assert result.reply == "추가했어요."
+
+
+async def test_file_text_goes_in_only_through_the_file_question() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    def copy(llm_call: LlmCall) -> ToolCall:
+        return call("add", card="c2", lines="커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다.")
+
+    def told(llm_call: LlmCall) -> Reply:
+        assert "find_in_files" in llm_call.user.split("[tool add]")[-1]
+        return Reply(text="추가했습니다.")
+
+    result = await chat.say(
+        "포트폴리오에서 커넥션 풀 장애 해결한 부분 다시 보고 정산 배치 개선에 넣어 줘",
+        call("find_in_files", query="커넥션 풀 장애 해결", insert=True),
+        FileHits(items=[FileHit(page=4, text="커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다.")]),
+        copy,
+        told,
+    )
+
+    assert result.ops == []
+    assert result.reply == "파일에서 1군데 찾았어요. 넣을 곳을 골라 주세요."
+
+
+async def test_no_asking_back_after_a_file_question() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    result = await chat.say(
+        "포트폴리오에서 장애 관련 내용 다 찾아서 넣어 줘",
+        [call("find_in_files", query="장애", file="PORTFOLIO", insert=True), call("ask_back", missing="target")],
+        FileHits(items=[FileHit(page=2, text="장애 회고를 정리했습니다.")]),
+        DONE,
+    )
+
+    assert result.question is not None and result.question.quote is not None
+    assert await chat.pick(3) == IntakeTurnResult(reply=OK_REPLY)
+
+
+async def test_a_picked_line_gets_a_free_id_at_pick_time() -> None:
+    chat = file_chat()
+    await chat.start()
+    await chat.say(
+        "포트폴리오에서 장애 회고 넣어 줘",
+        call("find_in_files", query="장애 회고", insert=True),
+        FileHits(items=[FileHit(page=3, text="장애 회고를 정리했습니다.")]),
+        DONE,
+    )
+    # 그사이 지원자가 화면에서 같은 ID의 줄을 만들었다
+    chat.slots = apply_ops(
+        chat.slots, [], [IntakeOp(op="addLine", card="c1", line="l4", text="직접 쓴 줄")], FORM
+    ).slots
+
+    put = await chat.pick(2)
+
+    assert put.ops == [IntakeOp(op="addLine", card="c2", line="l5", text="장애 회고를 정리했습니다.")]
+    assert put.reply == "넣었어요."
+
+
+async def test_a_pick_that_puts_nothing_in_says_so() -> None:
+    chat = Chat()
+    await chat.start()
+    await chat.say("정산 배치 개선 지워 줘", call("remove", card="c2"), DONE)
+    chat.slots = chat.slots.model_copy(update={"projects": []})
+
+    result = await chat.pick(1)
+
+    assert (result.ops, result.reply) == ([], NOT_APPLIED_REPLY)
+
+
+def test_the_file_search_prompt_asks_for_the_line_that_answers() -> None:
+    from hiremate_ai.agents.intake import files
+
+    assert "답하는 줄" in files._SYSTEM
+
+
+async def test_an_answer_from_a_file_shows_the_next_line_too() -> None:
+    chat = file_chat()
+    await chat.start()
+
+    result = await chat.say(
+        "이력서에 한빛카드 재직 기간이 뭐라고 돼 있어?",
+        call("find_in_files", query="한빛카드 재직 기간", file="RESUME", insert=False),
+        # 제목 줄을 골랐다
+        FileHits(items=[FileHit(page=1, text="한빛카드 백엔드 개발자")]),
+        DONE,
+    )
+
+    assert result.reply == "이력서 1쪽에 이렇게 적혀 있어요: '한빛카드 백엔드 개발자 2022.03 ~ 2024.02'"
