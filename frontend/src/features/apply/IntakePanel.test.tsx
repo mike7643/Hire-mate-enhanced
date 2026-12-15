@@ -99,6 +99,20 @@ describe('수정안 카드', () => {
     expect(given.onPick).not.toHaveBeenCalled()
   })
 
+  it('질문이 오면 대화 아래의 카드가 화면 밖에 남지 않게 입력창까지 스크롤한다', () => {
+    const seen: (string | null)[] = []
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.getAttribute('aria-label'))
+    }
+    const given = props(null)
+    const { rerender } = render(<IntakePanel {...given} />)
+    expect(seen).not.toContain('AI 확인 입력')
+
+    rerender(<IntakePanel {...given} question={card([E1])} />)
+
+    expect(seen.at(-1)).toBe('AI 확인 입력')
+  })
+
   it('같은 ID의 카드가 항목만 줄어 다시 오면 남은 항목에 번호를 다시 매기고 아래로 스크롤한다', () => {
     const given = props(card([E1, E2, E3]))
     const { rerender } = render(<IntakePanel {...given} />)

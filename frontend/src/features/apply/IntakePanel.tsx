@@ -45,10 +45,13 @@ export function IntakePanel({
   useAutoHeight(input, text)
   const bottom = useRef<HTMLDivElement>(null)
   const locked = pending || reading !== null
+  const asking = question !== null && !pending
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length, pending, question?.id])
+    // 좁은 화면에서는 페이지째 스크롤되어 대화 아래의 질문 카드가 화면 밖에 남는다. 카드 밑 입력창까지 보인다
+    if (asking) input.current?.scrollIntoView({ block: 'nearest' })
+  }, [messages.length, pending, asking, question?.id])
 
   const send = (message: string) => {
     const trimmed = message.trim()
