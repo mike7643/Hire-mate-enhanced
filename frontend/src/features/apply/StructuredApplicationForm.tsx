@@ -76,14 +76,19 @@ type FileField = 'resume' | 'portfolio'
 const FILE_KINDS = { resume: 'RESUME', portfolio: 'PORTFOLIO' } as const
 type FileKind = (typeof FILE_KINDS)[FileField]
 
-/** 대화를 처음 열 때 입력창에 넣어 볼 수 있는 글. 누르면 입력창에 들어가고 보내지는 않는다 */
-function examples(spec: ApplicationFormSpec): string[] {
+/**
+ * 대화를 처음 열 때 입력창에 넣어 볼 수 있는 글. 누르면 입력창에 들어가고 보내지는 않는다.
+ * 읽은 파일(searchable)이 있으면 그 파일에서 다시 찾는 글을 먼저 두고, 빈 칸부터 적는 글은 뺀다(칸이 이미 채워져 있다)
+ */
+function examples(spec: ApplicationFormSpec, searchable: FileField | null): string[] {
   const on = (kind: SectionKind) =>
     spec.sections.some((section) => section.kind === kind && section.enabled)
+  const file = searchable === 'portfolio' ? '포트폴리오' : '이력서'
   return [
+    searchable ? `${file}에서 ○○ 부분 다시 찾아 줘` : null,
     on('CAREER') ? '○○에서 2023.03부터 백엔드 개발을 하고 있어요' : null,
     on('PROJECT') ? '○○ 프로젝트를 2024.01부터 2024.06까지 4명이 함께 했어요' : null,
-    on('CAREER') && on('PROJECT') ? '경력이 없어요. 프로젝트부터 적을게요' : null,
+    !searchable && on('CAREER') && on('PROJECT') ? '경력이 없어요. 프로젝트부터 적을게요' : null,
     spec.questions.length > 0 ? '1번 문항 초안 써 줘' : null,
     '오타 확인해 줘',
   ].filter((example): example is string => example !== null)
@@ -132,7 +137,12 @@ export function StructuredApplicationForm({
   const [serverError, setServerError] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
   const [readingKey, setReadingKey] = useState(0)
-  const [reading, setReading] = useState<{ id: string; submitUntil: string | null } | null>(null)
+  // 끝난 읽기. read는 그 읽기에서 글을 읽은 파일이다
+  const [reading, setReading] = useState<{
+    id: string
+    submitUntil: string | null
+    read: FileKind[]
+  } | null>(null)
   const [replacing, setReplacing] = useState<{ id: string; slots: IntakeSlots } | null>(null)
   const form = useForm<StructuredValues>({
     resolver: zodResolver(structuredSchema(spec, originals)),
@@ -228,7 +238,11 @@ export function StructuredApplicationForm({
           intake.notify(READ_FAILED)
           return
         }
-        setReading({ id: readingId, submitUntil: read.submitUntil })
+        setReading({
+          id: readingId,
+          submitUntil: read.submitUntil,
+          read: read.documents.filter((document) => document.read).map((document) => document.type),
+        })
         if (filled) {
           setReplacing({ id: readingId, slots: read.slots })
           return
@@ -260,6 +274,11 @@ export function StructuredApplicationForm({
     if (!originals?.[field]) dropFileCards(form, FILE_KINDS[field])
   }
   const picked = Boolean(values.resume || values.portfolio)
+  // 파일에서 다시 찾을 수 있는 파일. 읽기가 끝났고 아직 올려 둔 파일이다 (포트폴리오를 먼저 고른다)
+  const searchable =
+    (['portfolio', 'resume'] as const).find(
+      (field) => values[field] && reading?.read.includes(FILE_KINDS[field]),
+    ) ?? null
   const alreadyRead =
     readFiles !== null &&
     readFiles.resume === (values.resume ?? null) &&
@@ -511,7 +530,7 @@ export function StructuredApplicationForm({
       pending={intake.pending}
       steps={intake.steps}
       reading={readingNow ? readingKey : null}
-      examples={examples(spec)}
+      examples={examples(spec, searchable)}
       onSend={intake.say}
       onPick={intake.pick}
       onFix={intake.fix}
