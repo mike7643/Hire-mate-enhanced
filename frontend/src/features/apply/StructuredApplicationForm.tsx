@@ -769,16 +769,19 @@ function ReadButton({
       {ready && (
         <span
           aria-hidden
-          className="absolute inset-0 animate-ping rounded-md bg-ai/30 [animation-duration:1.8s] motion-reduce:hidden"
+          className="absolute inset-0 animate-ping rounded-lg bg-ai/30 [animation-duration:1.8s] motion-reduce:hidden"
         />
       )}
       <Button
         type="button"
         variant={filled ? 'default' : 'outline'}
-        size="sm"
+        size="lg"
         disabled={!ready}
         onClick={onClick}
-        className={cn('relative', filled && 'bg-ai text-white hover:bg-ai/90 disabled:opacity-80')}
+        className={cn(
+          "relative h-11 rounded-lg px-6 text-base font-semibold [&_svg:not([class*='size-'])]:size-5",
+          filled && 'bg-ai text-white hover:bg-ai/90 disabled:opacity-80',
+        )}
       >
         {reading ? <LoaderCircle className="animate-spin" aria-hidden /> : <Sparkles aria-hidden />}
         {reading ? '읽는 중…' : '파일 읽기'}
