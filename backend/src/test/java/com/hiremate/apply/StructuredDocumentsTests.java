@@ -20,7 +20,7 @@ class StructuredDocumentsTests {
                 new Career("한빛정보시스템", "백엔드 개발", "2021.03", "2023.02",
                         List.of("주문 · 결제 서버 개발과 운영", "결제 API 응답 시간을 820ms에서 490ms로 줄임"), null),
                 new Career("다온커머스", "서버 개발", "2023.03", null, List.of(), null)),
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         UUID id = UUID.randomUUID();
 
         var resume = StructuredDocuments.resume(id, content, ApplicationFormSpec.defaults()).orElseThrow();
@@ -42,7 +42,7 @@ class StructuredDocumentsTests {
         ApplicationContent content = new ApplicationContent(List.of(), List.of(
                 new Project("결제 API 개편", "한빛정보시스템", "2022.09", "2023.06", "",
                         List.of("결제 승인 흐름을 Kafka 기반 비동기 구조로 개편"), List.of("Java", "Kafka"), null)),
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of());
 
         var portfolio = StructuredDocuments.portfolio(UUID.randomUUID(), content).orElseThrow();
 
@@ -71,7 +71,7 @@ class StructuredDocumentsTests {
                                 new CardSource(CardSource.Kind.CHAT, List.of())),
                         new Project("개인 블로그", null, null, null, null, List.of(), List.of(), null)),
                 List.of(new ApplicationContent.Education("한빛대학교", null, null, null, null, null)),
-                List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of());
 
         assertThat(StructuredDocuments.resume(UUID.randomUUID(), content, ApplicationFormSpec.defaults())
                 .orElseThrow().readingText()).isEqualTo("""
@@ -94,7 +94,7 @@ class StructuredDocumentsTests {
     @Test
     @DisplayName("문항 답은 문항을 제목으로, 답을 문단으로 그린다")
     void rendersAnswers() {
-        ApplicationContent content = new ApplicationContent(List.of(), List.of(), List.of(), List.of(), List.of(),
+        ApplicationContent content = new ApplicationContent(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(new ApplicationContent.Answer("q1", "지원 동기", "결제 도메인에서 일하고 싶습니다.")));
 
         assertThat(StructuredDocuments.coverLetter(UUID.randomUUID(), content).orElseThrow().readingText())
@@ -111,7 +111,7 @@ class StructuredDocumentsTests {
                                 new CardSource(CardSource.Kind.PORTFOLIO, List.of(2))),
                         new Activity("가상 우수상", null, "2025.08", "2025.08", List.of(), null),
                         new Activity("가상 동아리", null, null, null, List.of(), null)),
-                List.of(), List.of());
+                List.of(), List.of(), List.of());
 
         List<String> lines = StructuredDocuments.resume(UUID.randomUUID(), content, ApplicationFormSpec.defaults())
                 .orElseThrow().readingText().lines().toList();

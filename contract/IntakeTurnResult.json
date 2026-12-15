@@ -17,7 +17,8 @@
       "project": null,
       "education": null,
       "activity": null,
-      "certificate": null
+      "certificate": null,
+      "language": null
     },
     {
       "op": "addSkill",
@@ -35,7 +36,8 @@
       "project": null,
       "education": null,
       "activity": null,
-      "certificate": null
+      "certificate": null,
+      "language": null
     },
     {
       "op": "addCard",
@@ -65,7 +67,8 @@
       "project": null,
       "education": null,
       "activity": null,
-      "certificate": null
+      "certificate": null,
+      "language": null
     }
   ],
   "question": {

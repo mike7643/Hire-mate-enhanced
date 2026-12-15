@@ -11,7 +11,7 @@ from pydantic import BeforeValidator, Field, PlainSerializer
 
 from hiremate_ai.contract import ContractModel, PdfPage
 
-SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE"]
+SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE"]
 FileType = Literal["RESUME", "PORTFOLIO"]
 
 SECTION_LABELS: dict[str, str] = {
@@ -20,6 +20,7 @@ SECTION_LABELS: dict[str, str] = {
     "EDUCATION": "학력",
     "ACTIVITY": "교육, 활동",
     "CERTIFICATE": "자격",
+    "LANGUAGE": "어학",
 }
 FILE_LABELS: dict[str, str] = {"RESUME": "이력서", "PORTFOLIO": "포트폴리오"}
 
@@ -121,6 +122,14 @@ class Certificate(ContractModel):
     source: CardSource | None = None
 
 
+class Language(ContractModel):
+    id: str
+    name: str
+    score: str | None = None
+    date: str | None = None
+    source: CardSource | None = None
+
+
 class IntakeSlots(ContractModel):
     """지원서를 쓰는 동안의 공통 칸 (apply.IntakeSlots). 끝이 비고 current가 아니면 끝을 아직 모르는 것이다."""
 
@@ -129,6 +138,7 @@ class IntakeSlots(ContractModel):
     education: list[Education] = Field(default_factory=list)
     activities: list[Activity] = Field(default_factory=list)
     certificates: list[Certificate] = Field(default_factory=list)
+    languages: list[Language] = Field(default_factory=list)
 
 
 class IntakeAnswer(ContractModel):
@@ -171,6 +181,7 @@ class IntakeOp(ContractModel):
     education: Education | None = None
     activity: Activity | None = None
     certificate: Certificate | None = None
+    language: Language | None = None
 
 
 class Quote(ContractModel):

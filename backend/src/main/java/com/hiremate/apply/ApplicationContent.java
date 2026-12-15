@@ -17,16 +17,17 @@ import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 
 /**
- * 공통 칸 지원서. 공고의 지원서 구성(ApplicationFormSpec)에 맞춰 지원자가 채운 경력 · 프로젝트 · 학력 · 자격과 회사 문항 답이다.
+ * 공통 칸 지원서. 공고의 지원서 구성(ApplicationFormSpec)에 맞춰 지원자가 채운 경력, 프로젝트, 학력, 자격, 어학과 회사 문항 답이다.
  * 제출하면 이 칸들이 지원서이고, 함께 올린 PDF는 원본으로만 남는다. 성과는 따로 두지 않고 그 경력 · 프로젝트의 줄에 둔다.
  * 기간은 YYYY.MM이고 끝이 비면 재직 중 · 진행 중 · 재학 중이다.
  */
 public record ApplicationContent(List<Career> careers, List<Project> projects, List<Education> education,
-        List<Activity> activities, List<Certificate> certificates, List<Answer> answers) {
+        List<Activity> activities, List<Certificate> certificates, List<Language> languages, List<Answer> answers) {
 
-    /** 교육, 활동 칸이 생기기 전에 저장한 지원서에는 activities가 없다. 빈 목록으로 읽는다. */
+    /** 교육, 활동이나 어학 칸이 생기기 전에 저장한 지원서에는 activities, languages가 없다. 빈 목록으로 읽는다. */
     public ApplicationContent {
         activities = activities == null ? List.of() : activities;
+        languages = languages == null ? List.of() : languages;
     }
 
     static final int MAX_CAREERS = 20;
@@ -34,6 +35,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     static final int MAX_EDUCATION = 10;
     static final int MAX_ACTIVITIES = 20;
     static final int MAX_CERTIFICATES = 30;
+    static final int MAX_LANGUAGES = 10;
     static final int MAX_LINES = 20;
     static final int MAX_LINE = 300;
     static final int MAX_SKILLS = 20;
@@ -69,6 +71,10 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     public record Certificate(String name, String date, CardSource source) {
     }
 
+    /** 어학 시험. score는 점수나 등급(900, IH, N2)을 적힌 글 그대로 둔다. */
+    public record Language(String name, String score, String date, CardSource source) {
+    }
+
     /** question은 제출할 때의 문항 글 사본이다. 서버가 공고 구성에서 채운다. */
     public record Answer(String questionId, String question, String text) {
     }
@@ -84,14 +90,16 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
         List<Education> cleanEducation = list(education).stream().map(ApplicationContent::clean).toList();
         List<Activity> cleanActivities = activities.stream().map(ApplicationContent::clean).toList();
         List<Certificate> cleanCertificates = list(certificates).stream().map(ApplicationContent::clean).toList();
+        List<Language> cleanLanguages = languages.stream().map(ApplicationContent::clean).toList();
         require(cleanCareers.size() <= MAX_CAREERS && cleanProjects.size() <= MAX_PROJECTS
                 && cleanEducation.size() <= MAX_EDUCATION && cleanActivities.size() <= MAX_ACTIVITIES
-                && cleanCertificates.size() <= MAX_CERTIFICATES);
+                && cleanCertificates.size() <= MAX_CERTIFICATES && cleanLanguages.size() <= MAX_LANGUAGES);
         section(form, SectionKind.CAREER, cleanCareers.size());
         section(form, SectionKind.PROJECT, cleanProjects.size());
         section(form, SectionKind.EDUCATION, cleanEducation.size());
         section(form, SectionKind.ACTIVITY, cleanActivities.size());
         section(form, SectionKind.CERTIFICATE, cleanCertificates.size());
+        section(form, SectionKind.LANGUAGE, cleanLanguages.size());
         boolean skills = form.section(SectionKind.PROJECT).skills();
         cleanCareers.forEach(career -> require(filled(career.company(), MAX_NAME) && within(career.role(), MAX_LABEL)
                 && lines(career.lines()) && period(career.start(), career.end(), true)));
@@ -107,24 +115,33 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 && period(activity.start(), activity.end(), false)));
         cleanCertificates.forEach(certificate -> require(filled(certificate.name(), MAX_NAME)
                 && (certificate.date() == null || PERIOD.matcher(certificate.date()).matches())));
+        cleanLanguages.forEach(language -> require(filled(language.name(), MAX_NAME)
+                && within(language.score(), MAX_LABEL)
+                && (language.date() == null || PERIOD.matcher(language.date()).matches())));
         Stream.of(cleanCareers.stream().map(Career::source), cleanProjects.stream().map(Project::source),
                 cleanEducation.stream().map(Education::source), cleanActivities.stream().map(Activity::source),
-                cleanCertificates.stream().map(Certificate::source))
+                cleanCertificates.stream().map(Certificate::source), cleanLanguages.stream().map(Language::source))
                 .flatMap(Function.identity())
                 .forEach(source -> require(source(source, resumePages, portfolioPages)));
         return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, cleanActivities, cleanCertificates,
-                checkedAnswers(form.questions()));
+                cleanLanguages, checkedAnswers(form.questions()));
     }
 
-    /** 자격 칸을 지원서의 자격증 글로 옮긴 것. 한 줄에 하나, 취득 시기가 있으면 괄호에 적는다. 없으면 null이다. */
+    /**
+     * 자격과 어학 칸을 지원서의 자격증 글로 옮긴 것. 자격 다음에 어학을 한 줄에 하나씩, 취득 시기가 있으면 괄호에 적는다.
+     * 어학은 이름 뒤에 점수를 적는다. 둘 다 없으면 null이다.
+     */
     String certificateLines() {
-        if (certificates.isEmpty()) {
-            return null;
-        }
-        return certificates.stream()
-                .map(certificate -> certificate.date() == null ? certificate.name()
-                        : certificate.name() + " (" + certificate.date() + ")")
+        String lines = Stream.concat(
+                certificates.stream().map(certificate -> dated(certificate.name(), certificate.date())),
+                languages.stream().map(language -> dated(language.score() == null ? language.name()
+                        : language.name() + " " + language.score(), language.date())))
                 .collect(Collectors.joining("\n"));
+        return lines.isEmpty() ? null : lines;
+    }
+
+    private static String dated(String name, String date) {
+        return date == null ? name : name + " (" + date + ")";
     }
 
     private List<Answer> checkedAnswers(List<CompanyQuestion> questions) {
@@ -210,6 +227,12 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
         return new Certificate(trim(certificate.name()), trim(certificate.date()), clean(certificate.source()));
     }
 
+    private static Language clean(Language language) {
+        require(language != null);
+        return new Language(trim(language.name()), trim(language.score()), trim(language.date()),
+                clean(language.source()));
+    }
+
     /** 쪽을 오름차순으로 한 번씩 둔 출처. 종류가 없으면 INVALID_INPUT이다. */
     private static CardSource clean(CardSource source) {
         if (source == null) {
@@ -229,7 +252,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     }
 
     /**
-     * 모든 글 칸(회사, 역할, 이름, 소속, 인원, 줄, 기술, 학교, 전공, 학위, 활동 이름과 기관, 자격 이름, 문항, 답)에 mask를 적용한 사본.
+     * 모든 글 칸(회사, 역할, 이름, 소속, 인원, 줄, 기술, 학교, 전공, 학위, 활동 이름과 기관, 자격 이름, 어학 시험 이름과 점수, 문항, 답)에 mask를 적용한 사본.
      * 기간과 출처는 그대로 둔다. 서류 본문과 같은 규칙으로 가려 HR 화면과 AI에 줄 때 쓴다.
      */
     ApplicationContent masked(UnaryOperator<String> mask) {
@@ -249,6 +272,8 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                         activity.source())).toList(),
                 list(certificates).stream().map(certificate -> new Certificate(text.apply(certificate.name()),
                         certificate.date(), certificate.source())).toList(),
+                languages.stream().map(language -> new Language(text.apply(language.name()),
+                        text.apply(language.score()), language.date(), language.source())).toList(),
                 list(answers).stream().map(answer -> new Answer(answer.questionId(), text.apply(answer.question()),
                         text.apply(answer.text()))).toList());
     }

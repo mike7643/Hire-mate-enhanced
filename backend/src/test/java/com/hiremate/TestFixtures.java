@@ -89,12 +89,12 @@ public final class TestFixtures {
         return publish(hr, false, null, blind, Map.of("applicationForm", form));
     }
 
-    /** 경력, 프로젝트(기술 켬), 교육과 활동, 자격을 켜고 학력을 끈 구성. 모두 선택이다. */
+    /** 경력, 프로젝트(기술 켬), 교육과 활동, 자격, 어학을 켜고 학력을 끈 구성. 모두 선택이다. */
     @SafeVarargs
     public static Map<String, Object> applicationForm(String files, Map<String, Object>... questions) {
         return applicationForm(List.of(section("CAREER", true, false, false), section("PROJECT", true, false, true),
                 section("EDUCATION", false, false, false), section("ACTIVITY", true, false, false),
-                section("CERTIFICATE", true, false, false)), files,
+                section("CERTIFICATE", true, false, false), section("LANGUAGE", true, false, false)), files,
                 questions);
     }
 

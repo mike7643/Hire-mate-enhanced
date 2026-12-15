@@ -26,9 +26,12 @@ class ApplicationFormSpecTests {
         assertThatCode(() -> defaults.validate(false)).doesNotThrowAnyException();
         assertThatCode(() -> defaults.validate(true)).doesNotThrowAnyException();
         assertThat(defaults.sections()).extracting(FormSection::kind).containsExactly(SectionKind.CAREER,
-                SectionKind.PROJECT, SectionKind.EDUCATION, SectionKind.ACTIVITY, SectionKind.CERTIFICATE);
+                SectionKind.PROJECT, SectionKind.EDUCATION, SectionKind.ACTIVITY, SectionKind.CERTIFICATE,
+                SectionKind.LANGUAGE);
         assertThat(defaults.section(SectionKind.ACTIVITY).enabled()).isTrue();
         assertThat(defaults.section(SectionKind.ACTIVITY).required()).isFalse();
+        assertThat(defaults.section(SectionKind.LANGUAGE).enabled()).isTrue();
+        assertThat(defaults.section(SectionKind.LANGUAGE).required()).isFalse();
         assertThat(defaults.files()).isEqualTo(FilePolicy.OPTIONAL);
         assertThat(defaults.questions()).extracting(CompanyQuestion::text, CompanyQuestion::maxLength)
                 .containsExactly(tuple("지원 동기와 입사 후 하고 싶은 일", 500),

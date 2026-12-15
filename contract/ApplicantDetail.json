@@ -12,7 +12,7 @@
     "submittedAt": "2026-10-01T09:00:00Z"
   },
   "phone": "010-0000-0000",
-  "certificates": null,
+  "certificates": "TOEIC 900 (2025.03)",
   "documents": [
     {
       "type": "RESUME",
@@ -94,6 +94,19 @@
       }
     ],
     "certificates": [],
+    "languages": [
+      {
+        "name": "TOEIC",
+        "score": "900",
+        "date": "2025.03",
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
     "answers": [
       {
         "questionId": "q1",

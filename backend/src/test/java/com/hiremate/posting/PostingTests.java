@@ -671,8 +671,37 @@ class PostingTests extends IntegrationTest {
 
         JsonNode form = json(expect(hr.get(base), 200)).path("applicationForm");
         assertThat(form.path("sections").valueStream().map(section -> section.path("kind").asString()).toList())
-                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE");
+                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE");
         assertThat(form.path("sections").get(3).path("enabled").asBoolean()).isFalse();
+        content.put("applicationForm", form);
+        expect(hr.put(base, content), 200);
+    }
+
+    @Test
+    @DisplayName("어학 칸이 생기기 전에 저장한 구성은 리비전이 그 칸을 꺼서 맨 뒤에 넣고, 다시 돌려도 한 번만 넣는다")
+    void migrationAddsLanguageSectionToSavedForms() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String recruitmentId = draft.path("recruitmentId").asString();
+        String base = "/api/recruitments/" + recruitmentId + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "OPTIONAL", question("q1", "지원 동기", 500)));
+        expect(hr.put(base, content), 200);
+        jdbc.update("""
+                update job_postings set application_form = jsonb_set(application_form, '{sections}',
+                  (select jsonb_agg(s) from jsonb_array_elements(application_form->'sections') s
+                   where s->>'kind' <> 'LANGUAGE'))
+                where recruitment_id = ?::uuid""", recruitmentId);
+        String migration = new String(getClass().getResourceAsStream(
+                "/db/migration/V71__application_form_language.sql").readAllBytes(), StandardCharsets.UTF_8);
+
+        jdbc.execute(migration);
+        jdbc.execute(migration);
+
+        JsonNode form = json(expect(hr.get(base), 200)).path("applicationForm");
+        assertThat(form.path("sections").valueStream().map(section -> section.path("kind").asString()).toList())
+                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE");
+        assertThat(form.path("sections").get(5).path("enabled").asBoolean()).isFalse();
         content.put("applicationForm", form);
         expect(hr.put(base, content), 200);
     }
@@ -805,7 +834,8 @@ class PostingTests extends IntegrationTest {
                 Map.of("kind", "PROJECT", "enabled", true, "required", false, "skills", true),
                 Map.of("kind", "EDUCATION", "enabled", education, "required", false, "skills", false),
                 Map.of("kind", "ACTIVITY", "enabled", true, "required", false, "skills", false),
-                Map.of("kind", "CERTIFICATE", "enabled", true, "required", false, "skills", false)),
+                Map.of("kind", "CERTIFICATE", "enabled", true, "required", false, "skills", false),
+                Map.of("kind", "LANGUAGE", "enabled", true, "required", false, "skills", false)),
                 "files", files, "questions", List.of(questions));
     }
 

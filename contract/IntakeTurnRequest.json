@@ -36,6 +36,12 @@
           "enabled": false,
           "required": false,
           "skills": false
+        },
+        {
+          "kind": "LANGUAGE",
+          "enabled": true,
+          "required": false,
+          "skills": false
         }
       ],
       "files": "OPTIONAL",
@@ -138,7 +144,21 @@
         }
       }
     ],
-    "certificates": []
+    "certificates": [],
+    "languages": [
+      {
+        "id": "c10",
+        "name": "TOEIC",
+        "score": "900",
+        "date": "2025.03",
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ]
   },
   "answers": [
     {
@@ -186,7 +206,8 @@
                 "project": null,
                 "education": null,
                 "activity": null,
-                "certificate": null
+                "certificate": null,
+                "language": null
               },
               {
                 "op": "set",
@@ -204,7 +225,8 @@
                 "project": null,
                 "education": null,
                 "activity": null,
-                "certificate": null
+                "certificate": null,
+                "language": null
               }
             ]
           }
