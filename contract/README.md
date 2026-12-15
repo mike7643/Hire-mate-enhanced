@@ -106,3 +106,11 @@ HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 �
 `IntakeTurnRequest` · `IntakeTurnResult`는 확인 대화 한 번(`POST /agents/intake/turn`, SSE `done`)의 요청 · 응답이다.
 칸 값은 지원자 브라우저가 들고 매번 보내며, 응답은 칸 변경 명령(`ops`)과 지금 묻는 질문 카드다.
 `sessionLost`가 `true`면 ai 서버가 대화를 잃은 것이고, 화면은 `resolved`에 모은 질문을 빼고 START부터 다시 한다.
+질문 카드의 `edits`는 수정안 카드의 수정안(`id`, `place`: 어디인지, `before`: 지금 글에서 고칠 부분, `after`: 고친 글,
+`target`: 고칠 칸 참조로 `targets`와 같은 모양)이고, 수정안 카드가 아니면 빈 목록이다. 수정안 카드는 `options`가 빈 목록,
+`free`가 `true`, `index`와 `total`이 0이다. 번호(1부터)는 `edits`의 순서이고 PICK의 `choices`로 고른다(한 번에 10개까지).
+지원자가 고르기 전에는 칸에 넣지 않는다. 입력 종류 `DISMISS`는 수정안 카드의 [그만 볼게요]로, 글과 번호 없이 보낸다.
+대화를 잃었을 때 `index`와 `total`이 0인 질문(대화 중에 생긴 질문)에 고른 번호와 `DISMISS`는 다시 연 대화의 다른 질문에
+답이 될 수 있어 화면이 다시 보내지 않는다.
+변경 명령의 `index`는 `addCard`, `addLine`, `addSkill`, `moveLine`이 들어갈 자리(0부터)다. `null`이거나 음수이거나 길이를 넘으면
+맨 뒤다. `setAnswer`의 `text`가 빈 글이면 답을 비운다(이미 빈 답이면 적용하지 않는다).

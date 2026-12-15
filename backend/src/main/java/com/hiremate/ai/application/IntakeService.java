@@ -65,7 +65,9 @@ public class IntakeService {
         boolean missing = switch (kind) {
             case START -> false;
             case MESSAGE -> text == null || text.isBlank();
-            case PICK -> choices == null || choices.isEmpty();
+            case PICK -> choices == null || choices.isEmpty()
+                    || choices.stream().anyMatch(choice -> choice == null || choice < 1);
+            case DISMISS -> false;
         };
         if (missing || json.writeValueAsString(slots).length() + json.writeValueAsString(answers).length()
                 > MAX_STATE) {
@@ -80,6 +82,7 @@ public class IntakeService {
             }
             case MESSAGE -> new IntakeInput(kind, text.strip(), null, null, null);
             case PICK -> new IntakeInput(kind, null, List.copyOf(choices), null, null);
+            case DISMISS -> new IntakeInput(kind, null, null, null, null);
         };
         ApplicationTarget target = context.target();
         return new Turn(session, new IntakePosting(target.postingId(), target.companyName(), target.postingTitle(),

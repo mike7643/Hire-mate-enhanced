@@ -10,10 +10,13 @@ import com.hiremate.apply.IntakeSlots;
  * set(card, field, value: null이면 비움), setCurrent(card, current),
  * addCard(career, project, education, activity, certificate 중 하나), removeCard(card), setLine(card, line, text),
  * addLine(card, line: 새 줄 ID, text), removeLine(card, line),
- * moveLine(card: 지금 카드, line, to: 옮길 카드), addSkill · removeSkill(card, skill), setAnswer(questionId, text).
+ * moveLine(card: 지금 카드, line, to: 옮길 카드), addSkill, removeSkill(card, skill),
+ * setAnswer(questionId, text: 빈 글이면 답을 비움).
+ *
+ * <p>index는 addCard, addLine, addSkill, moveLine이 들어갈 자리(0부터)다. null이거나 길이를 넘으면 맨 뒤다.
  */
 public record IntakeOp(String op, String card, String field, String value, Boolean current, String line,
-        String text, String to, String skill, String questionId, IntakeSlots.Career career,
+        String text, String to, String skill, String questionId, Integer index, IntakeSlots.Career career,
         IntakeSlots.Project project, IntakeSlots.Education education, IntakeSlots.Activity activity,
         IntakeSlots.Certificate certificate) {
 }

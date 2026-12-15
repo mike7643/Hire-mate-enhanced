@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,6 +30,7 @@ import com.hiremate.posting.DocumentType;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -100,6 +103,40 @@ class IntakeTests extends IntegrationTest {
         expect(anonymous().post(path, turn(Map.of("kind", "MESSAGE", "text", " "))), 400);
         expect(anonymous().post(path, turn(Map.of("kind", "PICK", "choices", List.of()))), 400);
         expect(anonymous().post(path, Map.of("session", "s1", "slots", Map.of(), "answers", List.of())), 400);
+    }
+
+    @Test
+    @DisplayName("수정안 카드의 모두 수정은 번호 여럿을 고르기로, 그만 볼게요는 글 없이 닫기로 넘긴다")
+    void passesEditPicksAndDismiss() throws Exception {
+        Posting posting = publishWithForm(newHr(), applicationForm("NONE", question("q1", "지원 동기", 500)), false);
+        when(agent.turn(any(), any(), any(), anyList(), any(), any())).thenReturn(new IntakeTurnResult(
+                "고쳤어요.", List.of(), null, 0, List.of(), false));
+        String path = base(posting) + "/intake/turn";
+
+        done(expect(anonymous().post(path, turn(Map.of("kind", "PICK", "choices", List.of(1, 2, 3)))), 200));
+        done(expect(anonymous().post(path, turn(Map.of("kind", "DISMISS"))), 200));
+
+        ArgumentCaptor<IntakeInput> input = ArgumentCaptor.forClass(IntakeInput.class);
+        verify(agent, times(2)).turn(eq("s1"), any(), any(), anyList(), input.capture(), any());
+        assertThat(input.getAllValues().getFirst().choices()).containsExactly(1, 2, 3);
+        IntakeInput dismiss = input.getAllValues().get(1);
+        assertThat(dismiss.kind()).isEqualTo(IntakeInput.Kind.DISMISS);
+        assertThat(dismiss.text()).isNull();
+        assertThat(dismiss.choices()).isNull();
+        assertThat(dismiss.doubts()).isNull();
+    }
+
+    @Test
+    @DisplayName("0이나 빈 번호를 고르면 스트림을 열기 전에 거절한다")
+    void rejectsInvalidChoices() throws Exception {
+        Posting posting = publishWithForm(newHr(), applicationForm("NONE", question("q1", "지원 동기", 500)), false);
+        String path = base(posting) + "/intake/turn";
+        List<Integer> blank = new ArrayList<>();
+        blank.add(null);
+
+        expect(anonymous().post(path, turn(Map.of("kind", "PICK", "choices", List.of(0)))), 400);
+        expect(anonymous().post(path, turn(Map.of("kind", "PICK", "choices", blank))), 400);
+        verify(agent, never()).turn(any(), any(), any(), anyList(), any(), any());
     }
 
     @Test
