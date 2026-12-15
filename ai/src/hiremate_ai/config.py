@@ -71,7 +71,8 @@ class Settings(BaseSettings):
     # 0이면 같은 질문에 같은 답을 낸다. Root의 지원자 찾기는 같은 질문에 같은 후보가 나와야 한다.
     # none이면 temperature를 보내지 않는다 (temperature를 받지 않는 모델용). 비우면 기본값 0이다
     llm_temperature: float | None = 0
-    # 추론형 로컬 모델이 JSON을 쓰기 전에 출력 한도를 다 쓰면 none으로 끈다. 비우면 서버 기본값을 쓴다.
+    # 추론형 로컬 모델이 JSON을 쓰기 전에 출력 한도를 다 쓰면 none으로 끈다.
+    # 비우면 local 프로필은 none, custom 프로필은 서버 기본값을 쓴다.
     llm_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     # OpenRouter 전용. 요청을 처리할 업체를 쉼표로 적은 업체로만 보낸다 (예: baidu,coreweave).
     # 같은 모델도 업체마다 구조화 출력을 다르게 처리해 형식이 깨지는 곳이 있다. 비우면 OpenRouter가 고른다
@@ -180,6 +181,9 @@ class Settings(BaseSettings):
             self.llm_base_url = _local_ollama_v1_url(self.local_llm_base_url)
             self.llm_model = self.local_llm_model
             self.llm_api_key = self.local_llm_api_key
+            # 추론을 켜면 Gemma가 짧은 서류에서도 추론을 끝내지 못하고 출력 상한을 다 써 답을 내지 못했다
+            if self.llm_reasoning_effort is None:
+                self.llm_reasoning_effort = "none"
         elif self.llm_profile == "openai":
             self.llm_base_url = self.openai_base_url
             self.llm_model = self.openai_model
