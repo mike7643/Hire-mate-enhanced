@@ -185,6 +185,7 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
   오픈소스 기여처럼 한 일이 적힌 기여도 프로젝트다.
 - education: 학교만(고등학교, 대학교, 대학원).
 - activities: 교육 과정, 부트캠프, 동아리, 대외활동, 수상.
+  목록에 적힌 항목은 하나도 빠뜨리지 않고 하나씩 카드로 적는다. 같은 과정에서 받은 상도 과정과 따로 적는다.
 - certificates: 자격증, 면허, 어학 시험만.
 - 요청받지 않은 칸의 항목은 비운다. 다른 칸으로 옮기지 않는다.
 - 포트폴리오는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로 쓰인 경우가 많다.
@@ -199,6 +200,8 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 - 모르는 값은 비운다.
 
 {UNTRUSTED_RULE}"""
+
+_RANGE = re.compile(r"[~\-–—]")
 
 _SECTION_NAMES = {
     "CAREER": "careers",
@@ -632,6 +635,10 @@ class _Builder:
         card["where"] = card.get("where") or self._value(fill.where, text, MAX_LABEL)
         self._pages(card, fill.blocks, blocks)
         self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
+        # 수상일처럼 날짜 하나만 적힌 항목은 그 달에 끝난 것이다. 물결표나 줄표가 있으면 아직 진행 중이다
+        raw = " ".join((fill.period or "").split())
+        if card.get("start") and not card.get("end") and not card.get("current") and not _RANGE.search(raw):
+            card["end"] = card["start"]
         self._lines("activities", document, card, fill.lines, blocks)
         self._unsure(card, fill.unsure, blocks, text)
 
