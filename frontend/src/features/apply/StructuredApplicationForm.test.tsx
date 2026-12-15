@@ -26,6 +26,7 @@ function spec(patch: Partial<ApplicationFormSpec> = {}): ApplicationFormSpec {
       section('EDUCATION', { enabled: false }),
       section('ACTIVITY'),
       section('CERTIFICATE'),
+      section('LANGUAGE'),
     ],
     files: 'OPTIONAL',
     questions: [{ id: 'q1', text: '지원 동기', maxLength: 500 }],
@@ -92,6 +93,7 @@ const READ: ReadingStatus = {
     education: [],
     activities: [],
     certificates: [],
+    languages: [],
   },
   submitUntil: null,
 }
@@ -338,6 +340,7 @@ describe('공통 칸 지원서', () => {
       education: [],
       activities: [],
       certificates: [],
+      languages: [],
       answers: [{ questionId: 'q1', text: '정산 배치를 다시 만든 경험을 살리고 싶어요.' }],
     })
     const names = appended().map(([name]) => name)
@@ -402,6 +405,30 @@ describe('공통 칸 지원서', () => {
         lines: ['주문 API 개발'],
         source: null,
       },
+    ])
+  })
+
+  it('어학 카드를 시험 이름, 점수, 취득 시기로 보내고 이름이 비면 보내지 않는다', async () => {
+    const { appended, submits, onSubmitted } = renderForm(spec())
+    await toWriting()
+    fireEvent.click(screen.getByRole('button', { name: '어학 추가' }))
+    type('어학 1 점수나 등급', '900')
+    type('어학 1 취득 시기', '2025.3')
+    type('지원 동기', '답')
+    submit()
+    await waitFor(() =>
+      expect(screen.getByLabelText('어학 1 시험 이름')).toHaveAttribute('aria-invalid', 'true'),
+    )
+    expect(screen.getByLabelText('어학 1 취득 시기')).toHaveAttribute('aria-invalid', 'true')
+    expect(submits()).toEqual([])
+
+    type('어학 1 시험 이름', 'TOEIC')
+    type('어학 1 취득 시기', '2025.03')
+    submit()
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+    expect(sentContent(appended).languages).toEqual([
+      { name: 'TOEIC', score: '900', date: '2025.03', source: null },
     ])
   })
 
@@ -636,7 +663,7 @@ describe('올린 파일 읽기와 확인 대화', () => {
     const dialog = await screen.findByRole('alertdialog')
     expect(
       within(dialog).getByText(
-        '경력, 프로젝트, 학력, 교육 및 활동, 자격 칸을 파일 내용으로 바꿀까요?',
+        '경력, 프로젝트, 학력, 교육 및 활동, 자격, 어학 칸을 파일 내용으로 바꿀까요?',
       ),
     ).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))

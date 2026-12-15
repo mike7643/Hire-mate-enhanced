@@ -56,6 +56,7 @@ export type IntakeOp = {
   education?: SlotCards['education'] | null
   activity?: SlotCards['activities'] | null
   certificate?: SlotCards['certificates'] | null
+  language?: SlotCards['languages'] | null
 }
 
 /**
@@ -116,13 +117,21 @@ const LOST_ANSWER = '대화가 끊겨서 방금 고른 것은 반영하지 못�
 /** 한 번에 고를 수 있는 수정안 수. backend가 받는 번호 수와 같다 */
 const MAX_PICKS = 10
 const PERIOD = /^(19|20)\d{2}\.(0[1-9]|1[0-2])$/
-const KEYS = ['careers', 'projects', 'education', 'activities', 'certificates'] as const
+const KEYS = [
+  'careers',
+  'projects',
+  'education',
+  'activities',
+  'certificates',
+  'languages',
+] as const
 const KINDS: Record<SlotKey, SectionKind> = {
   careers: 'CAREER',
   projects: 'PROJECT',
   education: 'EDUCATION',
   activities: 'ACTIVITY',
   certificates: 'CERTIFICATE',
+  languages: 'LANGUAGE',
 }
 const FIELDS: Record<SlotKey, string[]> = {
   careers: ['company', 'role', 'start', 'end'],
@@ -130,6 +139,7 @@ const FIELDS: Record<SlotKey, string[]> = {
   education: ['school', 'major', 'degree', 'start', 'end'],
   activities: ['name', 'where', 'start', 'end'],
   certificates: ['name', 'date'],
+  languages: ['name', 'score', 'date'],
 }
 const NAMES: Record<SlotKey, string> = {
   careers: 'company',
@@ -137,6 +147,7 @@ const NAMES: Record<SlotKey, string> = {
   education: 'school',
   activities: 'name',
   certificates: 'name',
+  languages: 'name',
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -283,6 +294,7 @@ export function applyOps(
           ['education', op.education],
           ['activities', op.activity],
           ['certificates', op.certificate],
+          ['languages', op.language],
         ] as const
       ).find(([, card]) => card)
       const [key, card] = added ?? []
@@ -328,7 +340,7 @@ export function applyOps(
         break
       }
       case 'setCurrent':
-        if (key === 'certificates' || op.current == null) break
+        if (key === 'certificates' || key === 'languages' || op.current == null) break
         card.current = op.current
         if (op.current) card.end = ''
         changed.push(`${card.id}.period`)

@@ -252,6 +252,13 @@ function Submitted({ application }: { application: MyApplication }) {
           ))}
         </Section>
       )}
+      {(content.languages ?? []).length > 0 && (
+        <Section title={SECTION_LABELS.LANGUAGE}>
+          {(content.languages ?? []).map((language, index) => (
+            <Card key={index} title={join(language.name, language.score, language.date)} />
+          ))}
+        </Section>
+      )}
       {content.answers.length > 0 && (
         <Section title="회사 문항">
           {content.answers.map((answer) => (

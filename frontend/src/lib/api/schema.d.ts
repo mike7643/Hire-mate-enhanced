@@ -2449,7 +2449,7 @@ export interface components {
         };
         FormSection: {
             /** @enum {string} */
-            kind: "CAREER" | "PROJECT" | "EDUCATION" | "ACTIVITY" | "CERTIFICATE";
+            kind: "CAREER" | "PROJECT" | "EDUCATION" | "ACTIVITY" | "CERTIFICATE" | "LANGUAGE";
             enabled: boolean;
             required: boolean;
             skills: boolean;
@@ -3178,6 +3178,7 @@ export interface components {
             education: components["schemas"]["Education"][];
             activities: components["schemas"]["Activity"][];
             certificates: components["schemas"]["Certificate"][];
+            languages: components["schemas"]["Language"][];
         };
         IntakeTurnRequest: {
             session: string;
@@ -3186,6 +3187,13 @@ export interface components {
             slots: components["schemas"]["IntakeSlots"];
             answers: components["schemas"]["IntakeAnswer"][];
             input: components["schemas"]["Input"];
+        };
+        Language: {
+            id: string;
+            name: string;
+            score: string;
+            date: string;
+            source: components["schemas"]["CardSource"];
         };
         Line: {
             id: string;
@@ -3228,6 +3236,7 @@ export interface components {
             education: components["schemas"]["Education"];
             activity: components["schemas"]["Activity"];
             certificate: components["schemas"]["Certificate"];
+            language: components["schemas"]["Language"];
         };
         IntakeQuestion: {
             id: string;
@@ -3282,6 +3291,7 @@ export interface components {
             education: components["schemas"]["Education"][];
             activities: components["schemas"]["Activity"][];
             certificates: components["schemas"]["Certificate"][];
+            languages: components["schemas"]["Language"][];
             answers: components["schemas"]["Answer"][];
         };
         MyApplication: {
@@ -3524,14 +3534,15 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            valueNode: boolean;
             container: boolean;
             missingNode: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
+            valueNode: boolean;
             pojo: boolean;
+            number: boolean;
             floatingPointNumber: boolean;
             short: boolean;
             int: boolean;
@@ -3543,7 +3554,6 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
-            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -4103,9 +4113,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            headerName: string;
             parameterName: string;
             token: string;
+            headerName: string;
         };
         CsrfResponse: {
             token: string;

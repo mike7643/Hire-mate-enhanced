@@ -74,6 +74,7 @@ function application(overrides: Partial<MyApplication> = {}): MyApplication {
         },
       ],
       certificates: [],
+      languages: [{ name: 'TOEIC', score: '900', date: '2025.03', source: null }],
       answers: [
         { questionId: 'q1', question: '지원 동기와 입사 후 하고 싶은 일', text: '결제를 좋아해요' },
         { questionId: 'q2', question: '가장 어려웠던 문제와 해결 과정', text: '장애 대응' },
@@ -170,6 +171,8 @@ describe('제출한 지원서 화면', () => {
     expect(screen.getByText('교육, 활동')).toBeInTheDocument()
     expect(screen.getByText(/가상 백엔드 과정/)).toBeInTheDocument()
     expect(screen.getByText('주문 API 개발')).toBeInTheDocument()
+    expect(screen.getByText('어학')).toBeInTheDocument()
+    expect(screen.getByText(/TOEIC.*900.*2025\.03/)).toBeInTheDocument()
     expect(screen.getByText('이력서: 이력서.pdf')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '고치기' })).toBeInTheDocument()
   })

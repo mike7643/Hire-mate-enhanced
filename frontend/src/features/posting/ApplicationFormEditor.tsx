@@ -25,6 +25,7 @@ const SECTION_SLOTS: Record<SectionKind, string> = {
   EDUCATION: '학교 · 전공 · 기간',
   ACTIVITY: '이름, 기관, 기간, 내용',
   CERTIFICATE: '자격 이름 · 취득 시기',
+  LANGUAGE: '시험 이름, 점수나 등급, 취득 시기',
 }
 
 const FILE_POLICIES: { value: FilePolicy; label: string; description: string }[] = [
