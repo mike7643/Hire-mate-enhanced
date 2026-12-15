@@ -9,7 +9,14 @@ from collections.abc import Awaitable, Callable
 from hiremate_ai.agents.intake.doubts import find_doubts
 from hiremate_ai.agents.intake.extract import MarkdownReader
 from hiremate_ai.agents.intake.reading import Normalizer, read_files
-from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest, IntakeSlots, ReadDocument
+from hiremate_ai.agents.intake.types import (
+    FilePage,
+    FileText,
+    IntakeReading,
+    IntakeReadRequest,
+    IntakeSlots,
+    ReadDocument,
+)
 from hiremate_ai.llm.client import StructuredLlmClient
 
 
@@ -23,6 +30,7 @@ async def read_application_files(
     """올린 이력서와 포트폴리오를 읽어 칸을 채우고 물어볼 점을 찾는다.
 
     파일이 여럿이면 한 파일을 다 읽을 때마다 그때까지 채운 칸을 on_progress로 알린다. 물어볼 점은 다 읽은 뒤에 찾는다.
+    결과의 texts에는 확인 대화에서 파일을 다시 찾을 쪽별 글만 담는다. PDF 원본은 담지 않는다.
     """
 
     async def file_read(documents: list[ReadDocument], slots: IntakeSlots) -> None:
@@ -30,7 +38,19 @@ async def read_application_files(
             await on_progress(IntakeReading(documents=documents, slots=slots))
 
     read = await read_files(llm, request, normalize, file_read, markdown)
-    return IntakeReading(documents=read.documents, slots=read.slots, doubts=find_doubts(read))
+    texts = [
+        FileText(
+            type=file.type,
+            pages=[FilePage(number=page.number, text=page.text) for page in file.pages if page.text.strip()],
+        )
+        for file in request.documents
+    ]
+    return IntakeReading(
+        documents=read.documents,
+        slots=read.slots,
+        doubts=find_doubts(read),
+        texts=[text for text in texts if text.pages],
+    )
 
 
 __all__ = ["read_application_files"]

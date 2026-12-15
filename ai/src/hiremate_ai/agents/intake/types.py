@@ -214,12 +214,27 @@ class ReadDocument(ContractModel):
     read: bool
 
 
+class FilePage(ContractModel):
+    """파일 한 쪽의 글. 쪽 번호와 글만 둔다."""
+
+    number: int = Field(ge=1)
+    text: str
+
+
+class FileText(ContractModel):
+    """올린 파일 하나의 쪽별 글. 확인 대화에서 파일을 다시 찾을 때 쓴다. PDF 원본은 담지 않는다."""
+
+    type: FileType
+    pages: list[FilePage] = Field(default_factory=list)
+
+
 class IntakeReading(ContractModel):
-    """파일 읽기 결과 (apply.IntakeReading)."""
+    """파일 읽기 결과 (apply.IntakeReading). texts는 backend가 읽기 기록에만 두고 대화 턴마다 다시 보낸다."""
 
     documents: list[ReadDocument] = Field(default_factory=list)
     slots: IntakeSlots = Field(default_factory=IntakeSlots)
     doubts: list[Doubt] = Field(default_factory=list)
+    texts: list[FileText] = Field(default_factory=list)
 
 
 def _pdf_from_base64(value: object) -> object:
@@ -271,11 +286,17 @@ class IntakeInput(ContractModel):
 
 
 class IntakeTurnRequest(ContractModel):
+    """대화 한 번의 요청.
+
+    texts는 읽은 파일의 쪽별 글이고 실행 context로만 쓴다(체크포인트, 호출 로그에 남기지 않는다).
+    """
+
     session: str = Field(min_length=1, max_length=64)
     posting: IntakePosting
     slots: IntakeSlots
     answers: list[IntakeAnswer] = Field(default_factory=list)
     input: IntakeInput
+    texts: list[FileText] = Field(default_factory=list)
 
 
 class Edit(ContractModel):

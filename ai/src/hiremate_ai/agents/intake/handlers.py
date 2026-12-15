@@ -16,6 +16,7 @@ from hiremate_ai.agents.guardrails import personal_fact
 from hiremate_ai.agents.intake.dates import marks_current, parse_month, parse_period
 from hiremate_ai.agents.intake.doubts import card_name, period_text
 from hiremate_ai.agents.intake.edits import CARD_WORDS, replace, texts
+from hiremate_ai.agents.intake.files import locate
 from hiremate_ai.agents.intake.reading import split_line
 from hiremate_ai.agents.intake.slots import (
     FIELDS,
@@ -38,6 +39,7 @@ from hiremate_ai.agents.intake.types import (
     Certificate,
     Edit,
     Education,
+    FileText,
     IntakeAnswer,
     IntakeOp,
     IntakePosting,
@@ -45,6 +47,7 @@ from hiremate_ai.agents.intake.types import (
     Line,
     Option,
     Project,
+    Quote,
     SectionKind,
     Waiting,
 )
@@ -65,6 +68,18 @@ MAX_ASKS = 2
 MAX_BUTTONS = 6
 
 ChangeField = Literal["name", "role", "where", "major", "degree", "start", "end", "current", "skill", "line"]
+_CHANGE_WORDS: dict[str, str] = {
+    "name": "이름",
+    "role": "직무",
+    "where": "소속",
+    "major": "전공",
+    "degree": "학위",
+    "start": "시작",
+    "end": "끝",
+    "current": "진행 중 표시",
+    "skill": "기술",
+    "line": "한 일",
+}
 Missing = Literal["target", "value", "period", "problem"]
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -78,7 +93,7 @@ _FIELD_NAMES: dict[str, dict[str, str]] = {
     "activities": {"name": "name", "where": "where"},
     "certificates": {"name": "name"},
 }
-_ASKS: dict[str, str] = {
+ASKS: dict[str, str] = {
     "value": "어떤 값으로 바꿀까요? 넣을 글을 그대로 적어 주세요.",
     "period": "기간을 2023.05 ~ 2024.02처럼 적어 주세요.",
     "problem": "어떤 걸 도와드릴까요? '오타 확인해 줘'나 '직무를 서버 개발자로 바꿔 줘'처럼 말해 주세요.",
@@ -106,17 +121,40 @@ class Work:
     hints: list[str] = field(default_factory=list)
     history: list[dict[str, str]] = field(default_factory=list)
     changes: list[list[Step]] = field(default_factory=list)
+    texts: list[FileText] = field(default_factory=list)
+    """읽어 둔 파일의 쪽별 글. 턴마다 요청으로 받고 저장하지 않는다."""
     tries: int = 0
+    asked_place: bool = False
+    """파일에서 찾은 글을 어디에 넣을지 묻는 질문을 쌓았다."""
+    found_files: bool = False
+    """이번 부탁에서 파일 글을 찾았다."""
+    not_found: str = ""
+    """파일에서 찾지 못했다는 말. 다른 찾기로 찾았으면 알리지 않는다."""
     notes: list[str] = field(default_factory=list)
     later: list[str] = field(default_factory=list)
     """질문 카드로 이어지는 말. 바꾼 사실을 알린 뒤에 붙인다."""
     questions: list[Waiting] = field(default_factory=list)
     missed: bool = False
     """바꿀 대상을 찾지 못했다. 아무것도 바꾸지 못하고 끝나면 되묻는다."""
+    undone: list[tuple[frozenset[str], str]] = field(default_factory=list)
+    """도구가 하지 못한 부탁: (대상 낱말, 지원자에게 알릴 이름). 뒤에 같은 대상으로 해내면 뺀다."""
 
     def note(self, text: str) -> None:
         if text and text not in self.notes:
             self.notes.append(text)
+
+    def fail(self, subjects: set[str], label: str) -> None:
+        """하지 못한 부탁을 남긴다. 대상 낱말이 하나도 없는 잘못된 호출은 남기지 않는다(모델이 다시 부른다)."""
+        keys = frozenset(compact(subject) for subject in subjects if subject)
+        if keys:
+            self.undone.append((keys, label))
+
+    def done(self, subjects: set[str]) -> None:
+        small = {compact(subject) for subject in subjects if subject}
+        self.undone = [(keys, label) for keys, label in self.undone if not keys & small]
+
+    def undone_labels(self) -> list[str]:
+        return list(dict.fromkeys(label for _, label in self.undone))
 
 
 def summary(slots: IntakeSlots, posting: IntakePosting, answers: list[IntakeAnswer]) -> str:
@@ -162,28 +200,49 @@ def blocked(work: Work, value: str) -> str:
 
 
 def change(work: Work, *, find: str, value: str, card: str, field: ChangeField | None) -> str:
-    """지원서에 있는 값을 바꾼다. 새 값은 지원자 글에 있어야 한다."""
+    """지원서에 있는 값을 바꾼다. 새 값은 지원자 글에 있어야 한다.
+
+    card와 field가 있으면 그 칸을 바꾸고 find는 쓰지 않는다. 모델이 기간 같은 칸 값을 find에 함께 적는다.
+    """
     clean = _from_message(work, value)
+    found = _card(work, card)
+    subjects = {value, f"{card}.{field}" if card and field else card, f"find:{find}" if find else ""}
+    label = _change_label(found, field, clean, find)
     if field != "current" and clean is None:
+        work.fail(subjects, label)
         return "넣지 않았다: 새 값이 지원자 글에 없다. 지원자 글에 적힌 값만 넣는다. 값을 모르면 ask_back을 부른다."
     if clean is not None and not allowed(work, clean):
         work.note(blocked(work, clean))
         return "넣지 않았다: 지원서에 넣지 않는 정보다."
-    if find:
-        return _replace_text(work, find, clean or "", card)
-    found = _card(work, card)
+    if find and (found is None or field is None):
+        return _replace_text(work, find, clean or "", card, subjects, label)
     if found is None or field is None:
         work.missed = True
-        return "바꿀 곳을 찾지 못했다. 대상을 모르면 ask_back을 부른다."
+        work.fail(subjects, label)
+        return "바꿀 곳을 찾지 못했다. 카드 번호를 확인해 다시 부르거나, 대상을 모르면 ask_back을 부른다."
     key, data = found
     ops = _field_ops(work, key, data, field, clean)
     if not ops or not work.sheet.apply(ops):
+        work.fail(subjects, label)
         return "넣지 못했다: 이 칸에 넣을 수 없는 값이다. 기간은 2023.05처럼 월까지 있어야 한다."
     work.note(CHANGED_REPLY)
+    work.done(subjects)
     return f"고쳤다: {card_name(key, data)} {CARD_WORDS[key]}"
 
 
-def _replace_text(work: Work, find: str, value: str, card: str) -> str:
+def _change_label(
+    found: tuple[str, dict[str, Any]] | None, field_name: str | None, value: str | None, find: str
+) -> str:
+    """하지 못했을 때 지원자에게 알릴 부탁 이름. 지원자 글이나 지원서에 있는 말로만 만든다."""
+    if found is not None and field_name:
+        key, data = found
+        return f"{card_name(key, data)} {CARD_WORDS[key]} {_CHANGE_WORDS[field_name]} 바꾸기"
+    if value:
+        return f"'{value}' 넣기"
+    return f"'{_short(find)}' 바꾸기" if find else "칸 고치기"
+
+
+def _replace_text(work: Work, find: str, value: str, card: str, subjects: set[str], label: str) -> str:
     sheet = work.sheet
     places = [
         (text, new)
@@ -192,14 +251,17 @@ def _replace_text(work: Work, find: str, value: str, card: str) -> str:
     ]
     if not places:
         work.missed = True
+        work.fail(subjects, label)
         return (
             f"'{find}' 글을 지원서에서 찾지 못했다. 지원서에 적힌 글로 다시 부르거나, 대상을 모르면 ask_back을 부른다."
         )
     if len(places) == 1:
         text, new = places[0]
         if not sheet.apply(text.ops(new)):
+            work.fail(subjects, label)
             return "고치지 못했다: 칸 길이 상한을 넘거나 넣을 수 없는 값이다."
         work.note(CHANGED_REPLY)
+        work.done(subjects)
         return f"고쳤다: {text.place}"
     edits = [Edit(id="", place=text.place, before=find, after=value, target=text.target) for text, _ in places]
     work.questions.append(
@@ -215,6 +277,7 @@ def _replace_text(work: Work, find: str, value: str, card: str) -> str:
             + [Option(label="모두 바꿔 주세요", edits=edits)],
         )
     )
+    work.done(subjects)
     return f"'{find}' 글이 {len(places)}곳에 있어 어디를 바꿀지 지원자에게 묻는다."
 
 
@@ -253,24 +316,30 @@ def add(
     skills: list[str],
     card: str,
 ) -> str:
-    """지원서에 없는 카드나 한 일을 지원자 글로 채운다."""
+    """지원서에 없는 카드나, 이미 있는 카드의 한 일과 기술을 지원자 글로 채운다."""
     kept, dropped = _lines(work, lines)
     if dropped:
         work.note(PERSONAL_REPLY)
+    copied = [line for line in lines if _from_files(work, line)]
+    if copied and not kept and not skills and not name:
+        # 파일 글은 원문과 쪽을 보이고 고른 뒤에만 넣는다
+        return "넣지 않았다: 파일 글은 find_in_files가 지원자에게 보이고 고른 뒤에 넣는다. 다시 넣지 않는다."
     used = used_ids(work.sheet.slots)
+    subjects = {card, name, *skills, *lines}
     if card:
-        found = _card(work, card)
-        if found is None or found[0] not in LINE_KEYS:
-            work.missed = True
-            return f"{card} 카드에 한 일을 더할 수 없다. 경력, 프로젝트, 활동 카드에만 더한다."
-        ops = [IntakeOp(op="addLine", card=card, line=new_id(used, "l"), text=text) for text in kept]
-        return _added(work, ops)
+        return _add_to_card(work, card, kept, skills, subjects)
     if section is None or not name:
-        return _nowhere(work, kept) if kept else "넣을 내용이 없다. 새 카드는 section과 name을 쓴다."
-    if not work.posting.form.enabled(section):
-        return f"이 공고는 {SECTION_LABELS[section]} 칸을 받지 않는다."
+        if kept:
+            return _nowhere(work, kept)
+        work.fail(subjects, "내용 넣기")
+        return "넣을 내용이 없다. 새 카드는 section과 name을 쓴다."
     clean = _from_message(work, name)
+    label_text = f"{clean} {SECTION_LABELS[section]} 넣기" if clean else f"{SECTION_LABELS[section]} 넣기"
+    if not work.posting.form.enabled(section):
+        work.fail(subjects, label_text)
+        return f"이 공고는 {SECTION_LABELS[section]} 칸을 받지 않는다."
     if clean is None:
+        work.fail(subjects, label_text)
         return "넣지 않았다: 이름이 지원자 글에 없다. 지원자 글에 적힌 이름만 넣는다."
     if not allowed(work, clean):
         work.note(blocked(work, clean))
@@ -280,14 +349,46 @@ def add(
     same = next((item for item in data[key] if compact(card_name(key, item)) == compact(clean)), None)
     planned = _Planned(label=label, degree=degree, period=period, skills=skills)
     if same is not None:
-        return _added(work, _fill_card(work, key, same, planned, kept, used))
-    return _added(work, [_new_card(work, key, clean, planned, kept, used)])
+        return _added(work, _fill_card(work, key, same, planned, kept, used), subjects, label_text)
+    return _added(work, [_new_card(work, key, clean, planned, kept, used)], subjects, label_text)
 
 
-def _added(work: Work, ops: list[IntakeOp]) -> str:
+def _add_to_card(work: Work, card: str, lines: list[str], skills: list[str], subjects: set[str]) -> str:
+    """이미 있는 카드에 한 일과 기술을 더한다. 기술은 지원자 글에 있어야 하고 이미 있는 것은 건너뛴다."""
+    found = _card(work, card)
+    wanted = [skill for skill in (_optional(work, item) for item in skills) if skill]
+    what = ", ".join([*(f"기술 {skill}" for skill in wanted or skills), *(["한 일"] if lines else [])]) or "내용"
+    if found is None:
+        work.missed = True
+        work.fail(subjects, f"{what} 더하기")
+        return f"{card} 카드가 없다. 카드 번호를 확인해 다시 부른다."
+    key, data = found
+    label = f"{card_name(key, data)} {CARD_WORDS[key]}에 {what} 더하기"
+    used = used_ids(work.sheet.slots)
+    ops: list[IntakeOp] = []
+    if lines:
+        if key not in LINE_KEYS:
+            work.fail(subjects, label)
+            return "이 카드에는 한 일을 더할 수 없다. 경력, 프로젝트, 활동 카드에만 더한다."
+        ops += [IntakeOp(op="addLine", card=card, line=new_id(used, "l"), text=text) for text in lines]
+    if skills:
+        if key != "projects" or not work.posting.form.skills():
+            work.fail(subjects, label)
+            return "이 카드에는 기술을 더할 수 없다. 기술 칸이 있는 프로젝트 카드에만 더한다."
+        have = {skill.casefold() for skill in data.get("skills", [])}
+        ops += [IntakeOp(op="addSkill", card=card, skill=skill) for skill in wanted if skill.casefold() not in have]
+        if wanted and not ops and all(skill.casefold() in have for skill in wanted):
+            work.done(subjects)
+            return "이미 있는 기술이다."
+    return _added(work, ops, subjects, label)
+
+
+def _added(work: Work, ops: list[IntakeOp], subjects: set[str], label: str) -> str:
     if not work.sheet.apply(ops):
-        return "넣을 것이 없다: 이름과 한 일은 지원자 글에 적힌 사실이어야 한다."
+        work.fail(subjects, label)
+        return "넣을 것이 없다: 이름, 한 일, 기술은 지원자 글에 적힌 사실이어야 한다."
     work.note(ADDED_REPLY)
+    work.done(subjects)
     return "넣었다."
 
 
@@ -309,10 +410,17 @@ def _lines(work: Work, lines: list[str]) -> tuple[list[str], bool]:
         if not allowed(work, line):
             dropped = True
             continue
-        if _unknown_facts(line, work.message):
+        if _unknown_facts(line, work.message) or _from_files(work, line):
             continue
         kept += split_line(line)
     return kept, dropped
+
+
+def _from_files(work: Work, line: str) -> bool:
+    """파일 글을 옮긴 줄인가 (지원자가 직접 쓰지 않은 글)."""
+    if contains(work.message, line):
+        return False
+    return any(locate(page.text, line) is not None for text in work.texts for page in text.pages)
 
 
 def _new_card(work: Work, key: str, name: str, planned: _Planned, lines: list[str], used: set[str]) -> IntakeOp:
@@ -414,30 +522,39 @@ def _nowhere(work: Work, lines: list[str]) -> str:
 
 
 def move_lines(work: Work, *, lines: list[str], to: str) -> str:
+    subjects = {f"move:{line}" for line in lines}
     target = _card(work, to)
     if target is None or target[0] not in LINE_KEYS:
         work.missed = True
+        work.fail(subjects, "줄 옮기기")
         return f"{to} 카드로 옮길 수 없다. 경력, 프로젝트, 활동 카드로만 옮긴다."
     places = _line_places(work, None, lines)
     if not work.sheet.apply([IntakeOp(op="moveLine", card=card, line=line, to=to) for card, line in places]):
         work.missed = True
+        work.fail(subjects, "줄 옮기기")
         return "옮길 줄을 찾지 못했다. 줄 번호(l1처럼)로 다시 부른다."
     work.note("옮겼어요.")
+    work.done(subjects)
     return "옮겼다."
 
 
 def remove(work: Work, *, card: str, lines: list[str]) -> str:
+    subjects = {f"remove:{line}" for line in lines} | {f"remove:{card}" if card else ""}
     if lines:
         places = _line_places(work, card or None, lines)
         if not work.sheet.apply([IntakeOp(op="removeLine", card=card_id, line=line) for card_id, line in places]):
             work.missed = True
+            work.fail(subjects, "줄 지우기")
             return "지울 줄을 찾지 못했다. 줄 번호(l1처럼)로 다시 부른다."
         work.note("지웠어요.")
+        work.done(subjects)
         return "지웠다."
     found = _card(work, card)
     if found is None:
         work.missed = True
+        work.fail(subjects, "카드 지우기")
         return "지울 카드를 찾지 못했다."
+    work.done(subjects)
     key, data = found
     # 카드 하나를 통째로 지우는 것은 한 번 더 묻는다
     work.questions.append(
@@ -453,6 +570,47 @@ def remove(work: Work, *, card: str, lines: list[str]) -> str:
         )
     )
     return "카드를 지울지 지원자에게 묻는다."
+
+
+def place_passages(work: Work, passages: list[tuple[str, str]], card: str) -> int:
+    """파일에서 찾은 글(어디서, 원문)마다 어디에 넣을지 묻는 질문을 쌓는다. 고른 뒤에만 넣는다. 쌓은 질문 수를 돌려준다.
+
+    card가 한 일을 받는 카드면 그 카드만, 아니면 한 일을 받는 카드들을 넣을 곳으로 보인다.
+    """
+    data = work.sheet.slots.model_dump()
+    found = _card(work, card)
+    places = (
+        [found]
+        if found is not None and found[0] in LINE_KEYS
+        else [(key, item) for key, item in cards(data) if key in LINE_KEYS]
+    )[: MAX_BUTTONS - 1]
+    if not places:
+        return 0
+    work.asked_place = True
+    used = used_ids(work.sheet.slots)
+    for label, text in passages:
+        lines = [line[:MAX_LINE] for line in split_line(text)] or [text[:MAX_LINE]]
+        ids = [new_id(used, "l") for _ in lines]
+        work.questions.append(
+            Waiting(
+                id="",
+                kind="CHOICE",
+                text="파일에서 찾은 글이에요. 어디에 넣을까요?",
+                quote=Quote(label=label, text=text),
+                options=[
+                    Option(
+                        label=f"{card_name(key, item)} {CARD_WORDS[key]}의 한 일로",
+                        ops=[
+                            IntakeOp(op="addLine", card=item["id"], line=line_id, text=line)
+                            for line_id, line in zip(ids, lines, strict=True)
+                        ],
+                    )
+                    for key, item in places
+                ]
+                + [Option(label="넣지 않을게요")],
+            )
+        )
+    return len(passages)
 
 
 _DRAFT_SYSTEM = f"""너는 지원자의 회사 문항 답 초안을 쓴다. 지원자 말투(~습니다)로 쓴다.
@@ -509,11 +667,13 @@ async def write_answer(work: Work, llm: StructuredLlmClient, *, question: str) -
 def ask_back(work: Work, *, missing: Missing, card: str) -> str:
     """무엇을 모르는지(missing)로 되묻는 질문을 쌓는다. 질문과 버튼 글은 코드가 쓴다. 같은 부탁에 MAX_ASKS번까지다."""
     if any(question.kind == "CLARIFY" for question in work.questions):
-        return "이미 되물었다."
+        return "이미 되물었다. 더 묻지 말고 Reply로 끝낸다."
+    if work.asked_place:
+        return "이미 파일 글을 넣을 곳을 지원자에게 묻는다. 되묻지 말고 Reply로 끝낸다."
     if work.tries >= MAX_ASKS:
         work.note(GIVE_UP_REPLY)
         return "더 묻지 않는다. 지원자에게 직접 고치는 방법을 알렸다."
-    text = _ASKS.get(missing, "")
+    text = ASKS.get(missing, "")
     options: list[Option] = []
     if missing == "target":
         text, options = _targets(work, card)
