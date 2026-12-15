@@ -580,6 +580,16 @@ async def test_another_attempt_is_added_even_if_the_model_points_at_the_first_ca
     assert [(card.score, card.date) for card in chat.slots.languages] == [("920", None), ("800", "2023.02")]
 
 
+async def test_score_added_to_a_language_card_without_a_section_fills_that_card() -> None:
+    chat = Chat(slots=IntakeSlots(languages=[Language(id="c1", name="OPIc")]))
+    await chat.start()
+
+    result = await chat.say("OPIc은 IH 받았어", [call("add", name="OPIc", score="IH", card="c1")], DONE)
+
+    assert [(card.name, card.score) for card in chat.slots.languages] == [("OPIc", "IH")]
+    assert "하지 못한" not in result.reply
+
+
 async def test_language_fills_an_empty_score_and_keeps_another_attempt() -> None:
     chat = Chat(slots=EXAM_SLOTS)
     await chat.start()

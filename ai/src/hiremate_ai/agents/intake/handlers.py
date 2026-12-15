@@ -334,6 +334,10 @@ def add(
         # 파일 글은 원문과 쪽을 보이고 고른 뒤에만 넣는다
         return "넣지 않았다: 파일 글은 find_in_files가 지원자에게 보이고 고른 뒤에 넣는다. 다시 넣지 않는다."
     used = used_ids(work.sheet.slots)
+    target = _card(work, card) if card and section is None and score else None
+    if target is not None and target[0] == "languages":
+        # 어학 카드에 점수를 더하라는 말이다
+        section = "LANGUAGE"
     if section is not None and name and not lines and not skills:
         # 카드 번호는 한 일이나 기술을 더할 곳이다. 둘 다 없으면 같은 시험을 또 본 것처럼 새 카드를 넣으려는 말이다
         card = ""
