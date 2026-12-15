@@ -37,6 +37,11 @@ import tools.jackson.databind.json.JsonMapper;
 /** 제출 전 파일 읽기와 마감 뒤 늦은 제출. AI는 stub이라 읽기가 바로 끝난다. */
 class ApplicationReadingTests extends IntegrationTest {
 
+    private static final String SECRET_LINE = "커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다.";
+    private static final IntakeReading.FileText PORTFOLIO_TEXT = new IntakeReading.FileText(DocumentType.PORTFOLIO,
+            List.of(new IntakeReading.PageText(3, "2023.05 ~ 2023.11 정산 배치 재작성"),
+                    new IntakeReading.PageText(4, SECRET_LINE)));
+
     @Autowired
     private ApplicationReadingService readings;
 
@@ -90,7 +95,7 @@ class ApplicationReadingTests extends IntegrationTest {
 
         redis.opsForValue().set(stream + ":intake:progress:intake/read:" + reading.getId(), json.writeValueAsString(
                 new IntakeReading(List.of(new IntakeReading.ReadDocument(DocumentType.RESUME, 1, true)),
-                        IntakeSlots.empty(), List.of())));
+                        IntakeSlots.empty(), List.of(), List.of())));
         JsonNode partial = json(expect(anonymous().get(path), 200));
         assertThat(partial.path("status").asString()).isEqualTo("READING");
         assertThat(partial.path("documents").get(0).path("type").asString()).isEqualTo("RESUME");
@@ -133,7 +138,7 @@ class ApplicationReadingTests extends IntegrationTest {
                 null, 0, Instant.now()));
         readings.complete(reading.getId(), null, new IntakeReading(
                 List.of(new IntakeReading.ReadDocument(DocumentType.RESUME, 2, true)), IntakeSlots.empty(),
-                List.of(json.readTree("{\"id\":\"d1\",\"kind\":\"PERIOD_MISSING\"}"))));
+                List.of(json.readTree("{\"id\":\"d1\",\"kind\":\"PERIOD_MISSING\"}")), List.of()));
 
         IntakeContext context = readings.context(UUID.fromString(posting.postingId()), reading.getId());
 
@@ -212,6 +217,63 @@ class ApplicationReadingTests extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("파일 글은 읽기 기록에 남아 확인 대화 문맥에 들어가고, 읽기 상태와 진행 상태에는 나가지 않는다")
+    void contextKeepsFileTextsButStatusHidesThem() throws Exception {
+        Posting posting = formPosting("OPTIONAL");
+        UUID postingId = UUID.fromString(posting.postingId());
+        ApplicationReading done = rows.save(new ApplicationReading(postingId, "x", 4, null, 0, Instant.now()));
+        readings.complete(done.getId(), null, new IntakeReading(
+                List.of(new IntakeReading.ReadDocument(DocumentType.PORTFOLIO, 4, true)), IntakeSlots.empty(),
+                List.of(), List.of(PORTFOLIO_TEXT)));
+        ApplicationReading reading = rows.save(new ApplicationReading(postingId, "x", 4, null, 0, Instant.now()));
+        redis.opsForValue().set(stream + ":intake:progress:intake/read:" + reading.getId(), json.writeValueAsString(
+                new IntakeReading(List.of(new IntakeReading.ReadDocument(DocumentType.PORTFOLIO, 4, true)),
+                        IntakeSlots.empty(), List.of(), List.of(PORTFOLIO_TEXT))));
+
+        IntakeContext context = readings.context(postingId, done.getId());
+
+        assertThat(context.texts()).containsExactly(PORTFOLIO_TEXT);
+        assertThat(rows.findById(done.getId()).orElseThrow().getResult()).contains(SECRET_LINE);
+        JsonNode status = json(expect(anonymous().get(readingsPath(posting) + "/" + done.getId()), 200));
+        assertThat(status.toString()).doesNotContain(SECRET_LINE).doesNotContain("texts");
+        JsonNode progress = json(expect(anonymous().get(readingsPath(posting) + "/" + reading.getId()), 200));
+        assertThat(progress.path("status").asString()).isEqualTo("READING");
+        assertThat(progress.path("documents").get(0).path("type").asString()).isEqualTo("PORTFOLIO");
+        assertThat(progress.toString()).doesNotContain(SECRET_LINE).doesNotContain("texts");
+    }
+
+    @Test
+    @DisplayName("다른 공고의 읽기 ID로는 파일 글을 꺼낼 수 없다")
+    void contextHidesFileTextsOfOtherPosting() throws Exception {
+        Posting posting = formPosting("OPTIONAL");
+        Posting other = formPosting("OPTIONAL");
+        ApplicationReading reading = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), "x", 4,
+                null, 0, Instant.now()));
+        readings.complete(reading.getId(), null, new IntakeReading(List.of(), IntakeSlots.empty(), List.of(),
+                List.of(PORTFOLIO_TEXT)));
+
+        IntakeContext context = readings.context(UUID.fromString(other.postingId()), reading.getId());
+
+        assertThat(context.texts()).isEmpty();
+        assertThat(context.documents()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("파일 글이 생기기 전의 읽기 기록은 파일 글을 빈 목록으로 읽는다")
+    void oldResultWithoutTextsReadsEmpty() throws Exception {
+        Posting posting = formPosting("OPTIONAL");
+        ApplicationReading reading = new ApplicationReading(UUID.fromString(posting.postingId()), "x", 1, null, 0,
+                Instant.now());
+        reading.complete("{\"documents\":[],\"slots\":null,\"doubts\":[{\"id\":\"d1\"}]}", Instant.now());
+        rows.save(reading);
+
+        IntakeContext context = readings.context(UUID.fromString(posting.postingId()), reading.getId());
+
+        assertThat(context.texts()).isEmpty();
+        assertThat(context.doubts()).hasSize(1);
+    }
+
+    @Test
     @DisplayName("시작한 지 6시간이 지난 읽기 기록을 지운다")
     void cleanupDeletesOldReadings() throws Exception {
         Posting posting = formPosting("OPTIONAL");
@@ -241,7 +303,8 @@ class ApplicationReadingTests extends IntegrationTest {
         ApplicationReading reading = new ApplicationReading(UUID.fromString(posting.postingId()),
                 ApplicationReadingService.sha256(new ApplicationForm.Upload("이력서.pdf", resume().content())), 1,
                 null, 0, started);
-        reading.complete(json.writeValueAsString(new IntakeReading(List.of(), IntakeSlots.empty(), List.of())),
+        reading.complete(json.writeValueAsString(new IntakeReading(List.of(), IntakeSlots.empty(), List.of(),
+                List.of())),
                 finished);
         return rows.save(reading);
     }

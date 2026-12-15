@@ -18,6 +18,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
@@ -144,6 +147,21 @@ class AiServerClientTests {
                 Duration.ofSeconds(1));
 
         assertUnavailable(() -> client.stream(AiAgent.ROOT, "plan", Map.of(), Reply.class, new Recorded()));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("ai 서버가 요청 값을 담은 오류를 돌려줘도 로그에 그 값(파일 글)을 남기지 않는다")
+    void errorBodyIsNotLogged(CapturedOutput output) {
+        String line = "커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다.";
+        String echoed = "{\"detail\":[{\"loc\":[\"body\",\"texts\"],\"input\":\"" + line + "\"}]}";
+        AiServerClient client = client(request -> Mono.just(json(HttpStatus.UNPROCESSABLE_CONTENT, echoed)),
+                Duration.ofSeconds(1));
+
+        assertUnavailable(() -> client.stream(AiAgent.INTAKE, "turn", Map.of(), Reply.class, new Recorded()));
+        assertUnavailable(() -> client.post(AiAgent.INTAKE, "turn", Map.of(), Reply.class));
+        assertThat(output).contains("AI server stream failed").contains("AI server call failed")
+                .doesNotContain(line);
     }
 
     @Test

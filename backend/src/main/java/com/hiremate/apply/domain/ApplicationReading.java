@@ -17,7 +17,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 제출 전 파일 읽기. 파일은 저장하지 않고 해시와 쪽 수만 둔다. 결과는 JSON 글(IntakeReading)이다.
+ * 제출 전 파일 읽기. PDF 원본은 저장하지 않고 해시와 쪽 수만 둔다. 결과는 JSON 글(IntakeReading)이고, 채운 칸과
+ * 물어볼 점 외에 쪽별 파일 글(texts)도 들어 있다. 파일 글은 확인 대화가 파일에서 다시 찾을 때 쓴다. 기록은 제출하거나
+ * 시작한 지 {@link #KEEP}이 지나면 통째로 지운다. (V67 마이그레이션 주석은 파일 글을 두기 전에 쓴 것이다.)
  *
  * <p>마감 전에 시작한 읽기가 마감 뒤에 끝나면 끝난 때부터 {@link #GRACE} 동안 늦은 제출을 받는다.
  * 읽기가 {@link #READ_LIMIT} 안에 끝나지 않으면 실패로 본다.

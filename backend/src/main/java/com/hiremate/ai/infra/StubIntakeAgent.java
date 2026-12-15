@@ -26,12 +26,12 @@ class StubIntakeAgent implements IntakeAgent {
     public Reading read(IntakeReadRequest request) {
         return new Reading(null, new IntakeReading(request.documents().stream()
                 .map(file -> new IntakeReading.ReadDocument(file.type(), file.pages().size(), true))
-                .toList(), IntakeSlots.empty(), List.of()));
+                .toList(), IntakeSlots.empty(), List.of(), List.of()));
     }
 
     @Override
     public IntakeTurnResult turn(String session, IntakePosting posting, IntakeSlots slots, List<IntakeAnswer> answers,
-            IntakeInput input, ChatProgress progress) {
+            IntakeInput input, List<IntakeReading.FileText> texts, ChatProgress progress) {
         String reply = input.kind() == IntakeInput.Kind.START
                 ? "경력, 프로젝트, 학력, 자격을 왼쪽 칸에 채워 주세요."
                 : "개발용 응답이라 칸을 바꾸지 않았어요. 왼쪽에서 직접 고쳐 주세요.";

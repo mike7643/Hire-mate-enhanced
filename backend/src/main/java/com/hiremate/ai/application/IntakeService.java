@@ -3,6 +3,7 @@ package com.hiremate.ai.application;
 import com.hiremate.apply.ApplicationForm;
 import com.hiremate.apply.ApplicationReadingService;
 import com.hiremate.apply.IntakeContext;
+import com.hiremate.apply.IntakeReading;
 import com.hiremate.apply.IntakeSlots;
 import com.hiremate.apply.OpenedReading;
 import com.hiremate.global.ApiException;
@@ -86,15 +87,24 @@ public class IntakeService {
         };
         ApplicationTarget target = context.target();
         return new Turn(session, new IntakePosting(target.postingId(), target.companyName(), target.postingTitle(),
-                target.blind(), target.form()), slots, List.copyOf(answers), input);
+                target.blind(), target.form()), slots, List.copyOf(answers), input, context.texts());
     }
 
     public IntakeTurnResult turn(Turn turn, ChatProgress progress) {
-        return agent.turn(turn.session(), turn.posting(), turn.slots(), turn.answers(), turn.input(), progress);
+        return agent.turn(turn.session(), turn.posting(), turn.slots(), turn.answers(), turn.input(), turn.texts(),
+                progress);
     }
 
-    /** 확인을 마친 대화 한 번의 요청. */
+    /**
+     * 확인을 마친 대화 한 번의 요청.
+     *
+     * @param texts 읽기 기록의 쪽별 파일 글. 화면이 보내지 않고 backend가 이 공고의 읽기 기록에서 꺼낸다
+     */
     public record Turn(String session, IntakePosting posting, IntakeSlots slots, List<IntakeAnswer> answers,
-            IntakeInput input) {
+            IntakeInput input, List<IntakeReading.FileText> texts) {
+
+        public Turn {
+            texts = texts == null ? List.of() : List.copyOf(texts);
+        }
     }
 }

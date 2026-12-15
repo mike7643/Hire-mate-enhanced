@@ -26,7 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 제출 전 파일 읽기 (지원서 2단계). 지원자가 올린 이력서 · 포트폴리오를 AI 워커가 읽어 지원서 칸을 채우는 동안의 기록이다.
- * 파일은 저장하지 않는다. 결과는 지원자 화면이 가져가고, 제출하거나 시작한 지 6시간이 지나면 지운다.
+ * PDF 원본은 저장하지 않는다. 결과에는 채운 칸과 물어볼 점, 쪽별 파일 글이 함께 남는다. 채운 칸은 지원자 화면이 가져가고,
+ * 물어볼 점과 파일 글은 확인 대화가 이 공고의 읽기에서 꺼내 ai 서버에 넘길 때만 쓴다(읽기 상태에는 내보내지 않는다).
+ * 기록은 제출하거나 시작한 지 6시간이 지나면 통째로 지운다.
  *
  * <p>마감 전에 시작한 읽기가 마감 뒤에 끝나면 끝난 때부터 2시간 동안 그 지원자의 확인 대화와 제출을 받는다(늦은 제출).
  * 마감 뒤에는 새 읽기를 시작할 수 없다.
@@ -133,7 +135,8 @@ public class ApplicationReadingService {
                 .filter(found -> found.statusAt(Instant.now()) == ReadingStatus.Status.DONE)
                 .map(this::result);
         return new IntakeContext(window.target(), result.map(IntakeReading::doubts).orElse(List.of()),
-                result.map(IntakeReading::documents).orElse(List.of()));
+                result.map(IntakeReading::documents).orElse(List.of()),
+                result.map(IntakeReading::texts).orElse(List.of()));
     }
 
     /**

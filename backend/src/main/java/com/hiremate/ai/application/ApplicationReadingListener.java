@@ -48,7 +48,10 @@ class ApplicationReadingListener {
         try {
             readings.complete(readingId, result.jobId(), json.treeToValue(result.result(), IntakeReading.class));
         } catch (JacksonException | IllegalArgumentException exception) {
-            log.warn("File reading {} returned an unreadable result", readingId, exception);
+            // 오류 글에는 읽지 못한 값이 실린다. 결과에는 파일 글이 있으니 예외 종류와 JSON 위치만 남긴다
+            String where = exception instanceof JacksonException jackson ? jackson.getPathReference() : "";
+            log.warn("File reading {} returned an unreadable result: {} at {}", readingId,
+                    exception.getClass().getSimpleName(), where);
             readings.fail(readingId, result.jobId());
         }
     }
