@@ -640,6 +640,104 @@ def test_get_llm_builds_chat_llm(monkeypatch: pytest.MonkeyPatch, effort: str | 
         client.get_llm.cache_clear()
 
 
+def built_llm(
+    monkeypatch: pytest.MonkeyPatch, profile: str, answer: dict[str, Any], requests: list[dict[str, Any]]
+) -> ChatLlm:
+    """build_llm이 만든 모델 그대로 요청을 보내고, 보낸 본문을 requests에 모은다."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=answer)
+
+    monkeypatch.setattr(settings, "llm_profile", profile)
+    monkeypatch.setattr(settings, "llm_base_url", "http://llm.test/v1")
+    monkeypatch.setattr(settings, "llm_model", "test-model")
+    monkeypatch.setattr(settings, "llm_api_key", SecretStr("test"))
+    monkeypatch.setattr(settings, "llm_max_tokens", 512)
+    monkeypatch.setattr(settings, "llm_providers", "")
+    llm = client.build_llm(RecordingCallLog())
+    assert isinstance(llm, ChatLlm)
+    model = llm._model
+    assert isinstance(model, ChatOpenAI)
+    connection = ChatOpenAI(
+        base_url="http://llm.test/v1",
+        api_key=SecretStr("test"),
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    model.root_async_client, model.async_client = connection.root_async_client, connection.async_client
+    return llm
+
+
+# Ollama의 /v1/chat/completions는 max_tokens만 따르고 max_completion_tokens는 무시한다
+LIMIT_NAMES = [
+    ("local", "max_tokens", "max_completion_tokens"),
+    ("openai", "max_completion_tokens", "max_tokens"),
+    ("custom", "max_completion_tokens", "max_tokens"),
+]
+
+
+@pytest.mark.parametrize("method", ["json_schema", "function_calling", "json_mode"])
+@pytest.mark.parametrize(("profile", "sent", "absent"), LIMIT_NAMES)
+async def test_structured_request_carries_the_limit_the_server_reads(
+    monkeypatch: pytest.MonkeyPatch, profile: str, sent: str, absent: str, method: str
+) -> None:
+    monkeypatch.setattr(settings, "llm_structured_output", method)
+    requests: list[dict[str, Any]] = []
+    answer = (
+        tool_completion(("Summary", {"text": "답"})) if method == "function_calling" else completion('{"text": "답"}')
+    )
+    llm = built_llm(monkeypatch, profile, answer, requests)
+
+    await llm.structured(Summary, agent="root", system="", user="json")
+
+    assert requests[0][sent] == 512
+    assert absent not in requests[0]
+
+
+@pytest.mark.parametrize(("profile", "sent", "absent"), LIMIT_NAMES)
+async def test_agent_limit_is_sent_under_the_same_name(
+    monkeypatch: pytest.MonkeyPatch, profile: str, sent: str, absent: str
+) -> None:
+    requests: list[dict[str, Any]] = []
+    built = built_llm(monkeypatch, profile, completion('{"text": "답"}'), requests)
+    llm = ChatLlm(
+        built._model,
+        RecordingCallLog(),
+        model_name="test-model",
+        method="json_schema",
+        agent_max_calls=8,
+        structured_max_tokens={"short": 64},
+    )
+
+    await llm.structured(Summary, agent="short", system="", user="")
+    await llm.structured(Summary, agent="other", system="", user="")
+
+    assert [request[sent] for request in requests] == [64, 512]
+    assert all(absent not in request for request in requests)
+
+
+@pytest.mark.parametrize(("profile", "sent", "absent"), LIMIT_NAMES)
+async def test_tool_agent_request_carries_the_limit_the_server_reads(
+    monkeypatch: pytest.MonkeyPatch, profile: str, sent: str, absent: str
+) -> None:
+    requests: list[dict[str, Any]] = []
+    llm = built_llm(monkeypatch, profile, tool_completion(("Summary", {"text": "답"})), requests)
+
+    await llm.tool_agent(Summary, agent="root", system="", tools=[]).run("질문")
+
+    assert requests[0][sent] == 512
+    assert absent not in requests[0]
+
+
+def test_local_profile_keeps_a_reusable_analysis_recipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    llm = built_llm(monkeypatch, "local", completion(""), [])
+
+    recipe = llm.analysis_recipe()
+
+    assert recipe is not None
+    assert recipe["max_tokens"] == 512
+
+
 def test_get_llm_limits_openrouter_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "llm_model", "test-model")
     monkeypatch.setattr(settings, "llm_api_key", SecretStr("test"))
