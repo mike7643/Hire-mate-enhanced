@@ -239,9 +239,10 @@ function sentContent(appended: () => [string, unknown][]) {
 
 const pdf = () => new File(['%PDF'], '이력서.pdf', { type: 'application/pdf' })
 
-/** 이력서를 고르고 읽기 상태를 한 번 본 뒤까지 기다린다 */
+/** 이력서를 고르고 파일 읽기를 누른 뒤 읽기 상태를 한 번 본 뒤까지 기다린다 */
 async function readResume() {
   fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+  fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
   expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
   await act(() => vi.advanceTimersByTimeAsync(2000))
 }
@@ -538,6 +539,7 @@ describe('올린 파일 읽기와 확인 대화', () => {
     await toWriting()
     fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
     fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+    fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
 
     await act(() => vi.advanceTimersByTimeAsync(2000))
     expect(await screen.findByLabelText('경력 1 회사')).toHaveValue('다온커머스')
@@ -559,6 +561,7 @@ describe('올린 파일 읽기와 확인 대화', () => {
     })
     await toWriting()
     fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+    fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
 
     expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '제출하기' })).toBeDisabled()
@@ -642,21 +645,42 @@ describe('올린 파일 읽기와 확인 대화', () => {
     expect(screen.getByLabelText('지원 동기')).toHaveValue('그대로 둘 답')
   })
 
-  it('파일을 빼면 칸은 두고 그 파일에서 온 카드의 출처만 지운다', async () => {
+  it('파일을 골라도 바로 읽지 않고, 파일 읽기를 눌러야 고른 파일을 함께 읽는다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const { appended, onSubmitted } = renderForm(spec())
+    renderForm(spec())
+    await toWriting()
+    const button = () => screen.getByRole('button', { name: '파일 읽기' })
+    expect(button()).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+    fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+    expect(screen.queryByText(/파일을 읽고 있어요/)).not.toBeInTheDocument()
+    expect(button()).toBeEnabled()
+
+    fireEvent.click(button())
+    expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '읽는 중…' })).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    await waitFor(() => expect(screen.getByLabelText('경력 1 회사')).toHaveValue('다온커머스'))
+    // 읽은 파일이 그대로면 다시 누르지 못하고, 파일을 바꾸면 다시 누를 수 있다
+    expect(button()).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+    expect(button()).toBeEnabled()
+  })
+
+  it('파일을 빼면 그 파일에서 온 카드를 지우고 다른 카드는 둔다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderForm(spec())
     await toWriting()
     await readResume()
     expect(await screen.findByText('이력서 1쪽')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '경력 추가' }))
+    type('경력 2 회사', '한빛정보시스템')
 
     fireEvent.click(screen.getByRole('button', { name: '빼기' }))
     expect(screen.queryByText('이력서 1쪽')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('경력 1 회사')).toHaveValue('다온커머스')
-    type('지원 동기', '답')
-    submit()
-
-    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
-    expect((sentContent(appended).careers as { source: unknown }[])[0].source).toBeNull()
+    expect(screen.getByLabelText('경력 1 회사')).toHaveValue('한빛정보시스템')
+    expect(screen.queryByLabelText('경력 2 회사')).not.toBeInTheDocument()
   })
 
   it('읽지 못하면 알리고 대화나 직접 입력으로 채우게 한다', async () => {

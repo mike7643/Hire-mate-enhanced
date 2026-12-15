@@ -492,14 +492,13 @@ export function sourceLabel(source: CardSource | null): string {
   return `${label} ${text}쪽`
 }
 
-/** 빼낸 파일에서 온 카드의 출처를 지운다. 칸은 그대로 둔다 */
-export function clearSources(form: UseFormReturn<StructuredValues>, kind: 'RESUME' | 'PORTFOLIO') {
+/** 그 파일에서 온 카드를 지운다. 대화나 직접 입력으로 만든 카드는 둔다 */
+export function dropFileCards(form: UseFormReturn<StructuredValues>, kind: 'RESUME' | 'PORTFOLIO') {
   for (const key of KEYS) {
     const cards = form.getValues(key) as { source: CardSource | null }[]
     if (!cards.some((card) => card.source?.kind === kind)) continue
-    form.setValue(
-      key,
-      cards.map((card) => (card.source?.kind === kind ? { ...card, source: null } : card)) as never,
-    )
+    form.setValue(key, cards.filter((card) => card.source?.kind !== kind) as never, {
+      shouldDirty: true,
+    })
   }
 }
