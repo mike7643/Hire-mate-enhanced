@@ -1080,16 +1080,18 @@ def _joined_sentences(text: str) -> list[str]:
     return sentences
 
 
-def _document_lines(state: State) -> list[str]:
+def _document_lines(state: State, exclude: frozenset[str] = frozenset()) -> list[str]:
     """지원 문서 문장 전체 (PDF 줄바꿈을 이어 붙임). sentences와 달리 '연락처 · 주소'가 든 문장도 남긴다.
 
     위험 신호 문장('연락처 · 주소를 묶어 공유 폴더에 올렸습니다')은 그 낱말 때문에 sentences에서 빠지기 때문이다.
+    exclude에 든 원문 줄은 잇기 전에 뺀다. 이은 뒤에는 앞 줄에 붙어 같은 줄로 알아볼 수 없다.
     """
     lines: list[str] = []
     for document in state["applicant"].documents:
         if document.type not in PICK_DOCUMENTS:
             continue
-        for line in _joined_sentences(document.text):
+        text = "\n".join(line for line in document.text.splitlines() if line.strip() not in exclude)
+        for line in _joined_sentences(text):
             if len(line) >= 8 and not _document_header(line, state["applicant"].info.name):
                 lines.append(line)
     return lines
@@ -1204,17 +1206,16 @@ def _career_evident(gap: Gap, state: State) -> bool:
     # 🎤 문장 단위(_document_lines)만 보면 안 된다: 마침표 없는 표 형식 이력서는 페이지 전체가 한 덩어리로 이어지고,
     #    그 덩어리가 'SYNTHETIC SAMPLE …'로 시작해 머리말로 빠지면 근무 기간이 통째로 사라진다 (실제 최민재).
     #    그래서 원문 줄도 함께 본다. 같은 기간이 두 번 들어가도 _career_months가 구간을 합쳐 한 번만 센다
-    lines = _document_lines(state) + [
+    # 공통 칸 지원서의 교육, 활동 카드 제목 줄은 경력 기간이 아니다
+    content = state["applicant"].content
+    activities = frozenset(activity_title(activity) for activity in content.activities) if content else frozenset()
+    lines = _document_lines(state, activities) + [
         line.strip()
         for document in state["applicant"].documents
         if document.type in PICK_DOCUMENTS
         for line in document.text.splitlines()
-        if line.strip()
+        if line.strip() and line.strip() not in activities
     ]
-    # 공통 칸 지원서의 교육, 활동 카드 제목 줄은 경력 기간이 아니다
-    content = state["applicant"].content
-    activities = {activity_title(activity) for activity in content.activities} if content else set()
-    lines = [line for line in lines if line not in activities]
     years = re.search(r"(\d+)\s*년\s*이상", condition)
     months = re.search(r"(\d+)\s*개월\s*이상", condition)
     need = int(years.group(1)) * 12 if years else int(months.group(1)) if months else 12

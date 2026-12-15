@@ -3745,3 +3745,26 @@ def test_activity_periods_are_not_career(
     # 같은 줄이라도 PDF 지원서에서는 기간으로 세고, 공통 칸 지원서의 교육, 활동 카드면 세지 않는다
     assert _career_evident(gap, pdf)
     assert not _career_evident(gap, cards)
+
+
+def test_activity_periods_after_a_bullet_are_not_career(
+    sample_applicants: dict[str, ApplicantDetail], sample_posting: PostingContent, newcomer_analysis: CandidateAnalysis
+) -> None:
+    from hiremate_ai.agents.analysis.application.cards import activity_title
+    from hiremate_ai.agents.generation.interview.agent import _career_evident
+    from hiremate_ai.contract import ApplicationContent, ContentActivity
+
+    condition = "Java 또는 Kotlin 기반 서버 개발 경력 3년 이상"
+    gap = Gap("", REQUIRED, condition, "", criterion_id="Q-01", mode=FACT, title=condition)
+    course = ContentActivity(name="가상 백엔드 과정", start="2019.03", end="2019.08", lines=["Java Spring 백엔드 수료"])
+    club = ContentActivity(name="노을 4기", start="2020.01", end="2025.07")
+    # backend가 그리는 순서: 칸 제목, 첫 카드, 마침표 없는 한 일 줄, 둘째 카드. 둘째 카드 제목이 앞 줄에 이어 붙는다
+    text = "\n".join(["교육, 활동", activity_title(course), "- Java Spring 백엔드 수료", activity_title(club)])
+    drawn = _with_resume(sample_applicants["이도윤"], text)
+    cards = selection_state(
+        drawn.model_copy(update={"content": ApplicationContent(activities=[course, club])}),
+        sample_posting,
+        newcomer_analysis,
+    )
+
+    assert not _career_evident(gap, cards)
