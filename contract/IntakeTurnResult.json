@@ -12,6 +12,7 @@
       "to": null,
       "skill": null,
       "questionId": null,
+      "index": null,
       "career": null,
       "project": null,
       "education": null,
@@ -29,6 +30,7 @@
       "to": null,
       "skill": "Redis",
       "questionId": null,
+      "index": null,
       "career": null,
       "project": null,
       "education": null,
@@ -46,6 +48,7 @@
       "to": null,
       "skill": null,
       "questionId": null,
+      "index": null,
       "career": {
         "id": "c4",
         "company": "다온커머스",
@@ -82,7 +85,16 @@
       "c1.l5"
     ],
     "index": 2,
-    "total": 2
+    "total": 2,
+    "edits": [
+      {
+        "id": "e1",
+        "place": "다온커머스 경력의 한 일",
+        "before": "써버를",
+        "after": "서버를",
+        "target": "c1.l5"
+      }
+    ]
   },
   "remaining": 0,
   "resolved": [
