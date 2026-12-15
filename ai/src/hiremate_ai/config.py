@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     llm_report_max_calls: int = 18
     # 호출 한 번에 모델이 쓰는 최대 토큰. 모델이 끝없이 쓰다 시간을 다 쓰는 것을 막는다.
     # 긴 자기소개서(1만 자 이상)의 문장 분석은 경험 목록이 길어 2048에서 답이 잘렸다
+    # 로컬 Gemma 실측(추론 끔): 1만 2천 자 자기소개서의 문장 분석이 7386토큰으로 가장 길었다
     llm_max_tokens: int = 16384
     # 0이면 같은 질문에 같은 답을 낸다. Root의 지원자 찾기는 같은 질문에 같은 후보가 나와야 한다.
     # none이면 temperature를 보내지 않는다 (temperature를 받지 않는 모델용). 비우면 기본값 0이다

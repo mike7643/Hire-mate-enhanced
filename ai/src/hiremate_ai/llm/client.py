@@ -13,6 +13,7 @@ from hiremate_ai.config import GEMMA_DOCUMENT_MODEL, settings
 from hiremate_ai.db.session import session_factory
 from hiremate_ai.llm.call_log import CallLog, DbCallLog
 from hiremate_ai.llm.chat import ChatLlm, ToolAgent
+from hiremate_ai.llm.ollama_chat import OllamaChatOpenAI
 from hiremate_ai.llm.ollama_normalization import OllamaNormalizationLlm
 from hiremate_ai.llm.tracing import traced
 
@@ -137,7 +138,8 @@ def build_llm(call_log: CallLog, *, timeout: float | None = None) -> LlmClient:
         raise LlmNotConfiguredError("LLM_MODEL이 비어 있다. ai/.env에 모델 연결 설정을 넣는다 (ai/.env.example 참고).")
     if not settings.llm_api_key.get_secret_value():
         raise LlmNotConfiguredError("LLM_API_KEY가 비어 있다. 키가 필요 없는 서버면 아무 값이나 넣는다.")
-    model = ChatOpenAI(
+    chat_model = OllamaChatOpenAI if settings.llm_profile == "local" else ChatOpenAI
+    model = chat_model(
         model=settings.llm_model,
         base_url=settings.llm_base_url,
         api_key=settings.llm_api_key,
