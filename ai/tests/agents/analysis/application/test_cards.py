@@ -21,6 +21,7 @@ from hiremate_ai.contract import (
     ContentCareer,
     ContentCertificate,
     ContentEducation,
+    ContentLanguage,
     ContentProject,
     DocumentType,
 )
@@ -179,8 +180,9 @@ def test_resume_digest_from_cards() -> None:
         detail.content.careers[0].lines[0],
     ]
     # 포트폴리오에 그린 프로젝트는 이력서 정리에 넣지 않는다. 자격은 지원자가 제출한 칸 그대로 보인다
-    assert [section.title for section in digest.sections] == ["경력", "교육, 활동", "기술 · 자격"]
+    assert [section.title for section in digest.sections] == ["경력", "교육, 활동", "기술 · 자격", "어학"]
     assert digest.sections[2].items == ["정보처리기사 (2020.11)"]
+    assert digest.sections[3].items == ["TOEIC 900 (2025.03)"]
 
 
 def test_card_without_quotable_line_is_dropped() -> None:
@@ -232,6 +234,7 @@ def test_blind_card_digest_drops_education_terms() -> None:
         update={
             "projects": [project],
             "certificates": [ContentCertificate(name="학점은행제 학사"), ContentCertificate(name="정보처리기사")],
+            "languages": [ContentLanguage(name="학사 영어시험", score="1급"), ContentLanguage(name="OPIc", score="IH")],
         }
     )
     portfolio = _document(detail, DocumentType.PORTFOLIO)
@@ -242,7 +245,8 @@ def test_blind_card_digest_drops_education_terms() -> None:
     assert card_digest(portfolio, content, blind=True) is None
     assert card_digest(portfolio, content) is not None
     resume = card_digest(_document(detail, DocumentType.RESUME), content, blind=True)
-    assert resume is not None and resume.sections[-1].items == ["정보처리기사"]
+    assert resume is not None
+    assert [section.items for section in resume.sections[-2:]] == [["정보처리기사"], ["OPIc IH"]]
 
 
 def test_activity_title_shows_one_month_for_a_single_date() -> None:
@@ -250,6 +254,14 @@ def test_activity_title_shows_one_month_for_a_single_date() -> None:
     assert activity_title(award) == card_title("가상 우수상", "가상 교육원", "2025.08")
     ongoing = ContentActivity(name="가상 동아리", start="2025.03")
     assert activity_title(ongoing) == card_title("가상 동아리", "2025.03 ~ 진행 중")
+
+
+def test_language_cards_make_no_facts() -> None:
+    content = ApplicationContent(languages=[ContentLanguage(name="TOEIC", score="900", date="2025.03")])
+
+    facts = card_facts(content, DocumentType.RESUME)
+
+    assert (facts.facts, facts.periods) == ([], [])
 
 
 def test_activity_cards_make_no_facts() -> None:

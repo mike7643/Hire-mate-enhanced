@@ -274,7 +274,10 @@ class ApplicationContent(ContractModel):
 
 
 class ApplicantDetail(ContractModel):
-    """지원서 전체 (apply.ApplicantDetail). certificates는 자격과 어학 시험을 한 줄씩 적은 글이다. content는 공통 칸 지원서의 카드이고 PDF 지원서는 None이다."""
+    """지원서 전체 (apply.ApplicantDetail). certificates는 자격과 어학 시험을 한 줄씩 적은 글이다.
+
+    content는 공통 칸 지원서의 카드이고 PDF 지원서는 None이다.
+    """
 
     info: ApplicantInfo
     phone: str

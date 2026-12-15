@@ -37,7 +37,7 @@ ASSESS_SYSTEM = f"""너는 지원자 한 명의 서류 전체를 보고 아래 �
 # 입력
 - 평가 항목: 판정할 항목 번호(Q-01 …), 유형, 판정 기준(충족 · 부분 충족 · 미충족).
 - 경력표: 코드가 뽑은 근무 · 활동 기간과 개월 수. 번호가 붙어 있고, career_periods와 jobs는 이 번호로 답한다.
-- 제출한 자격증, 성과를 연결할 항목, 채용 직무와 공고 주요 업무.
+- 제출한 자격증과 어학 시험, 성과를 연결할 항목, 채용 직무와 공고 주요 업무.
 - 서류: 제출 문서 원문 (이력서 · 자기소개서 · 포트폴리오).
 - facts: 서류 문장을 하나씩 분석해 뽑은 경험 목록.
 
@@ -99,7 +99,7 @@ async def assess(
     parts = [
         criteria_listing(asked) if asked else "# 평가 항목\n(모델이 판정할 항목 없음)",
         career_block(periods),
-        "# 제출한 자격증\n" + data_block("certificates", evidence.certificates or "(없음)"),
+        "# 제출한 자격, 어학\n" + data_block("certificates", evidence.certificates or "(없음)"),
         "# 성과를 연결할 항목\n"
         + data_block("criteria", "\n".join(f"[{c.criterion_id}] {c.text}" for c in targets) or "(없음)"),
         f"# 채용 직무\n{posting.title} ({posting.job_category})\n공고 주요 업무:\n"

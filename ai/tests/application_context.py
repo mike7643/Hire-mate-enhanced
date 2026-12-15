@@ -158,7 +158,7 @@ class Script:
 
     def _verdicts(self, user: str, round_no: int) -> list[CriterionVerdict]:
         # 평가 항목 목록(경력표 앞)의 번호만 본다. '성과를 연결할 항목' 목록에도 번호가 나온다
-        listing = user.split("경력표 (코드가 계산한")[0].split("제출한 자격증")[0]
+        listing = user.split("경력표 (코드가 계산한")[0].split("제출한 자격, 어학")[0]
         ids = list(dict.fromkeys(re.findall(r"^\[([QP]-\d+)\]", listing, re.MULTILINE)))
         answers = []
         for criterion_id in [found for found in ids if found not in self.omit]:
