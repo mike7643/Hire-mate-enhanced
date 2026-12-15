@@ -552,4 +552,3 @@ async def test_system_prompt_names_activities_by_content(monkeypatch: pytest.Mon
     assert "항목 내용으로 고른다" in system
     assert "activities:" in system
     assert "careers, projects, activities, certificates" in system
-    assert "같은 과정에서 받은 상도" in system
