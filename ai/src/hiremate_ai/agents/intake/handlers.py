@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from hiremate_ai.agents.guardrails import personal_fact
-from hiremate_ai.agents.intake.dates import marks_current, parse_month, parse_period
+from hiremate_ai.agents.intake.dates import marks_current, months, parse_month, parse_period
 from hiremate_ai.agents.intake.doubts import card_name, period_text
 from hiremate_ai.agents.intake.edits import CARD_WORDS, replace, texts
 from hiremate_ai.agents.intake.files import locate
@@ -210,7 +210,7 @@ def change(work: Work, *, find: str, value: str, card: str, field: ChangeField |
 
     card와 field가 있으면 그 칸을 바꾸고 find는 쓰지 않는다. 모델이 기간 같은 칸 값을 find에 함께 적는다.
     """
-    clean = _from_message(work, value)
+    clean = _stated_period(work, value) if field in ("start", "end") else _from_message(work, value)
     found = _card(work, card)
     subjects = {value, f"{card}.{field}" if card and field else card, f"find:{find}" if find else ""}
     label = _change_label(found, field, clean, find)
@@ -318,6 +318,7 @@ def add(
     section: SectionKind | None,
     name: str,
     label: str,
+    score: str,
     degree: str,
     period: str,
     lines: list[str],
@@ -333,6 +334,9 @@ def add(
         # 파일 글은 원문과 쪽을 보이고 고른 뒤에만 넣는다
         return "넣지 않았다: 파일 글은 find_in_files가 지원자에게 보이고 고른 뒤에 넣는다. 다시 넣지 않는다."
     used = used_ids(work.sheet.slots)
+    if section is not None and name and not lines and not skills:
+        # 카드 번호는 한 일이나 기술을 더할 곳이다. 둘 다 없으면 같은 시험을 또 본 것처럼 새 카드를 넣으려는 말이다
+        card = ""
     subjects = {card, name, *skills, *lines}
     if card:
         return _add_to_card(work, card, kept, skills, subjects)
@@ -342,13 +346,13 @@ def add(
         work.fail(subjects, "내용 넣기")
         return "넣을 내용이 없다. 새 카드는 section과 name을 쓴다."
     clean = _from_message(work, name)
-    score = _optional(work, label) if section == "LANGUAGE" else None
+    points = _optional(work, score) if section == "LANGUAGE" else None
     if clean is not None and section == "LANGUAGE":
-        clean = exam_name(clean, score)
+        clean = exam_name(clean, points)
     if section == "LANGUAGE" and not work.posting.form.enabled(section) and work.posting.form.enabled("CERTIFICATE"):
         # 어학 칸이 없는 공고는 파일 읽기와 같이 이름과 점수를 이어 자격에 넣는다
         section = "CERTIFICATE"
-        clean = exam_line(clean, score) if clean else None
+        clean = exam_line(clean, points) if clean else None
     label_text = f"{clean} {SECTION_LABELS[section]} 넣기" if clean else f"{SECTION_LABELS[section]} 넣기"
     if not work.posting.form.enabled(section):
         work.fail(subjects, label_text)
@@ -362,13 +366,13 @@ def add(
     key = SECTION_KEYS[section]
     data = work.sheet.slots.model_dump()
     named = [item for item in data[key] if compact(item[NAME_FIELDS[key]]) == compact(clean)]
-    if key == "languages" and score:
+    if key == "languages" and points:
         # 점수가 다르면 따로 본 시험이다. 같은 점수의 카드, 점수가 빈 카드 순서로 고른다
-        named = [item for item in named if compact(item["score"] or "") == compact(score)] or [
+        named = [item for item in named if _points(item["score"]) == _points(points)] or [
             item for item in named if not item["score"]
         ]
     same = next(iter(named), None)
-    planned = _Planned(label=label, degree=degree, period=period, skills=skills)
+    planned = _Planned(label=points or "" if key == "languages" else label, degree=degree, period=period, skills=skills)
     if same is not None:
         return _added(work, _fill_card(work, key, same, planned, kept, used), subjects, label_text)
     return _added(work, [_new_card(work, key, clean, planned, kept, used)], subjects, label_text)
@@ -448,7 +452,7 @@ def _new_card(work: Work, key: str, name: str, planned: _Planned, lines: list[st
     card_id = new_id(used, "c")
     source = CardSource(kind="CHAT")
     label = _optional(work, planned.label)
-    period = _from_message(work, planned.period)
+    period = _stated_period(work, planned.period)
     read = parse_period(period) if period else None
     start = read.start.value if read and read.start else None
     end = read.end.value if read and read.end else None
@@ -510,7 +514,7 @@ def _fill_card(
     label = _optional(work, planned.label)
     if label_field and label and not card.get(label_field):
         ops.append(IntakeOp(op="set", card=card["id"], field=label_field, value=label))
-    period = _from_message(work, planned.period)
+    period = _stated_period(work, planned.period)
     if period and key in DATE_KEYS:
         read = parse_period(period)
         if not card.get("date") and read.start and read.start.value:
@@ -760,6 +764,22 @@ def _from_message(work: Work, value: str | None) -> str | None:
     """지원자 글에 있는 값만. 공백을 하나로 줄인다."""
     clean = " ".join((value or "").split())
     return clean if clean and contains(work.message, clean) else None
+
+
+def _stated_period(work: Work, value: str | None) -> str | None:
+    """지원자 글에 있는 기간. '2023년 2월'을 2023.02로 낸 것처럼 표기만 다르면 쓴다."""
+    clean = _from_message(work, value)
+    if clean is not None:
+        return clean
+    wanted, stated = months(value or ""), months(work.message)
+    if not wanted or any(month not in stated for month in wanted):
+        return None
+    return None if marks_current(value or "") and not marks_current(work.message) else value
+
+
+def _points(score: str | None) -> str:
+    """견줄 점수. 900점과 900은 같은 점수다."""
+    return compact(score or "").removesuffix("점")
 
 
 def _optional(work: Work, value: str | None) -> str | None:

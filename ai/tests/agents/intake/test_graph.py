@@ -518,7 +518,7 @@ async def test_language_goes_in_with_its_score_and_date() -> None:
 
     result = await chat.say(
         "2025년 3월에 본 토익 900점 추가해 줘",
-        call("add", section="LANGUAGE", name="토익 900", label="900", period="2025년 3월"),
+        call("add", section="LANGUAGE", name="토익 900", score="900", period="2025년 3월"),
         DONE,
     )
 
@@ -532,6 +532,54 @@ async def test_language_goes_in_with_its_score_and_date() -> None:
     assert chat.slots == SLOTS
 
 
+async def test_taken_month_in_another_format_is_kept_only_if_the_applicant_said_it() -> None:
+    chat = Chat()
+    await chat.start()
+
+    await chat.say(
+        "2023년 2월에 본 토익 800점도 넣고, 2021년 11월 정보처리기사도 넣어 줘",
+        [
+            call("add", section="LANGUAGE", name="토익", score="800", period="2023.02"),
+            call("add", section="CERTIFICATE", name="정보처리기사", period="2021.12"),
+        ],
+        DONE,
+    )
+
+    assert [(card.score, card.date) for card in chat.slots.languages] == [("800", "2023.02")]
+    assert [card.date for card in chat.slots.certificates] == [None]
+
+
+async def test_date_change_in_another_format_is_kept_only_if_the_applicant_said_it() -> None:
+    chat = Chat(slots=IntakeSlots(languages=[Language(id="c1", name="토익", score="900점")]))
+    await chat.start()
+
+    await chat.say("토익은 2025년 3월에 봤어", [call("change", card="c1", field="start", value="2025.04")], DONE)
+    assert chat.slots.languages[0].date is None
+
+    await chat.say(
+        "토익 900은 2025년 3월에 봤어",
+        [
+            call("change", card="c1", field="start", value="2025.03"),
+            call("add", section="LANGUAGE", name="토익", score="900"),
+        ],
+        DONE,
+    )
+    assert [(card.score, card.date) for card in chat.slots.languages] == [("900점", "2025.03")]
+
+
+async def test_another_attempt_is_added_even_if_the_model_points_at_the_first_card() -> None:
+    chat = Chat(slots=IntakeSlots(languages=[Language(id="c1", name="토익", score="920")]))
+    await chat.start()
+
+    await chat.say(
+        "2023년 2월에 본 토익 800점도 넣어 줘",
+        [call("add", section="LANGUAGE", name="토익", score="800", period="2023.02", card="c1")],
+        DONE,
+    )
+
+    assert [(card.score, card.date) for card in chat.slots.languages] == [("920", None), ("800", "2023.02")]
+
+
 async def test_language_fills_an_empty_score_and_keeps_another_attempt() -> None:
     chat = Chat(slots=EXAM_SLOTS)
     await chat.start()
@@ -539,8 +587,8 @@ async def test_language_fills_an_empty_score_and_keeps_another_attempt() -> None
     await chat.say(
         "오픽 IH, 토익 900 넣어 줘",
         [
-            call("add", section="LANGUAGE", name="오픽", label="IH"),
-            call("add", section="LANGUAGE", name="토익", label="900"),
+            call("add", section="LANGUAGE", name="오픽", score="IH"),
+            call("add", section="LANGUAGE", name="토익", score="900"),
         ],
         DONE,
     )
@@ -584,7 +632,7 @@ async def test_language_goes_to_certificates_when_the_posting_has_no_language_sl
 
     await chat.say(
         "오픽 등급은 IH이고 2025년 3월에 땄어요",
-        call("add", section="LANGUAGE", name="오픽", label="IH", period="2025년 3월"),
+        call("add", section="LANGUAGE", name="오픽", score="IH", period="2025년 3월"),
         DONE,
     )
 
