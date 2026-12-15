@@ -38,7 +38,8 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
         PROJECT("프로젝트"),
         EDUCATION("학력"),
         ACTIVITY("교육, 활동"),
-        CERTIFICATE("자격");
+        CERTIFICATE("자격"),
+        LANGUAGE("어학");
 
         private final String label;
 
@@ -74,7 +75,8 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
                 new FormSection(SectionKind.PROJECT, true, false, true),
                 new FormSection(SectionKind.EDUCATION, false, false, false),
                 new FormSection(SectionKind.ACTIVITY, true, false, false),
-                new FormSection(SectionKind.CERTIFICATE, true, false, false)),
+                new FormSection(SectionKind.CERTIFICATE, true, false, false),
+                new FormSection(SectionKind.LANGUAGE, true, false, false)),
                 FilePolicy.OPTIONAL,
                 List.of(new CompanyQuestion("q1", "지원 동기와 입사 후 하고 싶은 일", 500),
                         new CompanyQuestion("q2", "가장 어려웠던 문제와 해결 과정", 800)));

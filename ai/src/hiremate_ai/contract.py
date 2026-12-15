@@ -243,6 +243,15 @@ class ContentCertificate(ContractModel):
     source: CardSource | None = None
 
 
+class ContentLanguage(ContractModel):
+    """어학 시험. score는 점수나 등급(900, IH, N2)을 적힌 글 그대로 둔다."""
+
+    name: str
+    score: str | None = None
+    date: str | None = None
+    source: CardSource | None = None
+
+
 class ContentAnswer(ContractModel):
     question_id: str
     question: str
@@ -260,11 +269,12 @@ class ApplicationContent(ContractModel):
     education: list[ContentEducation] = Field(default_factory=list)
     activities: list[ContentActivity] = Field(default_factory=list)
     certificates: list[ContentCertificate] = Field(default_factory=list)
+    languages: list[ContentLanguage] = Field(default_factory=list)
     answers: list[ContentAnswer] = Field(default_factory=list)
 
 
 class ApplicantDetail(ContractModel):
-    """지원서 전체 (apply.ApplicantDetail). content는 공통 칸 지원서의 카드이고 PDF 지원서는 None이다."""
+    """지원서 전체 (apply.ApplicantDetail). certificates는 자격과 어학 시험을 한 줄씩 적은 글이다. content는 공통 칸 지원서의 카드이고 PDF 지원서는 None이다."""
 
     info: ApplicantInfo
     phone: str

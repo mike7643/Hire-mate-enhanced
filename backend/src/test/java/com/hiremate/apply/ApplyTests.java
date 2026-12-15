@@ -414,15 +414,18 @@ class ApplyTests extends IntegrationTest {
         TestApi hr = newHr();
         Posting optional = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "OPTIONAL",
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("LANGUAGE", false, false, false)), "OPTIONAL",
                 question("q1", "지원 동기", 500)), false);
         Posting none = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "NONE",
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("LANGUAGE", false, false, false)), "NONE",
                 question("q1", "지원 동기", 500)), false);
         Posting required = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "REQUIRED",
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("LANGUAGE", false, false, false)), "REQUIRED",
                 question("q1", "지원 동기", 500)), false);
         Map<String, Object> project = Map.of("name", "결제 API 개편", "where", "", "start", "2022.09", "end", "2023.06",
                 "team", "", "lines", List.of("개편"), "skills", List.of());
@@ -595,7 +598,8 @@ class ApplyTests extends IntegrationTest {
         Posting on = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
         Posting off = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
                 section("PROJECT", true, false, true), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false)), "OPTIONAL",
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("LANGUAGE", false, false, false)), "OPTIONAL",
                 question("q1", "지원 동기", 500)), false);
         Map<String, Object> activity = activity("가상 백엔드 과정", "가상 교육원", "2025.01");
 
@@ -613,6 +617,37 @@ class ApplyTests extends IntegrationTest {
                 .containsExactly("가상 백엔드 과정");
         assertThat(detail.documents().getFirst().text()).contains("교육, 활동", "가상 백엔드 과정", "가상 교육원",
                 "2025.01 ~ 2025.06", "- 팀 프로젝트로 주문 API를 만들었습니다.");
+    }
+
+    @Test
+    @DisplayName("어학 카드는 켠 칸에서만 받고, 이름, 점수, 취득 시기, 개수 상한을 지키며, 자격증 글에 점수를 적는다")
+    void checksLanguages() throws Exception {
+        TestApi hr = newHr();
+        Posting on = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Posting off = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
+                section("PROJECT", true, false, true), section("EDUCATION", false, false, false),
+                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("LANGUAGE", false, false, false)), "OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> toeic = language("TOEIC", "900", "2025.03");
+
+        rejected(off, with(content(), "languages", List.of(toeic)));
+        rejected(on, with(content(), "languages", List.of(language("", "900", "2025.03"))));
+        rejected(on, with(content(), "languages", List.of(language("가".repeat(101), "900", "2025.03"))));
+        rejected(on, with(content(), "languages", List.of(language("TOEIC", "9".repeat(51), "2025.03"))));
+        rejected(on, with(content(), "languages", List.of(language("TOEIC", "900", "2025.13"))));
+        rejected(on, with(content(), "languages", java.util.Collections.nCopies(11, toeic)));
+        expect(anonymous().multipart(on.applyPath(), structuredForm("language@example.com",
+                with(content(), "languages", List.of(toeic, Map.of("name", "OPIc"))))), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, on));
+        assertThat(detail.content().languages()).containsExactly(
+                new ApplicationContent.Language("TOEIC", "900", "2025.03", null),
+                new ApplicationContent.Language("OPIc", null, null, null));
+        assertThat(detail.certificates()).isEqualTo("정보처리기사 (2020.11)\nTOEIC 900 (2025.03)\nOPIc");
+    }
+
+    private static Map<String, Object> language(String name, String score, String date) {
+        return Map.of("name", name, "score", score, "date", date);
     }
 
     private static Map<String, Object> activity(String name, String where, String start) {
