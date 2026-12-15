@@ -99,13 +99,8 @@ export function IntakePanel({
       {question && !pending && (
         <QuestionCard question={question} onPick={onPick} onFree={() => input.current?.focus()} />
       )}
-      <form
-        className="m-3 flex items-end gap-2 rounded-xl border px-3 py-2"
-        onSubmit={(event) => {
-          event.preventDefault()
-          send(text)
-        }}
-      >
+      {/* 이 패널은 지원서 폼 안에 있어 폼을 또 두지 않는다. 겹치면 보낼 때 브라우저가 페이지를 새로 불러온다 */}
+      <div className="m-3 flex items-end gap-2 rounded-xl border px-3 py-2">
         <textarea
           ref={input}
           rows={1}
@@ -124,8 +119,9 @@ export function IntakePanel({
           className="min-w-0 flex-1 resize-none bg-transparent py-1 text-sm leading-5 outline-none placeholder:text-muted-foreground"
         />
         <button
-          type="submit"
+          type="button"
           aria-label="보내기"
+          onClick={() => send(text)}
           disabled={!text.trim() || locked}
           className={cn(
             'flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground',
@@ -134,7 +130,7 @@ export function IntakePanel({
         >
           <ArrowUp className="size-4" />
         </button>
-      </form>
+      </div>
     </aside>
   )
 }
