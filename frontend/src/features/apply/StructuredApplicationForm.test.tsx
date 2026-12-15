@@ -651,11 +651,14 @@ describe('올린 파일 읽기와 확인 대화', () => {
     await toWriting()
     const button = () => screen.getByRole('button', { name: '파일 읽기' })
     expect(button()).toBeDisabled()
+    expect(button()).not.toHaveClass('bg-ai')
 
     fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
     fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
     expect(screen.queryByText(/파일을 읽고 있어요/)).not.toBeInTheDocument()
     expect(button()).toBeEnabled()
+    // 누를 수 있으면 AI 색으로 채워 눈에 띄게 한다
+    expect(button()).toHaveClass('bg-ai')
 
     fireEvent.click(button())
     expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()

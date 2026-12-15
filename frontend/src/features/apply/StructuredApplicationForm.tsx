@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowRight, ChevronRight, LoaderCircle } from 'lucide-react'
+import { ArrowRight, ChevronRight, LoaderCircle, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FormProvider, useForm, useFormContext, useWatch, type FieldErrors } from 'react-hook-form'
 
@@ -433,15 +433,11 @@ export function StructuredApplicationForm({
               <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
             </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={readingNow || !picked || alreadyRead}
+          <ReadButton
+            ready={picked && !alreadyRead && !readingNow}
+            reading={readingNow}
             onClick={read}
-          >
-            {readingNow ? '읽는 중…' : '파일 읽기'}
-          </Button>
+          />
           {revision?.application.files.map((file) => (
             <p key={file.type} className="text-xs text-muted-foreground">
               제출한 {file.type === 'RESUME' ? '이력서' : '포트폴리오'}: {file.fileName}
@@ -754,5 +750,39 @@ function ReadingSlot({ label }: { label: string }) {
       </div>
       <div className="pointer-events-none absolute inset-0 animate-[reading-sweep_1.6s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/60 to-transparent motion-reduce:hidden" />
     </div>
+  )
+}
+
+/** 파일 읽기 버튼. 누를 수 있으면 AI 색으로 채우고 바깥 고리가 은은하게 퍼진다 (움직임 줄이기면 색만) */
+function ReadButton({
+  ready,
+  reading,
+  onClick,
+}: {
+  ready: boolean
+  reading: boolean
+  onClick: () => void
+}) {
+  const filled = ready || reading
+  return (
+    <span className="relative inline-flex w-fit">
+      {ready && (
+        <span
+          aria-hidden
+          className="absolute inset-0 animate-ping rounded-md bg-ai/30 [animation-duration:1.8s] motion-reduce:hidden"
+        />
+      )}
+      <Button
+        type="button"
+        variant={filled ? 'default' : 'outline'}
+        size="sm"
+        disabled={!ready}
+        onClick={onClick}
+        className={cn('relative', filled && 'bg-ai text-white hover:bg-ai/90 disabled:opacity-80')}
+      >
+        {reading ? <LoaderCircle className="animate-spin" aria-hidden /> : <Sparkles aria-hidden />}
+        {reading ? '읽는 중…' : '파일 읽기'}
+      </Button>
+    </span>
   )
 }
