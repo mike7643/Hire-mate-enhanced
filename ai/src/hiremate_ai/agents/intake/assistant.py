@@ -103,11 +103,10 @@ async def add(
     runtime: ToolRuntime[Work],
     section: SectionKind | None = None,
     name: Annotated[str, Field(description="회사, 프로젝트, 학교, 과정이나 활동, 자격, 어학 시험 이름")] = "",
-    label: Annotated[
-        str, Field(description="경력은 직무, 프로젝트는 소속, 학력은 전공, 활동은 기관, 어학은 점수나 등급")
-    ] = "",
+    label: Annotated[str, Field(description="경력은 직무, 프로젝트는 소속, 학력은 전공, 활동은 기관")] = "",
+    score: Annotated[str, Field(description="어학 시험의 점수나 등급")] = "",
     degree: Annotated[str, Field(description="학력의 학위나 과정")] = "",
-    period: Annotated[str, Field(description="기간. 지원자 글 그대로")] = "",
+    period: Annotated[str, Field(description="기간이나 취득 시기. 지원자 글 그대로")] = "",
     lines: Annotated[Texts, Field(description="한 일. 지원자 글의 사실만 짧은 문장으로")] = None,
     skills: Annotated[Names, Field(description="쓴 기술 이름")] = None,
     card: Annotated[str, Field(description="한 일이나 기술을 더할 카드 번호 (c1처럼)")] = "",
@@ -122,6 +121,7 @@ async def add(
         section=section,
         name=name,
         label=label,
+        score=score,
         degree=degree,
         period=period,
         lines=lines or [],
