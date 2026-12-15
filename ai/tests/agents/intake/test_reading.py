@@ -7,7 +7,9 @@ from hiremate_ai.agents.intake.reading import (
     ActivityFill,
     Block,
     CareerFill,
+    CertificateFill,
     Fill,
+    LanguageFill,
     LineFill,
     ProjectFill,
     UnsureLine,
@@ -15,6 +17,7 @@ from hiremate_ai.agents.intake.reading import (
     split_line,
 )
 from hiremate_ai.agents.intake.types import (
+    CardSource,
     FilePage,
     FileText,
     FileType,
@@ -27,14 +30,15 @@ from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, 
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
 
-def form(*, skills: bool = True, project: bool = True, activity: bool = True) -> FormSpec:
+def form(*, skills: bool = True, project: bool = True, activity: bool = True, certificate: bool = True, language: bool = True) -> FormSpec:
     return FormSpec(
         sections=[
             FormSection(kind="CAREER", enabled=True, required=True, skills=False),
             FormSection(kind="PROJECT", enabled=project, required=False, skills=skills),
             FormSection(kind="EDUCATION", enabled=False, required=False, skills=False),
             FormSection(kind="ACTIVITY", enabled=activity, required=False, skills=False),
-            FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
+            FormSection(kind="CERTIFICATE", enabled=certificate, required=False, skills=False),
+            FormSection(kind="LANGUAGE", enabled=language, required=False, skills=False),
         ],
         files="OPTIONAL",
     )
@@ -596,7 +600,96 @@ async def test_system_prompt_names_activities_by_content(monkeypatch: pytest.Mon
     system = llm.calls[0].system
     assert "항목 내용으로 고른다" in system
     assert "activities:" in system
-    assert "careers, projects, activities, certificates" in system
+    assert "careers, projects, activities, certificates, languages" in system
+
+
+LANGUAGE_BLOCKS = (
+    ("정보처리기사 2024.06", None),
+    ("TOEIC 900 2025.03.15", None),
+    ("TOEIC 800 2023.02", None),
+    ("OPIc", None),
+    ("등급 IH", None),
+)
+
+
+def language_fill(*languages: LanguageFill) -> Fill:
+    return Fill(certificates=[CertificateFill(name="정보처리기사", date="2024.06", blocks=[1])], languages=list(languages))
+
+
+async def test_languages_keep_scores_and_each_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *LANGUAGE_BLOCKS, kind="RESUME")
+    fill = language_fill(
+        LanguageFill(name="TOEIC 900", score="900", date="2025.03.15", blocks=[2]),
+        LanguageFill(name="TOEIC", score="800", date="2023.02", blocks=[3]),
+        LanguageFill(name="OPIc", score="IH", blocks=[4, 5]),
+        LanguageFill(name="TOEIC", score="900", blocks=[2]),
+    )
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    assert [card.name for card in read.slots.certificates] == ["정보처리기사"]
+    assert [(card.name, card.score, card.date) for card in read.slots.languages] == [
+        ("TOEIC", "900", "2025.03"),
+        ("TOEIC", "800", "2023.02"),
+        ("OPIc", "IH", None),
+    ]
+    assert read.slots.languages[0].source == CardSource(kind="RESUME", pages=[1])
+
+
+async def test_language_score_not_in_source_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *LANGUAGE_BLOCKS, kind="RESUME")
+    fill = language_fill(
+        LanguageFill(name="OPIc", score="AL", blocks=[4]), LanguageFill(name="JLPT", score="N2", blocks=[4])
+    )
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    assert [(card.name, card.score) for card in read.slots.languages] == [("OPIc", None)]
+
+
+@pytest.mark.parametrize("scores", [(None, "900"), ("900", None)])
+async def test_language_without_a_score_joins_the_same_exam(
+    monkeypatch: pytest.MonkeyPatch, scores: tuple[str | None, str | None]
+) -> None:
+    file = fixed_blocks(monkeypatch, *LANGUAGE_BLOCKS, kind="RESUME")
+    fill = language_fill(*(LanguageFill(name="TOEIC", score=score, blocks=[2]) for score in scores))
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    assert [(card.name, card.score) for card in read.slots.languages] == [("TOEIC", "900")]
+
+
+async def test_languages_go_to_certificates_when_only_that_slot_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *LANGUAGE_BLOCKS, kind="RESUME")
+    llm = FakeLlm(
+        language_fill(
+            LanguageFill(name="TOEIC", score="900", date="2025.03.15", blocks=[2]),
+            LanguageFill(name="OPIc", score="IH", blocks=[4, 5]),
+        )
+    )
+
+    read = await read_files(llm, request(file, spec=form(language=False)))
+
+    assert read.slots.languages == []
+    assert [(card.name, card.date) for card in read.slots.certificates] == [
+        ("정보처리기사", "2024.06"),
+        ("TOEIC 900", "2025.03"),
+        ("OPIc IH", None),
+    ]
+    assert "certificates, languages" in llm.calls[0].system
+
+
+async def test_languages_and_certificates_stay_out_of_closed_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *LANGUAGE_BLOCKS, kind="RESUME")
+    fill = language_fill(LanguageFill(name="TOEIC", score="900", blocks=[2]))
+
+    both = FakeLlm(fill)
+    closed = await read_files(both, request(file, spec=form(certificate=False, language=False)))
+    only = await read_files(FakeLlm(fill), request(file, spec=form(certificate=False)))
+
+    assert closed.slots.model_dump(exclude_defaults=True) == {}
+    assert "languages" not in both.calls[0].system.split("요청받은 칸만 채운다:")[1].splitlines()[0]
+    assert only.slots.certificates == [] and [card.name for card in only.slots.languages] == ["TOEIC"]
 
 
 async def test_reading_keeps_the_page_texts_but_not_the_pdf() -> None:

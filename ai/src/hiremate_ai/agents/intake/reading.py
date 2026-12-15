@@ -29,6 +29,8 @@ from hiremate_ai.agents.intake.slots import (
     NAME_FIELDS,
     compact,
     contains,
+    exam_line,
+    exam_name,
     same_letters,
 )
 from hiremate_ai.agents.intake.types import (
@@ -160,9 +162,16 @@ class ActivityFill(BaseModel):
 
 
 class CertificateFill(BaseModel):
-    name: str = Field(description="자격증, 면허, 어학 시험 이름. 원문 글 그대로")
+    name: str = Field(description="자격증, 면허 이름. 원문 글 그대로")
     date: str | None = Field(default=None, description="취득일이 적힌 원문 글 그대로")
     blocks: list[int] = Field(default_factory=list, description="자격 이름과 취득일이 적힌 블록 번호")
+
+
+class LanguageFill(BaseModel):
+    name: str = Field(description="어학 시험 이름 (TOEIC, OPIc, JLPT 등). 점수는 빼고 원문 글 그대로")
+    score: str | None = Field(default=None, description="점수나 등급 (900, IH, N2 등). 원문 글 그대로")
+    date: str | None = Field(default=None, description="응시일이나 취득일이 적힌 원문 글 그대로")
+    blocks: list[int] = Field(default_factory=list, description="시험 이름, 점수, 날짜가 적힌 블록 번호")
 
 
 class Fill(BaseModel):
@@ -171,6 +180,7 @@ class Fill(BaseModel):
     education: list[EducationFill] = Field(default_factory=list)
     activities: list[ActivityFill] = Field(default_factory=list)
     certificates: list[CertificateFill] = Field(default_factory=list)
+    languages: list[LanguageFill] = Field(default_factory=list)
 
 
 _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 지원서 칸을 채우는 도우미다.
@@ -185,7 +195,9 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
   오픈소스 기여처럼 한 일이 적힌 기여도 프로젝트다.
 - education: 학교만(고등학교, 대학교, 대학원).
 - activities: 교육 과정, 부트캠프, 동아리, 대외활동, 수상.
-- certificates: 자격증, 면허, 어학 시험만.
+- certificates: 자격증과 면허만. 어학 시험은 넣지 않는다.
+- languages: 어학 시험만. 점수나 등급은 score에 적는다. 같은 시험을 여러 번 봤으면 점수마다 따로 적는다.
+  '영어 회화 가능'처럼 시험 없이 적은 언어 수준은 넣지 않는다.
 - 요청받지 않은 칸의 항목은 비운다. 다른 칸으로 옮기지 않는다.
 - 포트폴리오는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로 쓰인 경우가 많다.
   주제 하나를 카드 하나로 적고, 주제 제목 블록 번호를 topic_block에 적는다.
@@ -214,6 +226,7 @@ _SECTION_NAMES = {
     "EDUCATION": "education",
     "ACTIVITY": "activities",
     "CERTIFICATE": "certificates",
+    "LANGUAGE": "languages",
 }
 
 
@@ -257,7 +270,11 @@ async def read_files(
 
 
 def _sections(form: FormSpec) -> str:
-    return ", ".join(_SECTION_NAMES[section.kind] for section in form.sections if section.enabled) or "없음"
+    """모델에게 요청할 칸. 어학 칸이 꺼져 있어도 자격 칸이 있으면 어학을 받아 코드가 자격에 넣는다."""
+    names = [_SECTION_NAMES[section.kind] for section in form.sections if section.enabled]
+    if "certificates" in names and "languages" not in names:
+        names.append("languages")
+    return ", ".join(names) or "없음"
 
 
 async def _blocks(
@@ -405,6 +422,8 @@ class _Builder:
         if self._form.enabled("CERTIFICATE"):
             for certificate in fill.certificates:
                 self._certificate(document, certificate, blocks, text)
+        for language in fill.languages:
+            self._language(document, language, blocks, text)
 
     def _value(self, value: str | None, text: str, limit: int) -> str | None:
         clean = " ".join((value or "").split())
@@ -665,12 +684,52 @@ class _Builder:
             return
         card, _ = found
         card.setdefault("name", name)
-        raw = " ".join((fill.date or "").split())
+        self._date(card, fill.date, text)
+        self._pages(card, fill.blocks, blocks)
+
+    def _language(self, document: FileType, fill: LanguageFill, blocks: dict[int, Block], text: str) -> None:
+        """어학 시험. 어학 칸이 꺼져 있고 자격 칸이 있으면 이름과 점수를 이어 자격 카드로 둔다."""
+        name = self._value(fill.name, text, MAX_NAME)
+        if name is None:
+            return
+        score = self._value(fill.score, text, MAX_LABEL)
+        name = exam_name(name, score)
+        if self._form.enabled("LANGUAGE"):
+            card = self._exam(document, name, score)
+        elif self._form.enabled("CERTIFICATE"):
+            line = exam_line(name, score)[:MAX_NAME]
+            found = self._card("certificates", document, line)
+            card = found[0] if found else None
+            if card is not None:
+                card.setdefault("name", line)
+        else:
+            return
+        if card is None:
+            return
+        self._date(card, fill.date, text)
+        self._pages(card, fill.blocks, blocks)
+
+    def _exam(self, document: FileType, name: str, score: str | None) -> dict[str, Any] | None:
+        """같은 문서의 같은 시험 카드. 점수가 다르면 따로 본 시험이라 새 카드이고, 한쪽 점수가 비면 같은 시험이다."""
+        for card in self._cards["languages"]:
+            same = card["source"]["kind"] == document and compact(card["name"]) == compact(name)
+            if same and (not score or not card["score"] or compact(card["score"]) == compact(score)):
+                card["score"] = card["score"] or score
+                return card
+        found = self._card("languages", document, exam_line(name, score))
+        if found is None:
+            return None
+        found[0].update(name=name, score=score)
+        return found[0]
+
+    @staticmethod
+    def _date(card: dict[str, Any], date: str | None, text: str) -> None:
+        """비어 있는 취득 시기를 채운다."""
+        raw = " ".join((date or "").split())
         month = parse_month(raw) if raw and contains(text, raw) else None
         if not card.get("date") and month is not None and month.value is not None:
             card["date"] = month.value
         card.setdefault("date", None)
-        self._pages(card, fill.blocks, blocks)
 
 
 def _shown(block: Block) -> str:

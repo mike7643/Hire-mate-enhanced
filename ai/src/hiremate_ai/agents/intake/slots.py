@@ -13,7 +13,7 @@ from typing import Any
 from hiremate_ai.agents.intake.types import FormSpec, IntakeAnswer, IntakeOp, IntakeSlots
 
 PERIOD = re.compile(r"^(19|20)\d{2}\.(0[1-9]|1[0-2])$")
-MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "activities": 20, "certificates": 30}
+MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "activities": 20, "certificates": 30, "languages": 10}
 MAX_LINES = 20
 MAX_LINE = 300
 MAX_SKILLS = 20
@@ -28,6 +28,7 @@ SECTION_KEYS = {
     "EDUCATION": "education",
     "ACTIVITY": "activities",
     "CERTIFICATE": "certificates",
+    "LANGUAGE": "languages",
 }
 KEY_SECTIONS = {key: kind for kind, key in SECTION_KEYS.items()}
 NAME_FIELDS = {
@@ -36,9 +37,12 @@ NAME_FIELDS = {
     "education": "school",
     "activities": "name",
     "certificates": "name",
+    "languages": "name",
 }
 # 한 일(내용) 줄을 가진 칸
 LINE_KEYS = ("careers", "projects", "activities")
+# 기간 대신 취득 시기(date) 하나만 가진 칸
+DATE_KEYS = ("certificates", "languages")
 # 칸마다 글 칸과 길이 상한. None은 기간(YYYY.MM)이다.
 FIELDS: dict[str, dict[str, int | None]] = {
     "careers": {"company": MAX_NAME, "role": MAX_LABEL, "start": None, "end": None},
@@ -46,6 +50,7 @@ FIELDS: dict[str, dict[str, int | None]] = {
     "education": {"school": MAX_NAME, "major": MAX_NAME, "degree": MAX_LABEL, "start": None, "end": None},
     "activities": {"name": MAX_NAME, "where": MAX_LABEL, "start": None, "end": None},
     "certificates": {"name": MAX_NAME, "date": None},
+    "languages": {"name": MAX_NAME, "score": MAX_LABEL, "date": None},
 }
 _OP_CARDS = {
     "career": "careers",
@@ -53,6 +58,7 @@ _OP_CARDS = {
     "education": "education",
     "activity": "activities",
     "certificate": "certificates",
+    "language": "languages",
 }
 _SPACE = re.compile(r"\s+")
 
@@ -73,6 +79,19 @@ def contains(haystack: str, needle: str) -> bool:
     return bool(small) and small in compact(haystack)
 
 
+def exam_name(name: str, score: str | None) -> str:
+    """어학 시험 이름 끝에 함께 적힌 점수를 뗀 이름. 'TOEIC 900'과 900이면 TOEIC이다. 붙여 쓴 글은 그대로 둔다."""
+    if not score:
+        return name
+    cut = re.sub(rf"\s+[(\[]?{re.escape(score)}[)\]]?$", "", name)
+    return cut.strip() or name
+
+
+def exam_line(name: str, score: str | None) -> str:
+    """어학 시험을 한 줄로. 어학 칸이 없는 지원서의 자격 이름으로도 쓴다."""
+    return f"{name} {score}" if score else name
+
+
 @dataclass(frozen=True)
 class Applied:
     slots: IntakeSlots
@@ -82,7 +101,7 @@ class Applied:
 
 def cards(data: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
     """(칸 키, 카드) 화면 순서대로."""
-    for key in ("careers", "projects", "education", "activities", "certificates"):
+    for key in SECTION_KEYS.values():
         for card in data[key]:
             yield key, card
 
@@ -155,7 +174,7 @@ def _apply(data: dict[str, Any], texts: dict[str, str], op: IntakeOp, form: Form
         case "set":
             return _set(key, card, op.field, op.value)
         case "setCurrent":
-            if key == "certificates" or op.current is None:
+            if key in DATE_KEYS or op.current is None:
                 return False
             card["current"] = op.current
             if op.current:

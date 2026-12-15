@@ -1,4 +1,4 @@
-from hiremate_ai.agents.intake.slots import apply_ops, same_letters
+from hiremate_ai.agents.intake.slots import apply_ops, exam_line, exam_name, same_letters
 from hiremate_ai.agents.intake.types import (
     Activity,
     CompanyQuestion,
@@ -7,10 +7,11 @@ from hiremate_ai.agents.intake.types import (
     IntakeAnswer,
     IntakeOp,
     IntakeSlots,
+    Language,
 )
 
 
-def form(*, skills: bool = True, education: bool = True, activity: bool = True) -> FormSpec:
+def form(*, skills: bool = True, education: bool = True, activity: bool = True, language: bool = True) -> FormSpec:
     return FormSpec(
         sections=[
             FormSection(kind="CAREER", enabled=True, required=False, skills=False),
@@ -18,6 +19,7 @@ def form(*, skills: bool = True, education: bool = True, activity: bool = True) 
             FormSection(kind="EDUCATION", enabled=education, required=False, skills=False),
             FormSection(kind="ACTIVITY", enabled=activity, required=False, skills=False),
             FormSection(kind="CERTIFICATE", enabled=True, required=False, skills=False),
+            FormSection(kind="LANGUAGE", enabled=language, required=False, skills=False),
         ],
         files="OPTIONAL",
         questions=[CompanyQuestion(id="q1", text="지원 동기", max_length=20)],
@@ -125,6 +127,38 @@ def test_activity_cards_take_lines_and_follow_the_form() -> None:
     assert [line.text for line in added.slots.activities[0].lines] == ["주문 API를 만들었어요", "결제 API 개발"]
     off = apply_ops(slots(), [], [IntakeOp(op="addCard", activity=card)], form(activity=False))
     assert off.slots.activities == [] and off.ops == []
+
+
+def test_language_cards_follow_the_form_and_limits() -> None:
+    card = Language(id="c9", name="TOEIC", score="900", date="2025.03")
+    added = apply_ops(
+        slots(),
+        [],
+        [
+            IntakeOp(op="addCard", language=card),
+            IntakeOp(op="set", card="c9", field="score", value="9" * 51),
+            IntakeOp(op="set", card="c9", field="date", value="2025-04"),
+            IntakeOp(op="setCurrent", card="c9", current=True),
+            IntakeOp(op="set", card="c9", field="score", value="950"),
+        ],
+        form(),
+    )
+    assert added.slots.languages == [card.model_copy(update={"score": "950"})]
+    off = apply_ops(slots(), [], [IntakeOp(op="addCard", language=card)], form(language=False))
+    assert off.slots.languages == [] and off.ops == []
+    full = [IntakeOp(op="addCard", language=card.model_copy(update={"id": f"c{n}"})) for n in range(10, 21)]
+    assert len(apply_ops(slots(), [], full, form()).slots.languages) == 10
+
+
+def test_exam_name_leaves_out_a_trailing_score() -> None:
+    assert exam_name("TOEIC 900", "900") == "TOEIC"
+    assert exam_name("JLPT (N2)", "N2") == "JLPT"
+    assert exam_name("토익 900점", "900") == "토익 900점"
+    assert exam_name("TOEIC", "900") == "TOEIC"
+    assert exam_name("N2", "N2") == "N2"
+    assert exam_name("TOEIC1900", "900") == "TOEIC1900"
+    assert exam_line("TOEIC", "900") == "TOEIC 900"
+    assert exam_line("TOEIC", None) == "TOEIC"
 
 
 def test_index_puts_cards_lines_and_skills_in_place() -> None:
