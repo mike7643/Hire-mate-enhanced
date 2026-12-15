@@ -32,7 +32,7 @@ import { Consent, Field, FilePicker, SchoolNameDialog } from '@/features/apply/A
 import { SlotCards } from '@/features/apply/ApplicationSlots'
 import { IntakePanel } from '@/features/apply/IntakePanel'
 import {
-  clearSources,
+  dropFileCards,
   READ_FAILED,
   replaceSlots,
   useFileReading,
@@ -142,6 +142,8 @@ export function StructuredApplicationForm({
   // 읽기를 시작할 때 칸이 비어 있었으면 다 읽은 파일의 카드를 바로 채워 보인다. 끝날 때까지는 고치지 못하게 잠근다
   const [fillWhileReading, setFillWhileReading] = useState(false)
   const [readSoFar, setReadSoFar] = useState<FileKind[]>([])
+  // 마지막으로 읽기를 시작한 파일. 고른 파일이 이와 같으면 파일 읽기를 다시 누르지 못한다
+  const [readFiles, setReadFiles] = useState<Record<FileField, File | null> | null>(null)
   const fileReading = useFileReading(posting.postingId, (progress) => {
     if (!fillWhileReading || !progress.slots) return
     replaceSlots(form, progress.slots)
@@ -207,10 +209,8 @@ export function StructuredApplicationForm({
   /** 지금 올린 파일을 함께 읽는다. 끝나면 칸을 채우고(이미 칸이 있으면 묻고) 대화를 새로 연다 */
   const read = () => {
     const files = { resume: form.getValues('resume'), portfolio: form.getValues('portfolio') }
-    if (!files.resume && !files.portfolio) {
-      fileReading.cancel()
-      return
-    }
+    if (!files.resume && !files.portfolio) return
+    setReadFiles(files)
     setReading(null)
     setReadingKey((key) => key + 1)
     setReadSoFar([])
@@ -223,6 +223,7 @@ export function StructuredApplicationForm({
         setReadSoFar([])
         const { readingId, status: read } = result
         if (read.status !== 'DONE' || !read.slots) {
+          setReadFiles(null)
           intake.notify(READ_FAILED)
           return
         }
@@ -234,22 +235,34 @@ export function StructuredApplicationForm({
         replaceSlots(form, read.slots)
         intake.start(readingId)
       },
-      onError: () => intake.notify(READ_FAILED),
+      onError: () => {
+        setReadFiles(null)
+        intake.notify(READ_FAILED)
+      },
     })
   }
 
   const pickFile = (field: FileField, picked: File | null) => {
     form.setValue(field, picked, validate)
-    read()
   }
 
-  /** 파일을 빼면 칸은 그대로 두고 그 파일에서 온 카드의 출처만 지운다. 읽는 중이면 남은 파일로 다시 읽는다 */
+  /** 파일을 빼면 그 파일에서 온 카드를 지운다. 읽는 중이면 읽기를 멈추고 파일 읽기를 다시 누르게 한다 */
   const removeFile = (field: FileField) => {
     form.setValue(field, null, validate)
-    // 고치는 지원서는 새 파일을 빼면 먼저 올린 원본이 남으니 그 원본의 카드 출처는 둔다
-    if (!originals?.[field]) clearSources(form, FILE_KINDS[field])
-    if (readingNow) read()
+    if (readingNow) {
+      fileReading.cancel()
+      setReadFiles(null)
+    } else if (readFiles) {
+      setReadFiles({ ...readFiles, [field]: null })
+    }
+    // 고치는 지원서는 새 파일을 빼면 먼저 올린 원본이 남으니 그 원본의 카드는 둔다
+    if (!originals?.[field]) dropFileCards(form, FILE_KINDS[field])
   }
+  const picked = Boolean(values.resume || values.portfolio)
+  const alreadyRead =
+    readFiles !== null &&
+    readFiles.resume === (values.resume ?? null) &&
+    readFiles.portfolio === (values.portfolio ?? null)
 
   const send = (input: ApplicationInput) => {
     if (revision) {
@@ -420,6 +433,15 @@ export function StructuredApplicationForm({
               <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
             </div>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={readingNow || !picked || alreadyRead}
+            onClick={read}
+          >
+            {readingNow ? '읽는 중…' : '파일 읽기'}
+          </Button>
           {revision?.application.files.map((file) => (
             <p key={file.type} className="text-xs text-muted-foreground">
               제출한 {file.type === 'RESUME' ? '이력서' : '포트폴리오'}: {file.fileName}
@@ -428,8 +450,8 @@ export function StructuredApplicationForm({
           ))}
           <p className="text-xs text-muted-foreground">
             {revision
-              ? '새로 고르면 바로 읽고 원본을 그 파일로 바꿔요. 고르지 않으면 제출한 파일이 그대로 남아요.'
-              : '고르면 바로 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.'}
+              ? '새로 고르고 파일 읽기를 누르면 읽고 원본을 그 파일로 바꿔요. 고르지 않으면 제출한 파일이 그대로 남아요.'
+              : '파일을 다 고른 뒤 파일 읽기를 누르면 함께 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.'}
           </p>
           {errors.resume?.message && (
             <p className="text-xs text-destructive">{errors.resume.message}</p>
