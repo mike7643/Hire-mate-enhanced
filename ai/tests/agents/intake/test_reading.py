@@ -516,6 +516,27 @@ async def test_activity_with_one_date_ends_that_month(monkeypatch: pytest.Monkey
     assert (card.start, card.end, card.current) == ("2025.08", "2025.08", False)
 
 
+@pytest.mark.parametrize("period", ["2025-08", "2025-08-15"])
+async def test_activity_with_one_hyphen_date_ends_that_month(monkeypatch: pytest.MonkeyPatch, period: str) -> None:
+    file = fixed_blocks(monkeypatch, ("가상 해커톤 대상", None), (f"수상일 : {period}", None), kind="RESUME")
+    fill = Fill(activities=[ActivityFill(name="가상 해커톤 대상", period=period, blocks=[1, 2])])
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    (card,) = read.slots.activities
+    assert (card.start, card.end) == ("2025.08", "2025.08")
+
+
+async def test_activity_with_hyphen_range_stays_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("가상 개발 동아리 2026.02-", None), kind="RESUME")
+    fill = Fill(activities=[ActivityFill(name="가상 개발 동아리", period="2026.02-", blocks=[1])])
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    (card,) = read.slots.activities
+    assert (card.start, card.end) == ("2026.02", None)
+
+
 async def test_activity_with_open_range_stays_open(monkeypatch: pytest.MonkeyPatch) -> None:
     file = fixed_blocks(monkeypatch, ("가상 개발 동아리 (2026.02 ~)", None), kind="RESUME")
     fill = Fill(activities=[ActivityFill(name="가상 개발 동아리", period="2026.02 ~", blocks=[1])])
