@@ -29,10 +29,12 @@
 범위: `ai/`, `AGENTS.md`의 지원서 2단계(`agents/intake/`) 항목.
 
 1. `types.py`, `slots.py`: 계약과 `index`, 빈 `setAnswer`.
-2. `check`: 글 모으기, 모델 호출, 코드 확인, 이름 나누기. 새 모듈 `agents/intake/edits.py`.
-3. `graph.py`: `EDITS`, `CLARIFY` 질문, 답 처리, `DISMISS`.
-4. 되묻기: 계획 종류 `clarify`, 합쳐서 다시 계획, 두 번 상한.
-5. 되돌리기: 계획 종류 `undo`. 새 모듈 `agents/intake/undo.py`.
+2. 오타 찾기: 글 모으기, 모델 호출, 코드 확인, 이름 나누기. 새 모듈 `agents/intake/edits.py`.
+3. ReAct 루프: 새 모듈 `agents/intake/assistant.py`. 지금 처리기를 도구로 감싸고 `request` 노드가 부른다. 쓰지 않게 된 계획
+   코드는 지운다.
+4. `graph.py`: `EDITS`, `CLARIFY` 질문, 답 처리, `DISMISS`.
+5. 되묻기 도구: 답을 합쳐 루프를 다시 돈다. 두 번 상한.
+6. 되돌리기 도구. 새 모듈 `agents/intake/undo.py`.
 
 `ask` 노드는 재개할 때 처음부터 다시 실행된다. `interrupt` 앞에서 지금 칸 값으로 수정안을 거르면 지원자가 본 번호와
 달라진다. 거르기는 답을 받은 뒤에 하고 상태에 저장한다.
