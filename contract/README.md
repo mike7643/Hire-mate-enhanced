@@ -106,6 +106,11 @@ HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 �
 `IntakeTurnRequest` · `IntakeTurnResult`는 확인 대화 한 번(`POST /agents/intake/turn`, SSE `done`)의 요청 · 응답이다.
 칸 값은 지원자 브라우저가 들고 매번 보내며, 응답은 칸 변경 명령(`ops`)과 지금 묻는 질문 카드다.
 `sessionLost`가 `true`면 ai 서버가 대화를 잃은 것이고, 화면은 `resolved`에 모은 질문을 빼고 START부터 다시 한다.
+`IntakeReading.texts`와 `IntakeTurnRequest.texts`는 읽은 파일마다의 쪽별 글(`type`, `pages`: 쪽마다 `number`(1부터)와 `text`)이다.
+글자 위치나 배치는 넣지 않는다. 없으면 빈 목록이다. backend는 읽기 결과를 읽기 기록(`application_readings.result`)에
+파일 글과 함께 두고, 확인 대화 턴마다 그 공고의 읽기 기록에서 꺼내 `texts`로 넘긴다. 화면은 파일 글을 보내지 않고 받지도
+않는다(읽기 상태 API에 넣지 않는다). 기록은 제출하거나 시작한 지 6시간이 지나면 통째로 지우고, ai 서버는 파일 글을 저장하지
+않는다. 파일 글이 생기기 전의 기록이면 빈 목록이다.
 질문 카드의 `edits`는 수정안 카드의 수정안(`id`, `place`: 어디인지, `before`: 지금 글에서 고칠 부분, `after`: 고친 글,
 `target`: 고칠 칸 참조로 `targets`와 같은 모양)이고, 수정안 카드가 아니면 빈 목록이다. 수정안 카드는 `options`가 빈 목록,
 `free`가 `true`, `index`와 `total`이 0이다. 번호(1부터)는 `edits`의 순서이고 PICK의 `choices`로 고른다(한 번에 10개까지).

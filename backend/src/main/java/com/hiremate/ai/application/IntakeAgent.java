@@ -24,10 +24,11 @@ public interface IntakeAgent {
      * @param session 지원서를 쓰는 화면 하나의 대화 ID. ai 서버는 이 ID로 대화를 이어 간다
      * @param slots 화면의 지금 칸
      * @param answers 화면의 지금 회사 문항 답
+     * @param texts 이 지원서의 읽기 기록에 남은 쪽별 파일 글. 파일에서 다시 찾을 때 쓴다. 읽기가 없으면 빈 목록이다
      * @param progress 처리 중 단계를 화면에 알린다. 화면 연결이 끊기면 UncheckedIOException으로 멈춘다
      */
     IntakeTurnResult turn(String session, IntakePosting posting, IntakeSlots slots, List<IntakeAnswer> answers,
-            IntakeInput input, ChatProgress progress);
+            IntakeInput input, List<IntakeReading.FileText> texts, ChatProgress progress);
 
     record Reading(UUID jobId, IntakeReading result) {
     }
