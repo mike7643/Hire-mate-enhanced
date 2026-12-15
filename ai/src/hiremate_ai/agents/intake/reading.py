@@ -200,6 +200,10 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 
 {UNTRUSTED_RULE}"""
 
+# PDF 글자 간격 때문에 'R edis'처럼 영문 낱말 첫 글자가 떨어져 나온 것. 영어의 A, I는 낱말이라 붙이지 않는다
+_SPLIT_CAPITAL = re.compile(r"(?<![A-Za-z])([B-HJ-Z]) ([a-z]{2,})")
+# 포트폴리오 소제목. 이 블록만 있는 줄은 버리고, 줄 앞에 붙으면 떼어 낸다
+_SUBHEADINGS = frozenset({"배경", "원인", "문제", "원인이나문제", "고려대안", "대안", "작업내용", "결과", "성과"})
 _RANGE = re.compile(r"[~\-–—]")
 # 2025-08, 2025-08-15처럼 날짜 안의 줄표는 기간 표시가 아니다. 날짜를 지운 뒤에 기간 표시를 찾는다
 _HYPHEN_DATE = re.compile(r"\d{4}-\d{1,2}(?:-\d{1,2})?(?!\d)")
@@ -495,6 +499,11 @@ class _Builder:
     ) -> None:
         if any(block.heading is not None or personal_fact(block.text, blind=self._blind) for block in found):
             return
+        while found and compact(found[0].text) in _SUBHEADINGS:
+            found = found[1:]
+            rewrite = None
+        if not found:
+            return
         owners = {self._used_lines.get((key, document, block.number)) for block in found} - {None}
         if owners:
             for owner in owners - {card["id"]}:
@@ -503,6 +512,7 @@ class _Builder:
             return
         source = " ".join(" ".join(block.text for block in found).split())
         text = " ".join(rewrite.split()) if rewrite and same_letters(rewrite, source) else source
+        text = _SPLIT_CAPITAL.sub(r"\1\2", text)
         if _label_only(text):
             return
         for block in found:
