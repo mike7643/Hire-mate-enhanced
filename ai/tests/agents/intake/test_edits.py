@@ -12,6 +12,7 @@ from hiremate_ai.agents.intake.types import (
     IntakeOp,
     IntakePosting,
     IntakeSlots,
+    Language,
     Line,
 )
 from hiremate_ai.agents.intake.undo import Sheet
@@ -55,6 +56,21 @@ async def found(*items: Typo, slots: IntakeSlots = SLOTS, blind: bool = False) -
     llm = FakeLlm(Typos(items=list(items)))
     result = await find_typos(llm, posting, slots, ANSWERS, lambda _: None)
     return result.edits, result.names, result.more
+
+
+async def test_exam_names_are_asked_and_scores_are_not_checked() -> None:
+    exam = SLOTS.model_copy(update={"languages": [Language(id="c7", name="토익시헙", score="IHH")]})
+    shown: list[str] = []
+
+    def typo(call: LlmCall) -> Typos:
+        shown.extend(line for line in call.user.splitlines() if "어학의" in line)
+        return Typos(items=[Typo(text=int(shown[0].split(".")[0]), before="토익시헙", after="토익시험")])
+
+    result = await find_typos(FakeLlm(typo), POSTING, exam, ANSWERS, lambda _: None)
+
+    assert [line.split("] ")[1] for line in shown] == ["토익시헙"]
+    assert result.edits == []
+    assert [(edit.target, edit.after) for edit in result.names] == [("c7.name", "토익시험")]
 
 
 async def test_typos_are_checked_by_code() -> None:

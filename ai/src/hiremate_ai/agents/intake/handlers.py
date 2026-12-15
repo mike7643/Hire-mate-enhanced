@@ -19,6 +19,7 @@ from hiremate_ai.agents.intake.edits import CARD_WORDS, replace, texts
 from hiremate_ai.agents.intake.files import locate
 from hiremate_ai.agents.intake.reading import split_line
 from hiremate_ai.agents.intake.slots import (
+    DATE_KEYS,
     FIELDS,
     KEY_SECTIONS,
     LINE_KEYS,
@@ -28,6 +29,8 @@ from hiremate_ai.agents.intake.slots import (
     cards,
     compact,
     contains,
+    exam_line,
+    exam_name,
     new_id,
     used_ids,
 )
@@ -44,6 +47,7 @@ from hiremate_ai.agents.intake.types import (
     IntakeOp,
     IntakePosting,
     IntakeSlots,
+    Language,
     Line,
     Option,
     Project,
@@ -67,13 +71,14 @@ MAX_ASKS = 2
 """같은 부탁에 되묻는 수."""
 MAX_BUTTONS = 6
 
-ChangeField = Literal["name", "role", "where", "major", "degree", "start", "end", "current", "skill", "line"]
+ChangeField = Literal["name", "role", "where", "major", "degree", "score", "start", "end", "current", "skill", "line"]
 _CHANGE_WORDS: dict[str, str] = {
     "name": "이름",
     "role": "직무",
     "where": "소속",
     "major": "전공",
     "degree": "학위",
+    "score": "점수나 등급",
     "start": "시작",
     "end": "끝",
     "current": "진행 중 표시",
@@ -92,6 +97,7 @@ _FIELD_NAMES: dict[str, dict[str, str]] = {
     "education": {"name": "school", "major": "major", "degree": "degree"},
     "activities": {"name": "name", "where": "where"},
     "certificates": {"name": "name"},
+    "languages": {"name": "name", "score": "score"},
 }
 ASKS: dict[str, str] = {
     "value": "어떤 값으로 바꿀까요? 넣을 글을 그대로 적어 주세요.",
@@ -162,13 +168,13 @@ def summary(slots: IntakeSlots, posting: IntakePosting, answers: list[IntakeAnsw
     data = slots.model_dump()
     rows: list[str] = []
     for key, card in cards(data):
-        parts = [card["id"], SECTION_LABELS[KEY_SECTIONS[key]], card_name(key, card)]
+        parts = [card["id"], SECTION_LABELS[KEY_SECTIONS[key]], card[NAME_FIELDS[key]]]
         parts += [
             f"{name}: {card[name]}"
             for name in FIELDS[key]
             if name not in ("start", "end", "date") and name != NAME_FIELDS[key] and card.get(name)
         ]
-        if key == "certificates":
+        if key in DATE_KEYS:
             parts.append(f"취득: {card.get('date') or '?'}")
         else:
             parts.append(f"기간: {period_text(card)}")
@@ -287,8 +293,10 @@ def _field_ops(
     match field_name:
         case "start" | "end":
             month = parse_month(value or "")
-            if month is None or month.value is None or key == "certificates":
+            if month is None or month.value is None:
                 return []
+            if key in DATE_KEYS:
+                return [IntakeOp(op="set", card=card["id"], field="date", value=month.value)]
             return [IntakeOp(op="set", card=card["id"], field=field_name, value=month.value)]
         case "current":
             return [IntakeOp(op="setCurrent", card=card["id"], current=True)] if marks_current(work.message) else []
@@ -334,6 +342,13 @@ def add(
         work.fail(subjects, "내용 넣기")
         return "넣을 내용이 없다. 새 카드는 section과 name을 쓴다."
     clean = _from_message(work, name)
+    score = _optional(work, label) if section == "LANGUAGE" else None
+    if clean is not None and section == "LANGUAGE":
+        clean = exam_name(clean, score)
+    if section == "LANGUAGE" and not work.posting.form.enabled(section) and work.posting.form.enabled("CERTIFICATE"):
+        # 어학 칸이 없는 공고는 파일 읽기와 같이 이름과 점수를 이어 자격에 넣는다
+        section = "CERTIFICATE"
+        clean = exam_line(clean, score) if clean else None
     label_text = f"{clean} {SECTION_LABELS[section]} 넣기" if clean else f"{SECTION_LABELS[section]} 넣기"
     if not work.posting.form.enabled(section):
         work.fail(subjects, label_text)
@@ -346,7 +361,13 @@ def add(
         return "넣지 않았다: 지원서에 넣지 않는 정보다."
     key = SECTION_KEYS[section]
     data = work.sheet.slots.model_dump()
-    same = next((item for item in data[key] if compact(card_name(key, item)) == compact(clean)), None)
+    named = [item for item in data[key] if compact(item[NAME_FIELDS[key]]) == compact(clean)]
+    if key == "languages" and score:
+        # 점수가 다르면 따로 본 시험이다. 같은 점수의 카드, 점수가 빈 카드 순서로 고른다
+        named = [item for item in named if compact(item["score"] or "") == compact(score)] or [
+            item for item in named if not item["score"]
+        ]
+    same = next(iter(named), None)
     planned = _Planned(label=label, degree=degree, period=period, skills=skills)
     if same is not None:
         return _added(work, _fill_card(work, key, same, planned, kept, used), subjects, label_text)
@@ -469,6 +490,8 @@ def _new_card(work: Work, key: str, name: str, planned: _Planned, lines: list[st
             id=card_id, name=name, where=label, start=start, end=end, current=current, lines=rows, source=source
         )
         return IntakeOp(op="addCard", activity=activity)
+    if key == "languages":
+        return IntakeOp(op="addCard", language=Language(id=card_id, name=name, score=label, date=start, source=source))
     return IntakeOp(op="addCard", certificate=Certificate(id=card_id, name=name, date=start, source=source))
 
 
@@ -477,12 +500,22 @@ def _fill_card(
 ) -> list[IntakeOp]:
     """이미 있는 같은 이름 카드의 빈 칸과 한 일을 채운다."""
     ops: list[IntakeOp] = []
-    label_field = {"careers": "role", "projects": "where", "education": "major", "activities": "where"}.get(key)
+    label_field = {
+        "careers": "role",
+        "projects": "where",
+        "education": "major",
+        "activities": "where",
+        "languages": "score",
+    }.get(key)
     label = _optional(work, planned.label)
     if label_field and label and not card.get(label_field):
         ops.append(IntakeOp(op="set", card=card["id"], field=label_field, value=label))
     period = _from_message(work, planned.period)
-    if period and key != "certificates" and not card.get("start") and not card.get("end"):
+    if period and key in DATE_KEYS:
+        read = parse_period(period)
+        if not card.get("date") and read.start and read.start.value:
+            ops.append(IntakeOp(op="set", card=card["id"], field="date", value=read.start.value))
+    elif period and not card.get("start") and not card.get("end"):
         read = parse_period(period)
         if read.start and read.start.value:
             ops.append(IntakeOp(op="set", card=card["id"], field="start", value=read.start.value))

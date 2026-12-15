@@ -2,7 +2,7 @@
 
 모델은 글 번호, 틀린 부분(before), 고친 글(after)만 낸다. 코드가 원문에 그대로 있는지, 숫자가 그대로인지, 다시 쓰기가
 아닌지, 개인 정보 제한과 칸 길이 상한을 지키는지 확인하고 맞지 않으면 버린다. 이름 칸(회사, 학교, 프로젝트, 활동,
-자격 이름과 소속, 기술)이나 글 안의 영문 낱말, 카드 이름을 바꾸는 수정안은 카드에 넣지 않고 하나씩 묻는다.
+자격, 어학 시험 이름과 소속, 기술)이나 글 안의 영문 낱말, 카드 이름을 바꾸는 수정안은 카드에 넣지 않고 하나씩 묻는다.
 수정안은 고르는 순간의 칸 값에 넣는다. 그사이 글이 바뀌어 before가 없으면 넣지 않는다.
 """
 
@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.guardrails import personal_fact
-from hiremate_ai.agents.intake.slots import FIELDS, MAX_LINE, MAX_SKILL, NAME_FIELDS, cards, compact
+from hiremate_ai.agents.intake.slots import FIELDS, MAX_LINE, MAX_SKILL, NAME_FIELDS, card_label, cards, compact
 from hiremate_ai.agents.intake.types import Edit, FormSpec, IntakeAnswer, IntakeOp, IntakePosting, IntakeSlots
 from hiremate_ai.agents.intake.undo import Sheet
 from hiremate_ai.llm.client import StructuredLlmClient
@@ -37,6 +37,7 @@ CARD_WORDS = {
     "education": "학력",
     "activities": "활동",
     "certificates": "자격",
+    "languages": "어학",
 }
 _FIELD_WORDS = {
     ("careers", "company"): "회사 이름",
@@ -50,6 +51,8 @@ _FIELD_WORDS = {
     ("activities", "name"): "과정 이름",
     ("activities", "where"): "기관",
     ("certificates", "name"): "자격 이름",
+    ("languages", "name"): "시험 이름",
+    ("languages", "score"): "점수나 등급",
 }
 
 
@@ -107,8 +110,7 @@ def texts(slots: IntakeSlots, answers: list[IntakeAnswer], form: FormSpec) -> li
     """칸의 글과 회사 문항 답을 화면 순서대로. 기간은 넣지 않는다."""
     found: list[Text] = []
     for key, card in cards(slots.model_dump()):
-        name = str(card.get(NAME_FIELDS[key]) or "")
-        owner = f"{name} {CARD_WORDS[key]}의"
+        owner = f"{card_label(key, card)} {CARD_WORDS[key]}의"
         for field_name, limit in FIELDS[key].items():
             value = card.get(field_name)
             if limit is None or not value:
@@ -219,15 +221,19 @@ async def find_typos(
     answers: list[IntakeAnswer],
     status: Callable[[str], None],
 ) -> Found:
-    """칸의 글과 회사 문항 답에서 오타와 띄어쓰기 수정안을 찾는다. 모델 호출이 실패하면 예외를 그대로 낸다."""
+    """칸의 글과 회사 문항 답에서 오타와 띄어쓰기 수정안을 찾는다. 어학 점수는 보지 않는다.
+
+    모델 호출이 실패하면 예외를 그대로 낸다.
+    """
+    checked = [text for text in texts(slots, answers, posting.form) if text.field != "score"]
     shown: list[Text] = []
     size = 0
-    for text in texts(slots, answers, posting.form):
+    for text in checked:
         size += len(text.text)
         if size > TYPO_CHARS:
             break
         shown.append(text)
-    cut = len(shown) < len(texts(slots, answers, posting.form))
+    cut = len(shown) < len(checked)
     status(TYPO_STATUS)
     numbered = "\n".join(f"{number}. [{text.place}] {text.text}" for number, text in enumerate(shown, 1))
     result = await llm.structured(

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from hiremate_ai.agents.intake.reading import Note, Read
-from hiremate_ai.agents.intake.slots import NAME_FIELDS, compact
+from hiremate_ai.agents.intake.slots import card_label, compact
 from hiremate_ai.agents.intake.types import (
     FILE_LABELS,
     Doubt,
@@ -40,7 +40,7 @@ def period_text(card: dict[str, Any]) -> str:
 
 
 def card_name(key: str, card: dict[str, Any]) -> str:
-    return str(card.get(NAME_FIELDS[key]) or "")
+    return card_label(key, card)
 
 
 def _cards(data: dict[str, Any], key: str) -> Iterator[dict[str, Any]]:
