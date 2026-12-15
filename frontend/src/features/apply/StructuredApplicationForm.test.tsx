@@ -700,6 +700,20 @@ describe('올린 파일 읽기와 확인 대화', () => {
     expect(screen.getByRole('button', { name: '제출하기' })).toBeEnabled()
   })
 
+  it('확인 대화의 보내기를 눌러도 지원서를 제출하지 않는다', async () => {
+    const { bodies } = renderForm(spec(), { turns: [{ reply: INTRO }, { reply: '확인했어요.' }] })
+    await toWriting()
+    // 폼 안에 폼이 있으면 브라우저가 페이지를 새로 불러와 적은 내용이 사라진다
+    expect(document.querySelector('form form')).toBeNull()
+    type('AI 확인 입력', '경력이 없어요')
+    fireEvent.click(screen.getByRole('button', { name: '보내기' }))
+
+    expect(await screen.findByText('확인했어요.')).toBeInTheDocument()
+    expect(bodies[1]).toMatchObject({ input: { kind: 'MESSAGE', text: '경력이 없어요' } })
+    // 제출을 시도했다면 빈 필수 칸이 오류로 표시된다
+    expect(screen.getByLabelText('지원 동기')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
   it('대화로 채운 카드는 출처를 대화로 적는다', async () => {
     const { bodies } = renderForm(spec(), {
       turns: [
