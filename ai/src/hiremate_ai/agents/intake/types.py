@@ -152,7 +152,7 @@ OpKind = Literal[
 
 
 class IntakeOp(ContractModel):
-    """칸 변경 하나 (ai.application.IntakeOp). 화면이 지금 칸 값에 적용한다."""
+    """칸 변경 하나 (ai.application.IntakeOp). 화면이 지금 칸 값에 적용한다. setAnswer의 빈 글은 답을 비운다."""
 
     op: OpKind
     card: str | None = None
@@ -164,6 +164,8 @@ class IntakeOp(ContractModel):
     to: str | None = None
     skill: str | None = None
     question_id: str | None = None
+    index: int | None = None
+    """addCard, addLine, addSkill, moveLine이 들어갈 자리(0부터). 비거나 길이를 넘으면 맨 뒤다."""
     career: Career | None = None
     project: Project | None = None
     education: Education | None = None
@@ -259,9 +261,9 @@ class IntakePosting(ContractModel):
 
 
 class IntakeInput(ContractModel):
-    """대화 한 번의 입력. START의 doubts, documents는 backend가 읽기 결과에서 붙인다."""
+    """대화 한 번의 입력. START의 doubts, documents는 backend가 읽기 결과에서 붙인다. DISMISS는 수정안 카드를 닫는다."""
 
-    kind: Literal["START", "MESSAGE", "PICK"]
+    kind: Literal["START", "MESSAGE", "PICK", "DISMISS"]
     text: str | None = None
     choices: list[int] | None = None
     doubts: list[Doubt] | None = None
@@ -276,6 +278,16 @@ class IntakeTurnRequest(ContractModel):
     input: IntakeInput
 
 
+class Edit(ContractModel):
+    """수정안 하나. target 칸의 글에서 before를 after로 바꾼다. 번호(1부터)는 목록 순서다."""
+
+    id: str
+    place: str
+    before: str
+    after: str
+    target: str
+
+
 class IntakeQuestion(ContractModel):
     id: str
     text: str
@@ -286,6 +298,7 @@ class IntakeQuestion(ContractModel):
     targets: list[str]
     index: int
     total: int
+    edits: list[Edit] = Field(default_factory=list)
 
 
 class IntakeStatus(ContractModel):
@@ -302,3 +315,45 @@ class IntakeTurnResult(ContractModel):
     remaining: int = 0
     resolved: list[str] = Field(default_factory=list)
     session_lost: bool = False
+
+
+CHAT_KINDS = ("CHOICE", "EDITS", "CLARIFY")
+"""대화 중에 생긴 질문. 순서 번호(index, total), remaining, resolved에 넣지 않고 파일에서 찾은 질문보다 먼저 묻는다."""
+
+
+class Option(DoubtOption):
+    """기다리는 질문의 선택지. edits는 고르는 순간의 칸 값에 넣는 수정안, hint는 되묻기에서 고른 대상이다."""
+
+    edits: list[Edit] = Field(default_factory=list)
+    hint: str | None = None
+
+
+class Waiting(ContractModel):
+    """확인 대화에서 기다리는 질문 하나. ai 서버 메모리의 대화 상태에만 두고 backend에 보내지 않는다.
+
+    파일에서 찾은 질문(Doubt)과 대화 중에 생긴 질문(CHOICE, EDITS 수정안 카드, CLARIFY 되묻기)을 함께 담는다.
+    """
+
+    id: str
+    kind: Literal["PERIOD_CONFLICT", "LINE_OWNER", "PERIOD_MISSING", "CHOICE", "EDITS", "CLARIFY"]
+    text: str
+    quote: Quote | None = None
+    targets: list[str] = Field(default_factory=list)
+    options: list[Option] = Field(default_factory=list)
+    free: FreeAnswer | None = None
+    multiple: bool = False
+    edits: list[Edit] = Field(default_factory=list)
+    request: str = ""
+    """CLARIFY: 되묻게 한 지원자 부탁. 답을 받으면 이 글과 합쳐 다시 처리한다."""
+    hints: list[str] = Field(default_factory=list)
+    """CLARIFY: 앞서 버튼으로 고른 대상. 지원자 글과 섞지 않는다."""
+    tries: int = 0
+    """CLARIFY: 이 부탁에 되물은 수."""
+
+    @property
+    def chat(self) -> bool:
+        return self.kind in CHAT_KINDS
+
+    @classmethod
+    def of(cls, doubt: Doubt) -> "Waiting":
+        return cls.model_validate(doubt.model_dump())

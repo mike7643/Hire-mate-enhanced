@@ -1,7 +1,7 @@
 """지원서 칸 변경(IntakeOp)을 칸 값에 적용한다. 화면과 같은 규칙으로, 적용할 수 없는 변경은 건너뛴다.
 
 꺼진 칸, 없는 카드나 줄, 형식이 틀린 기간, 길이 상한을 넘는 값, 끝이 시작보다 앞선 기간은 적용하지 않는다.
-상한은 backend ApplicationContent와 같다.
+상한은 backend ApplicationContent와 같다. 더하거나 옮기는 변경의 index는 들어갈 자리이고, 비거나 길이를 넘으면 맨 뒤다.
 """
 
 import re
@@ -122,6 +122,14 @@ def apply_ops(slots: IntakeSlots, answers: list[IntakeAnswer], ops: list[IntakeO
     )
 
 
+def insert[T](items: list[T], item: T, index: int | None) -> None:
+    """index 자리에 넣는다. 비었거나 길이를 넘거나 음수면 맨 뒤다."""
+    if index is None or not 0 <= index < len(items):
+        items.append(item)
+    else:
+        items.insert(index, item)
+
+
 def _find(data: dict[str, Any], card_id: str | None) -> tuple[str, dict[str, Any]] | None:
     return next(((key, card) for key, card in cards(data) if card["id"] == card_id), None)
 
@@ -130,8 +138,11 @@ def _apply(data: dict[str, Any], texts: dict[str, str], op: IntakeOp, form: Form
     if op.op == "setAnswer":
         question = next((question for question in form.questions if question.id == op.question_id), None)
         text = (op.text or "").strip()
-        if question is None or not text or len(text) > question.max_length:
+        if question is None or len(text) > question.max_length:
             return False
+        if not text:
+            # 빈 글은 답을 비운다 (첫 초안을 되돌릴 때)
+            return texts.pop(question.id, None) is not None
         texts[question.id] = text
         return True
     if op.op == "addCard":
@@ -195,7 +206,7 @@ def _line(data: dict[str, Any], key: str, card: dict[str, Any], op: IntakeOp) ->
             return False
         if len(lines) >= MAX_LINES:
             return False
-        lines.append({"id": op.line, "text": text})
+        insert(lines, {"id": op.line, "text": text}, op.index)
         return True
     if line is None:
         return False
@@ -213,7 +224,7 @@ def _line(data: dict[str, Any], key: str, card: dict[str, Any], op: IntakeOp) ->
     if len(target[1]["lines"]) >= MAX_LINES:
         return False
     lines.remove(line)
-    target[1]["lines"].append(line)
+    insert(target[1]["lines"], line, op.index)
     return True
 
 
@@ -230,7 +241,7 @@ def _skill(key: str, card: dict[str, Any], op: IntakeOp, form: FormSpec) -> bool
         return True
     if not form.skills() or same is not None or not skill or len(skill) > MAX_SKILL or len(skills) >= MAX_SKILLS:
         return False
-    skills.append(skill)
+    insert(skills, skill, op.index)
     return True
 
 
@@ -251,7 +262,7 @@ def _add_card(data: dict[str, Any], op: IntakeOp, form: FormSpec) -> bool:
         return False
     if not _valid_card(key, card, form):
         return False
-    data[key].append(card)
+    insert(data[key], card, op.index)
     return True
 
 

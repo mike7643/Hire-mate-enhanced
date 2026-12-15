@@ -125,3 +125,35 @@ def test_activity_cards_take_lines_and_follow_the_form() -> None:
     assert [line.text for line in added.slots.activities[0].lines] == ["주문 API를 만들었어요", "결제 API 개발"]
     off = apply_ops(slots(), [], [IntakeOp(op="addCard", activity=card)], form(activity=False))
     assert off.slots.activities == [] and off.ops == []
+
+
+def test_index_puts_cards_lines_and_skills_in_place() -> None:
+    applied = apply_ops(
+        slots(),
+        [],
+        [
+            IntakeOp(op="addCard", career={"id": "c9", "company": "가온랩"}, index=0),
+            IntakeOp(op="addLine", card="c1", line="l9", text="정산 API 개발", index=0),
+            IntakeOp(op="addSkill", card="c3", skill="Kafka", index=0),
+            IntakeOp(op="addLine", card="c1", line="l8", text="맨 뒤 줄", index=99),
+        ],
+        form(),
+    )
+    assert [card.id for card in applied.slots.careers] == ["c9", "c1", "c2"]
+    assert [line.id for line in applied.slots.careers[1].lines] == ["l9", "l1", "l8"]
+    assert applied.slots.projects[0].skills == ["Kafka", "Java"]
+
+
+def test_moved_line_goes_to_the_index() -> None:
+    start = apply_ops(slots(), [], [IntakeOp(op="addLine", card="c3", line="l5", text="배치 개선")], form()).slots
+    applied = apply_ops(start, [], [IntakeOp(op="moveLine", card="c1", line="l1", to="c3", index=0)], form())
+    assert [line.id for line in applied.slots.projects[0].lines] == ["l1", "l5"]
+
+
+def test_an_empty_answer_clears_it() -> None:
+    answers = [IntakeAnswer(question_id="q1", text="원래 답")]
+    clear = IntakeOp(op="setAnswer", question_id="q1", text="")
+    applied = apply_ops(slots(), answers, [clear], form())
+    assert applied.ops == [clear]
+    assert applied.answers == []
+    assert apply_ops(slots(), [], [clear], form()).ops == []

@@ -5,7 +5,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from hiremate_ai.agents.intake.handlers import Plan
+from hiremate_ai.agents.intake.assistant import Reply
 from hiremate_ai.agents.intake.router import router
 from hiremate_ai.llm.call_log import CallRecord, bodiless
 from hiremate_ai.llm.client import get_llm
@@ -46,12 +46,12 @@ def body(session: str, input: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_turn_streams_status_then_the_result_without_logging_bodies() -> None:
-    def plan(call: LlmCall) -> Plan:
+    def answer(call: LlmCall) -> Reply:
         record = CallRecord(call.agent, "m", "OK", call.system, call.user, None, None, None, None, 0)
         assert bodiless(record).user == ""
-        return Plan(kind="reply", reply="경력부터 알려 주세요.")
+        return Reply(text="경력부터 알려 주세요.")
 
-    llm = FakeLlm(plan)
+    llm = FakeLlm(answer)
     session = str(uuid4())
     http = client(llm)
 
@@ -75,7 +75,7 @@ def test_turn_streams_status_then_the_result_without_logging_bodies() -> None:
             },
         ),
     ]
-    assert [call.agent for call in llm.calls] == ["intake.plan"]
+    assert [call.agent for call in llm.calls] == ["intake.assistant"]
 
 
 def test_unknown_session_is_lost() -> None:
