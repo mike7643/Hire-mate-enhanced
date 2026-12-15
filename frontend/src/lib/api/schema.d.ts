@@ -3163,7 +3163,7 @@ export interface components {
         };
         Input: {
             /** @enum {string} */
-            kind: "START" | "MESSAGE" | "PICK";
+            kind: "START" | "MESSAGE" | "PICK" | "DISMISS";
             text: string | null;
             choices: number[] | null;
             resolved: string[] | null;
@@ -3203,6 +3203,13 @@ export interface components {
             skills: string[];
             source: components["schemas"]["CardSource"];
         };
+        Edit: {
+            id: string;
+            place: string;
+            before: string;
+            after: string;
+            target: string;
+        };
         IntakeOp: {
             op: string;
             card: string;
@@ -3214,6 +3221,8 @@ export interface components {
             to: string;
             skill: string;
             questionId: string;
+            /** Format: int32 */
+            index: number;
             career: components["schemas"]["Career"];
             project: components["schemas"]["Project"];
             education: components["schemas"]["Education"];
@@ -3232,6 +3241,7 @@ export interface components {
             index: number;
             /** Format: int32 */
             total: number;
+            edits: components["schemas"]["Edit"][];
         };
         IntakeTurnResult: {
             reply: string;

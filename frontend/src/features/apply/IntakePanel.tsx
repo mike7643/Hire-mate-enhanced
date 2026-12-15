@@ -1,4 +1,4 @@
-import { ArrowUp, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUp, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import type { IntakeMessage, IntakeQuestion } from '@/features/apply/intake'
@@ -10,7 +10,7 @@ import { useAutoHeight } from '@/lib/use-auto-height'
 const WAITING: ChatStep = { text: '확인하고 있어요', depth: 0 }
 
 /**
- * 지원서 오른쪽 확인 패널. 대화, 처리 과정, 질문 카드(번호 선택지와 직접 입력), 입력창이다.
+ * 지원서 오른쪽 확인 패널. 대화, 처리 과정, 질문 카드(번호 선택지와 직접 입력)나 수정안 카드, 입력창이다.
  * 파일을 읽는 동안에는 걸린 시간만 보이고 입력을 잠근다.
  */
 export function IntakePanel({
@@ -22,6 +22,9 @@ export function IntakePanel({
   examples,
   onSend,
   onPick,
+  onFix,
+  onFixAll,
+  onDismiss,
 }: {
   messages: IntakeMessage[]
   question: IntakeQuestion | null
@@ -32,6 +35,10 @@ export function IntakePanel({
   examples: string[]
   onSend: (text: string) => void
   onPick: (choice: number) => void
+  /** 수정안 카드의 [수정]. 고른 수정안 번호(1부터) */
+  onFix: (choice: number) => void
+  onFixAll: () => void
+  onDismiss: () => void
 }) {
   const [text, setText] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
@@ -96,9 +103,13 @@ export function IntakePanel({
         )}
         <div ref={bottom} />
       </div>
-      {question && !pending && (
-        <QuestionCard question={question} onPick={onPick} onFree={() => input.current?.focus()} />
-      )}
+      {question &&
+        !pending &&
+        (question.edits.length > 0 ? (
+          <EditsCard question={question} onFix={onFix} onFixAll={onFixAll} onDismiss={onDismiss} />
+        ) : (
+          <QuestionCard question={question} onPick={onPick} onFree={() => input.current?.focus()} />
+        ))}
       {/* 이 패널은 지원서 폼 안에 있어 폼을 또 두지 않는다. 겹치면 보낼 때 브라우저가 페이지를 새로 불러온다 */}
       <div className="m-3 flex items-end gap-2 rounded-xl border px-3 py-2">
         <textarea
@@ -188,6 +199,81 @@ function QuestionCard({
           </li>
         )}
       </ol>
+    </section>
+  )
+}
+
+/**
+ * 수정안 카드. 줄마다 번호, 어디인지, 원래 글에서 고친 글과 [수정]을 보이고 아래에 [모두 수정], [그만 볼게요]를 둔다.
+ * 수정안이 많거나 글이 길면 입력창을 밀어내지 않게 카드 높이를 패널의 절반쯤으로 두고 목록만 스크롤한다.
+ * 같은 ID로 항목만 줄어 다시 오면 번호는 남은 순서로 다시 매긴다. 줄은 수정안 ID로 구분한다
+ */
+function EditsCard({
+  question,
+  onFix,
+  onFixAll,
+  onDismiss,
+}: {
+  question: IntakeQuestion
+  onFix: (choice: number) => void
+  onFixAll: () => void
+  onDismiss: () => void
+}) {
+  return (
+    <section
+      aria-label="수정안"
+      className="mx-3 -mb-1 flex max-h-[55%] min-h-0 shrink-0 flex-col gap-2 rounded-xl border border-ai/40 bg-ai-soft/40 p-3 text-sm"
+    >
+      <p className="shrink-0 font-medium">{question.text}</p>
+      <ol className="min-h-0 space-y-1 overflow-y-auto overscroll-contain">
+        {question.edits.map((edit, index) => (
+          <li
+            key={edit.id}
+            className="flex items-start gap-2 rounded-md border bg-background px-2.5 py-1.5"
+          >
+            <span aria-hidden className="pt-0.5 text-xs text-muted-foreground tabular-nums">
+              {index + 1}
+            </span>
+            <div className="min-w-0 flex-1 space-y-0.5 [overflow-wrap:anywhere]">
+              <p className="text-xs text-muted-foreground">
+                <span className="sr-only">{index + 1}번 수정안, </span>
+                {edit.place}
+              </p>
+              <p>
+                <span className="sr-only">원래 글 </span>
+                <del className="text-fail-foreground">{edit.before}</del>
+                <ArrowRight aria-hidden className="mx-1 inline size-3 text-muted-foreground" />
+                <span className="sr-only"> 고친 글 </span>
+                <ins className="font-medium text-pass-foreground no-underline">{edit.after}</ins>
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label={`${index + 1}번 수정`}
+              onClick={() => onFix(index + 1)}
+              className="shrink-0 rounded-md border px-2 py-0.5 text-xs hover:bg-muted"
+            >
+              수정
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="flex shrink-0 flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={onFixAll}
+          className="rounded-md bg-foreground px-2.5 py-1 text-xs text-background hover:bg-foreground/90"
+        >
+          모두 수정
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="rounded-md border bg-background px-2.5 py-1 text-xs hover:bg-muted"
+        >
+          그만 볼게요
+        </button>
+      </div>
     </section>
   )
 }

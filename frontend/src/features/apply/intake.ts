@@ -49,6 +49,8 @@ export type IntakeOp = {
   to?: string | null
   skill?: string | null
   questionId?: string | null
+  /** addCard, addLine, addSkill, moveLine이 들어갈 자리(0부터). 없거나 길이를 넘으면 맨 뒤다 */
+  index?: number | null
   career?: SlotCards['careers'] | null
   project?: SlotCards['projects'] | null
   education?: SlotCards['education'] | null
@@ -56,7 +58,22 @@ export type IntakeOp = {
   certificate?: SlotCards['certificates'] | null
 }
 
-/** 질문 카드. index · total이 0이면 대화 중 되묻기라 순서를 보이지 않는다 */
+/**
+ * 수정안 하나. 지원자가 고르기 전에는 칸에 넣지 않는다.
+ * place는 어디인지, before는 지금 글에서 고칠 부분, after는 고친 글, target은 고칠 칸(c1.l3, answers.q1)이다
+ */
+export type IntakeEdit = {
+  id: string
+  place: string
+  before: string
+  after: string
+  target: string
+}
+
+/**
+ * 질문 카드. index와 total이 0이면 대화 중에 생긴 질문(되묻기, 수정안)이라 순서를 보이지 않는다.
+ * edits가 있으면 수정안 카드이고, 번호(1부터)는 edits의 순서다
+ */
 export type IntakeQuestion = {
   id: string
   text: string
@@ -67,6 +84,7 @@ export type IntakeQuestion = {
   targets: string[]
   index: number
   total: number
+  edits: IntakeEdit[]
 }
 
 export type IntakeTurnResult = {
@@ -82,6 +100,7 @@ type TurnInput =
   | { kind: 'START'; resolved?: string[] }
   | { kind: 'MESSAGE'; text: string }
   | { kind: 'PICK'; choices: number[] }
+  | { kind: 'DISMISS' }
 
 export type IntakeMessage = {
   role: 'user' | 'ai'
@@ -92,6 +111,10 @@ export type IntakeMessage = {
 
 const POLL_MS = 2000
 export const READ_FAILED = '파일을 읽지 못했어요. 대화나 직접 입력으로 채워 주세요.'
+/** 대화를 잃어 대화 중에 생긴 질문의 답을 다시 보내지 않았을 때 */
+const LOST_ANSWER = '대화가 끊겨서 방금 고른 것은 반영하지 못했어요. 다시 말씀해 주세요.'
+/** 한 번에 고를 수 있는 수정안 수. backend가 받는 번호 수와 같다 */
+const MAX_PICKS = 10
 const PERIOD = /^(19|20)\d{2}\.(0[1-9]|1[0-2])$/
 const KEYS = ['careers', 'projects', 'education', 'activities', 'certificates'] as const
 const KINDS: Record<SlotKey, SectionKind> = {
@@ -117,6 +140,12 @@ const NAMES: Record<SlotKey, string> = {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** list의 index 자리(0부터)에 넣는다. index가 없거나 맞지 않으면(음수, 길이를 넘음) 맨 뒤에 넣는다 */
+function insertAt<T>(list: T[], item: T, index: number | null | undefined) {
+  const at = index != null && index >= 0 && index <= list.length ? index : list.length
+  list.splice(at, 0, item)
+}
 
 /**
  * 올린 파일 읽기를 시작하고 끝날 때까지 2초마다 상태를 본다. 새 읽기를 시작하면 앞 읽기는 버린다.
@@ -237,9 +266,11 @@ export function applyOps(
 
   for (const op of ops) {
     if (op.op === 'setAnswer') {
+      // 빈 글이면 답을 비운다 (AI가 쓴 첫 초안을 되돌릴 때). 이미 빈 답은 그대로 둔다
       const answer = next.answers.find((item) => item.questionId === op.questionId)
-      if (!answer || !op.text) continue
-      answer.text = op.text
+      const text = (op.text ?? '').trim()
+      if (!answer || (!text && !answer.text.trim())) continue
+      answer.text = text
       changed.push(`answers.${op.questionId}`)
       touched.add('answers')
       continue
@@ -261,7 +292,7 @@ export function applyOps(
       const value = fromSlot(key, card as never) as unknown as AnyCard
       if (value.lines?.some((line) => used.has(line.id))) continue
       if (!skillsOn && value.skills) value.skills = []
-      lists[key].push(value)
+      insertAt(lists[key], value, op.index)
       changed.push(card.id)
       touched.add(key)
       continue
@@ -307,7 +338,7 @@ export function applyOps(
         break
       case 'addLine': {
         if (!card.lines || !op.line || !op.text || ids().has(op.line)) break
-        card.lines.push({ id: op.line, value: op.text })
+        insertAt(card.lines, { id: op.line, value: op.text }, op.index)
         changed.push(`${card.id}.${op.line}`)
         break
       }
@@ -326,7 +357,7 @@ export function applyOps(
         const target = find(op.to)
         if (!line || !target?.card.lines || target.card === card) break
         card.lines = card.lines?.filter((item) => item !== line)
-        target.card.lines.push(line)
+        insertAt(target.card.lines, line, op.index)
         changed.push(`${target.card.id}.${line.id}`)
         break
       }
@@ -334,7 +365,7 @@ export function applyOps(
         const skill = (op.skill ?? '').trim()
         if (!card.skills || !skillsOn || !skill) break
         if (card.skills.some((item) => item.toLowerCase() === skill.toLowerCase())) break
-        card.skills.push(skill)
+        insertAt(card.skills, skill, op.index)
         changed.push(`${card.id}.skills`)
         break
       }
@@ -349,7 +380,8 @@ export function applyOps(
 /**
  * 지원서 확인 대화. 칸 값은 폼이 들고, 턴마다 지금 칸을 보내고 돌려받은 변경을 폼에 적용한다.
  * AI가 이번 턴에 바꾼 곳(changed)은 다음 AI 턴까지 초록으로 보인다.
- * 대화를 잃으면(ai 서버가 다시 떴을 때) 답한 질문을 빼고 다시 시작한 뒤 보낸 것을 다시 보낸다.
+ * 대화를 잃으면(ai 서버가 다시 떴을 때) 답한 질문을 빼고 다시 시작한 뒤 보낸 것을 다시 보낸다. 대화 중에 생긴
+ * 질문(수정안, 되묻기)에 고른 번호와 닫기는 다시 연 대화의 다른 질문에 답이 될 수 있어 보내지 않고 다시 말해 달라고 한다.
  */
 export function useIntake(
   postingId: string,
@@ -361,6 +393,8 @@ export function useIntake(
   const resolved = useRef<string[]>([])
   const [messages, setMessages] = useState<IntakeMessage[]>([])
   const [question, setQuestion] = useState<IntakeQuestion | null>(null)
+  // 보낼 때 묻고 있던 질문. 대화를 잃었을 때 그 답을 다시 보낼지 정한다
+  const asking = useRef<IntakeQuestion | null>(null)
   const [remaining, setRemaining] = useState(0)
   const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
   const [steps, setSteps] = useState<ChatStep[]>([])
@@ -394,6 +428,7 @@ export function useIntake(
       setChanged(new Set(applied.changed))
       if (result.reply)
         setMessages((list) => [...list, { role: 'ai', text: result.reply, ...extra }])
+      asking.current = result.question
       setQuestion(result.question)
       setRemaining(result.remaining)
       resolved.current = [...resolved.current, ...result.resolved]
@@ -411,20 +446,28 @@ export function useIntake(
         received = addStep(received, step)
         setSteps(received)
       }
-      try {
-        let result = await call(input, onStep)
-        if (result.sessionLost && input.kind !== 'START') {
-          // 답한 질문은 빼고 남은 질문부터 다시 연다. 다시 연 첫 답은 보이지 않는다
-          const restarted = await call({ kind: 'START', resolved: resolved.current }, onStep)
-          take({ ...restarted, reply: '' })
-          result = await call(input, onStep)
-        }
+      const answered = asking.current
+      const finish = (result: IntakeTurnResult) =>
         take(
           result,
           received.length
             ? { steps: received, seconds: Math.round((Date.now() - started) / 1000) }
             : undefined,
         )
+      try {
+        let result = await call(input, onStep)
+        if (result.sessionLost && input.kind !== 'START') {
+          // 답한 질문은 빼고 남은 질문부터 다시 연다. 다시 연 첫 답은 보이지 않는다
+          const restarted = await call({ kind: 'START', resolved: resolved.current }, onStep)
+          // 대화 중에 생긴 질문(수정안, 되묻기)에 고른 번호와 닫기는 다시 연 대화의 다른 질문에 답이 될 수 있다
+          if (input.kind !== 'MESSAGE' && answered?.total === 0) {
+            finish({ ...restarted, reply: LOST_ANSWER })
+            return
+          }
+          take({ ...restarted, reply: '' })
+          result = await call(input, onStep)
+        }
+        finish(result)
       } catch (error) {
         setMessages((list) => [...list, { role: 'ai', text: errorMessage(error) }])
       } finally {
@@ -441,6 +484,7 @@ export function useIntake(
       readingId.current = reading
       session.current = crypto.randomUUID()
       resolved.current = []
+      asking.current = null
       setQuestion(null)
       setRemaining(0)
       setMessages(notice ? [{ role: 'ai', text: notice }] : [])
@@ -466,7 +510,41 @@ export function useIntake(
     void turn({ kind: 'PICK', choices: [choice] })
   }
 
-  return { messages, question, remaining, changed, steps, pending, start, notify, say, pick }
+  /** 수정안 카드의 [수정]. 그 번호의 수정안을 넣게 한다 */
+  const fix = (choice: number) => {
+    setMessages((list) => [...list, { role: 'user', text: `${choice}번 수정` }])
+    void turn({ kind: 'PICK', choices: [choice] })
+  }
+
+  /** 수정안 카드의 [모두 수정]. 카드의 모든 번호를 고른다 */
+  const fixAll = () => {
+    const count = Math.min(question?.edits.length ?? 0, MAX_PICKS)
+    if (count === 0) return
+    setMessages((list) => [...list, { role: 'user', text: '모두 수정' }])
+    void turn({ kind: 'PICK', choices: Array.from({ length: count }, (_, index) => index + 1) })
+  }
+
+  /** 수정안 카드의 [그만 볼게요] */
+  const dismiss = () => {
+    setMessages((list) => [...list, { role: 'user', text: '그만 볼게요' }])
+    void turn({ kind: 'DISMISS' })
+  }
+
+  return {
+    messages,
+    question,
+    remaining,
+    changed,
+    steps,
+    pending,
+    start,
+    notify,
+    say,
+    pick,
+    fix,
+    fixAll,
+    dismiss,
+  }
 }
 
 /** 파일 읽기 결과 칸으로 폼의 다섯 칸을 바꾼다 */

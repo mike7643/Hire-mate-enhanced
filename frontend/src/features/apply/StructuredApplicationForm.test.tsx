@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { IntakeTurnResult, ReadingStatus } from '@/features/apply/intake'
+import type { IntakeEdit, IntakeTurnResult, ReadingStatus } from '@/features/apply/intake'
 import { StructuredApplicationForm } from '@/features/apply/StructuredApplicationForm'
 import {
   DEFAULT_APPLICATION_FORM,
@@ -509,24 +509,25 @@ describe('공통 칸 지원서', () => {
   })
 })
 
-describe('올린 파일 읽기와 확인 대화', () => {
-  const asked: Partial<IntakeTurnResult> = {
-    reply:
-      '이력서 2쪽을 읽고 왼쪽처럼 정리했어요. 읽기 애매한 곳이 1군데 있어서 하나씩 여쭤볼게요.',
-    question: {
-      id: 'd1',
-      text: '다온커머스 입사 시기가 언제인가요?',
-      quote: { label: '이력서 1쪽', text: '2023.02 ~ 현재' },
-      options: ['2023.02', '2023.03'],
-      free: true,
-      multiple: false,
-      targets: ['c1.period'],
-      index: 1,
-      total: 1,
-    },
-    remaining: 1,
-  }
+/** 파일에서 찾은 질문 하나를 묻는 첫 답 */
+const asked: Partial<IntakeTurnResult> = {
+  reply: '이력서 2쪽을 읽고 왼쪽처럼 정리했어요. 읽기 애매한 곳이 1군데 있어서 하나씩 여쭤볼게요.',
+  question: {
+    id: 'd1',
+    text: '다온커머스 입사 시기가 언제인가요?',
+    quote: { label: '이력서 1쪽', text: '2023.02 ~ 현재' },
+    options: ['2023.02', '2023.03'],
+    free: true,
+    multiple: false,
+    targets: ['c1.period'],
+    index: 1,
+    total: 1,
+    edits: [],
+  },
+  remaining: 1,
+}
 
+describe('올린 파일 읽기와 확인 대화', () => {
   it('파일이 여럿이면 먼저 다 읽은 파일의 카드를 잠근 채 보이고, 다 읽으면 고칠 수 있다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const both = (type: 'RESUME' | 'PORTFOLIO') => ({ type, pages: 1, read: true })
@@ -771,5 +772,174 @@ describe('올린 파일 읽기와 확인 대화', () => {
       { kind: 'MESSAGE', text: '안녕하세요' },
     ])
     expect(screen.queryByText('다시 연 인사')).not.toBeInTheDocument()
+  })
+
+  it('대화를 잃었으면 파일에서 찾은 질문의 고르기는 다시 연 뒤 다시 보낸다', async () => {
+    const { bodies } = renderForm(spec(), {
+      turns: [
+        asked,
+        { sessionLost: true },
+        { ...asked, reply: '다시 연 인사' },
+        { reply: '고쳤어요.' },
+      ],
+    })
+    await toWriting(asked.reply)
+    fireEvent.click(screen.getByRole('button', { name: /2023\.03/ }))
+
+    expect(await screen.findByText('고쳤어요.')).toBeInTheDocument()
+    expect(bodies.map((body) => body.input)).toEqual([
+      { kind: 'START' },
+      { kind: 'PICK', choices: [2] },
+      { kind: 'START', resolved: [] },
+      { kind: 'PICK', choices: [2] },
+    ])
+  })
+})
+
+describe('수정안 카드', () => {
+  const edit = (id: string, before: string, after: string): IntakeEdit => ({
+    id,
+    place: '지원 동기',
+    before,
+    after,
+    target: 'answers.q1',
+  })
+  const E1 = edit('e1', '써버를', '서버를')
+  const E2 = edit('e2', '하고싶습니다', '하고 싶습니다')
+  const E3 = edit('e3', '겅험', '경험')
+  const found = (edits: IntakeEdit[]): Partial<IntakeTurnResult> => ({
+    reply: `오타 ${edits.length}곳을 찾았어요.`,
+    question: {
+      id: 'x1',
+      text: '고칠 곳을 골라 주세요.',
+      quote: null,
+      options: [],
+      free: true,
+      multiple: false,
+      targets: ['answers.q1'],
+      index: 0,
+      total: 0,
+      edits,
+    },
+  })
+  const region = () => screen.getByRole('region', { name: '수정안' })
+
+  it('처음 열면 오타 확인을 예시로 보인다', async () => {
+    renderForm(spec())
+    await toWriting()
+
+    fireEvent.click(screen.getByRole('button', { name: '오타 확인해 줘' }))
+    expect(screen.getByLabelText('AI 확인 입력')).toHaveValue('오타 확인해 줘')
+  })
+
+  it('[수정]은 그 번호를, [모두 수정]은 남은 모든 번호를 고르기로 보내고 대화에 남긴다', async () => {
+    const { bodies } = renderForm(spec(), {
+      turns: [
+        { reply: INTRO },
+        found([E1, E2, E3]),
+        { reply: '1번을 고쳤어요.', question: found([E2, E3]).question },
+        { reply: '모두 고쳤어요.' },
+      ],
+    })
+    await toWriting()
+    say('오타 확인해 줘')
+    fireEvent.click(
+      within(await screen.findByRole('region', { name: '수정안' })).getByRole('button', {
+        name: '1번 수정',
+      }),
+    )
+
+    expect(await screen.findByText('1번을 고쳤어요.')).toBeInTheDocument()
+    expect(screen.getByText('1번 수정')).toBeInTheDocument()
+    expect(bodies[2].input).toEqual({ kind: 'PICK', choices: [1] })
+    expect(within(region()).getAllByRole('listitem')[0]).toHaveTextContent('하고싶습니다')
+    fireEvent.click(within(region()).getByRole('button', { name: '모두 수정' }))
+
+    expect(await screen.findByText('모두 고쳤어요.')).toBeInTheDocument()
+    expect(screen.getByText('모두 수정')).toBeInTheDocument()
+    expect(bodies[3].input).toEqual({ kind: 'PICK', choices: [1, 2] })
+    expect(screen.queryByRole('region', { name: '수정안' })).not.toBeInTheDocument()
+  })
+
+  it('[모두 수정]은 10개까지만 고른다', async () => {
+    const many = Array.from({ length: 11 }, (_, index) => edit(`e${index + 1}`, '써버를', '서버를'))
+    const { bodies } = renderForm(spec(), {
+      turns: [{ reply: INTRO }, found(many), { reply: '고쳤어요.' }],
+    })
+    await toWriting()
+    say('오타 확인해 줘')
+    fireEvent.click(
+      within(await screen.findByRole('region', { name: '수정안' })).getByRole('button', {
+        name: '모두 수정',
+      }),
+    )
+
+    expect(await screen.findByText('고쳤어요.')).toBeInTheDocument()
+    expect(bodies[2].input).toEqual({ kind: 'PICK', choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] })
+  })
+
+  it('[그만 볼게요]는 닫기를 보내고 대화에 남긴다', async () => {
+    const { bodies } = renderForm(spec(), {
+      turns: [{ reply: INTRO }, found([E1]), { reply: '다른 것도 도와드릴게요.' }],
+    })
+    await toWriting()
+    say('오타 확인해 줘')
+    fireEvent.click(
+      within(await screen.findByRole('region', { name: '수정안' })).getByRole('button', {
+        name: '그만 볼게요',
+      }),
+    )
+
+    expect(await screen.findByText('다른 것도 도와드릴게요.')).toBeInTheDocument()
+    expect(screen.getByText('그만 볼게요')).toBeInTheDocument()
+    expect(bodies[2].input).toEqual({ kind: 'DISMISS' })
+  })
+
+  it('대화를 잃었으면 대화 중에 생긴 질문의 고르기와 닫기는 다시 보내지 않고 다시 말해 달라고 한다', async () => {
+    const lost = '대화가 끊겨서 방금 고른 것은 반영하지 못했어요. 다시 말씀해 주세요.'
+    const { bodies } = renderForm(spec(), {
+      turns: [
+        { reply: INTRO },
+        found([E1, E2]),
+        { sessionLost: true },
+        { ...asked, reply: '다시 연 인사' },
+        found([E1, E2]),
+        { sessionLost: true },
+        { reply: '다시 연 인사' },
+      ],
+    })
+    await toWriting()
+    say('오타 확인해 줘')
+    fireEvent.click(
+      within(await screen.findByRole('region', { name: '수정안' })).getByRole('button', {
+        name: '2번 수정',
+      }),
+    )
+
+    expect(await screen.findByText(lost)).toBeInTheDocument()
+    expect(screen.queryByText('다시 연 인사')).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: '질문' })).getByText('1/1'),
+    ).toBeInTheDocument()
+    expect(bodies.map((body) => body.input)).toEqual([
+      { kind: 'START' },
+      { kind: 'MESSAGE', text: '오타 확인해 줘' },
+      { kind: 'PICK', choices: [2] },
+      { kind: 'START', resolved: [] },
+    ])
+
+    say('오타 확인해 줘')
+    fireEvent.click(
+      within(await screen.findByRole('region', { name: '수정안' })).getByRole('button', {
+        name: '그만 볼게요',
+      }),
+    )
+
+    await waitFor(() => expect(screen.getAllByText(lost)).toHaveLength(2))
+    expect(bodies.slice(4).map((body) => body.input)).toEqual([
+      { kind: 'MESSAGE', text: '오타 확인해 줘' },
+      { kind: 'DISMISS' },
+      { kind: 'START', resolved: [] },
+    ])
   })
 })
