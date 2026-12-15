@@ -85,6 +85,7 @@ function examples(spec: ApplicationFormSpec): string[] {
     on('PROJECT') ? '○○ 프로젝트를 2024.01부터 2024.06까지 4명이 함께 했어요' : null,
     on('CAREER') && on('PROJECT') ? '경력이 없어요. 프로젝트부터 적을게요' : null,
     spec.questions.length > 0 ? '1번 문항 초안 써 줘' : null,
+    '오타 확인해 줘',
   ].filter((example): example is string => example !== null)
 }
 
@@ -513,6 +514,9 @@ export function StructuredApplicationForm({
       examples={examples(spec)}
       onSend={intake.say}
       onPick={intake.pick}
+      onFix={intake.fix}
+      onFixAll={intake.fixAll}
+      onDismiss={intake.dismiss}
     />
   )
 

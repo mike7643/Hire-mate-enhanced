@@ -221,6 +221,73 @@ describe('칸 변경 적용', () => {
     ])
   })
 
+  it('줄과 기술은 index 자리(0부터)에 넣고, index가 없거나 길이를 넘으면 맨 뒤에 넣는다', () => {
+    const result = applyOps(
+      values(),
+      [
+        { op: 'addLine', card: 'c1', line: 'l3', text: '첫 줄', index: 0 },
+        { op: 'addLine', card: 'c1', line: 'l4', text: '가운데 줄', index: 2 },
+        { op: 'addLine', card: 'c1', line: 'l5', text: '넘친 줄', index: 99 },
+        { op: 'addLine', card: 'c1', line: 'l6', text: '끝 줄', index: null },
+        { op: 'addSkill', card: 'c2', skill: 'Java', index: 0 },
+        { op: 'addSkill', card: 'c2', skill: 'Redis' },
+      ],
+      form,
+    )
+
+    expect(result.values.careers[0].lines.map((line) => line.id)).toEqual([
+      'l3',
+      'l1',
+      'l4',
+      'l2',
+      'l5',
+      'l6',
+    ])
+    expect(result.values.projects[0].skills).toEqual(['Java', 'Kafka', 'Redis'])
+  })
+
+  it('지운 카드를 index 자리로 되살리고, 옮긴 줄은 옮길 카드의 index 자리에 넣는다', () => {
+    const career: NonNullable<IntakeOp['career']> = {
+      id: 'c3',
+      company: '한빛정보시스템',
+      role: null,
+      start: null,
+      end: null,
+      current: false,
+      lines: [],
+      source: { kind: 'RESUME', pages: [1] },
+    }
+    const start = values()
+    start.projects[0].lines = [{ id: 'l7', value: '배치 설계' }]
+    const result = applyOps(
+      start,
+      [
+        { op: 'addCard', career, index: 0 },
+        { op: 'moveLine', card: 'c1', line: 'l2', to: 'c2', index: 0 },
+      ],
+      form,
+    )
+
+    expect(result.values.careers.map((card) => card.id)).toEqual(['c3', 'c1'])
+    expect(result.values.projects[0].lines.map((line) => line.id)).toEqual(['l2', 'l7'])
+    expect(result.changed).toEqual(['c3', 'c2.l2'])
+  })
+
+  it('빈 setAnswer는 답을 비운다', () => {
+    const start = values()
+    start.answers[0].text = 'AI가 쓴 첫 초안'
+    const result = applyOps(start, [{ op: 'setAnswer', questionId: 'q1', text: '' }], form)
+
+    expect(result.values.answers[0].text).toBe('')
+    expect(result.changed).toEqual(['answers.q1'])
+    expect([...result.touched]).toEqual(['answers'])
+
+    // 이미 빈 답을 비우는 변경은 적용하지 않는다 (ai slots.py와 같다)
+    const empty = applyOps(values(), [{ op: 'setAnswer', questionId: 'q1', text: ' ' }], form)
+    expect(empty.changed).toEqual([])
+    expect([...empty.touched]).toEqual([])
+  })
+
   it('기술 · 도구가 꺼진 공고에는 기술을 넣지 않는다', () => {
     const off: ApplicationFormSpec = {
       ...form,
