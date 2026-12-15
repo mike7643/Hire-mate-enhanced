@@ -60,7 +60,7 @@ class Typo(BaseModel):
 
 
 class Typos(BaseModel):
-    items: list[Typo] = Field(default_factory=list, description="고칠 곳. 없으면 빈 목록")
+    items: list[Typo] = Field(default_factory=list, max_length=30, description="고칠 곳. 없으면 빈 목록")
 
 
 @dataclass(frozen=True)

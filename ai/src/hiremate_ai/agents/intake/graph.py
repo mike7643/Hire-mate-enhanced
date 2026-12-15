@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.intake.assistant import assist
 from hiremate_ai.agents.intake.dates import parse_month
-from hiremate_ai.agents.intake.edits import fix
+from hiremate_ai.agents.intake.edits import MAX_EDITS, fix
 from hiremate_ai.agents.intake.handlers import Work, allowed_text
 from hiremate_ai.agents.intake.slots import contains, new_id, used_ids
 from hiremate_ai.agents.intake.types import (
@@ -118,12 +118,18 @@ class EditChange(BaseModel):
 
 
 class EditsAnswer(BaseModel):
-    kind: Literal["pick", "stop", "other", "unclear"] = Field(
-        description="pick 고칠 수정안을 고름, stop 그만 보기, other 수정안과 상관없는 다른 부탁, unclear 알 수 없음"
+    # 목록 길이를 막지 않으면 작은 모델이 같은 번호를 끝없이 되풀이해 답이 몇 분씩 걸린다
+    kind: Literal["only", "except", "all", "own", "stop", "other", "unclear"] = Field(
+        description="only 짚은 수정안만 고침, except 짚은 수정안만 빼고 고침, all 모두 고침, "
+        "own 지원자가 새로 적은 글로 고침, stop 그만 보기, other 수정안과 상관없는 다른 부탁, unclear 알 수 없음"
     )
-    numbers: list[int] = Field(default_factory=list, description="pick: 그대로 넣을 수정안 번호")
+    numbers: list[int] = Field(
+        default_factory=list, max_length=MAX_EDITS, description="only, except: 지원자가 짚은 수정안 번호"
+    )
     changes: list[EditChange] = Field(
-        default_factory=list, description="pick: 지원자가 다른 글로 고쳐 달라고 한 수정안 번호와 그 글"
+        default_factory=list,
+        max_length=MAX_EDITS,
+        description="own: 지원자가 새 글로 고쳐 달라고 한 수정안 번호와 그 글",
     )
 
 
@@ -134,10 +140,14 @@ _INTERPRET_SYSTEM = f"""너는 지원서 확인 질문에 지원자가 글로 �
 {UNTRUSTED_RULE}"""
 
 _EDITS_SYSTEM = f"""너는 오타 수정안 목록을 보고 지원자가 글로 한 답을 해석한다.
-- 고칠 번호를 말하면 pick과 numbers를 쓴다. "3번 빼고 다"면 3번을 뺀 모든 번호다. "다"나 "모두"면 모든 번호다.
-- 어떤 번호를 다른 글로 고쳐 달라고 하면 pick과 changes에 그 번호와 글을 지원자 글 그대로 쓴다.
-- 그만 보겠다고 하면 stop이다.
-- 수정안을 고르는 말이 아니면 other다. "되돌려 줘", 다른 칸을 고쳐 달라는 말, 질문은 모두 other다.
+- 짚은 것만 고쳐 달라면 only와 그 번호다. "1번이랑 3번"이면 [1, 3]이고, 수정안의 글을 말해도 그 번호다.
+- 짚은 것만 빼고 고쳐 달라면 except와 뺄 번호다. "3번 빼고 다", "3번은 두고 나머지"면 [3]이다. 남는 번호는 코드가 센다.
+- 모두 고쳐 달라면 all이다.
+- 번호를 짚어 수정안에 없는 새 글로 고쳐 달라면 own과 changes다. 넣을 글만 지원자 글 그대로 쓴다.
+  "2번은 만들었어요로 고쳐 줘"면 number 2, text "만들었어요"다.
+- 고치지 않겠다거나 그만 보겠다고 하면 stop이다.
+- 수정안 번호나 수정안의 글을 짚지 않은 다른 부탁이면 other다.
+  "되돌려 줘", 다른 칸을 고쳐 달라는 말, 질문은 모두 other다.
 - 수정안을 고르려는 말인데 어느 번호인지 알 수 없을 때만 unclear다.
 
 {UNTRUSTED_RULE}"""
@@ -333,20 +343,38 @@ async def _edits_answer(
     if read.kind == "other":
         # 다른 부탁을 먼저 처리하고 카드로 돌아온다. 카드는 접지 않는다
         return Command(goto="request", update={"message": text, "hints": [], "tries": 0})
-    picks: dict[int, str | None] = {number: None for number in read.numbers if 1 <= number <= len(item.edits)}
-    for own in read.changes:
-        written = " ".join(own.text.split())
+    picks: dict[int, str | None] = dict.fromkeys(_picked(read, len(item.edits)))
+    if read.kind == "own":
+        picks.update(_own_words(context, item, text, read))
+    if not picks:
+        context.replies.append(EDITS_HELP_REPLY)
+        return Command(goto="ask")
+    return _pick_edits(context, item, rest, picks)
+
+
+def _picked(read: EditsAnswer, count: int) -> list[int]:
+    """수정안대로 고칠 번호. 뺄 번호를 빼고 남는 번호를 세는 일은 모델에게 맡기지 않고 여기서 한다."""
+    named = {number for number in read.numbers if 1 <= number <= count}
+    if read.kind == "all":
+        return list(range(1, count + 1))
+    if read.kind == "except" and named:
+        return [number for number in range(1, count + 1) if number not in named]
+    return sorted(named) if read.kind == "only" else []
+
+
+def _own_words(context: TurnContext, item: Waiting, text: str, read: EditsAnswer) -> dict[int, str]:
+    """지원자가 수정안 대신 넣어 달라고 한 글 (번호: 글). 지원자 글에 있는 글만 받는다."""
+    own: dict[int, str] = {}
+    for change in read.changes:
+        written = " ".join(change.text.split())
         if (
-            1 <= own.number <= len(item.edits)
+            1 <= change.number <= len(item.edits)
             and written
             and contains(text, written)
             and allowed_text(context.posting, written)
         ):
-            picks[own.number] = written
-    if read.kind != "pick" or not picks:
-        context.replies.append(EDITS_HELP_REPLY)
-        return Command(goto="ask")
-    return _pick_edits(context, item, rest, picks)
+            own[change.number] = written
+    return own
 
 
 def _pick_edits(
