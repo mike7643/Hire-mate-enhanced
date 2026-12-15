@@ -246,7 +246,7 @@ async def recheck_criteria(
     if any(_CAREER_YEARS.search(criterion.text) for criterion in asked):
         parts.append(career_block(evidence.periods))
     parts += [
-        "# 제출한 자격증\n" + data_block("certificates", evidence.certificates or "(없음)"),
+        "# 제출한 자격, 어학\n" + data_block("certificates", evidence.certificates or "(없음)"),
         "# 서류\n" + documents_block(usable),
         "# facts\n" + data_block("facts", fact_lines(evidence.facts) or "(없음)"),
         "# 요청\n" + RECHECK_NOTE,
@@ -349,7 +349,7 @@ def settle(criterion: Criterion, verdict: CriterionVerdict | None, evidence: Evi
 
 
 def certificate_result(criterion: Criterion, evidence: Evidence) -> CriterionResult:
-    """자격증 보유 조건. 인정 자격증이 자격증 사본(증빙 문서)에 있으면 증빙 제출, 자격증 칸이나 다른 서류에만 있으면
+    """자격증 보유 조건. 인정 자격증이 자격증 사본(증빙 문서)에 있으면 증빙 제출, 자격, 어학 칸이나 다른 서류에만 있으면
     본인 기재다. 발급기관 확인은 서류 단계에서 하지 않는다. 어디에도 없으면 미충족이다.
     """
     base = _base(criterion)
@@ -371,7 +371,7 @@ def certificate_result(criterion: Criterion, evidence: Evidence) -> CriterionRes
             return base.model_copy(
                 update={
                     "verdict": Verdict.MET,
-                    "reason": f"자격증 칸에 '{name}'을 적었어요 (본인 기재, 미검증).",
+                    "reason": f"자격, 어학 칸에 '{name}'을 적었어요 (본인 기재, 미검증).",
                     "certificate_status": CertificateStatus.SELF_REPORTED,
                 }
             )

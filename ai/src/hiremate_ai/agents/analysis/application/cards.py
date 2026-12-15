@@ -22,6 +22,7 @@ from hiremate_ai.contract import ApplicantDocument, ApplicationContent, ContentA
 CARD_PROJECT_COLUMNS = ["기간", "소속", "내용"]
 ACTIVITY_COLUMNS = ["기간", "기관", "내용"]
 ACTIVITY_SECTION = "교육, 활동"
+LANGUAGE_SECTION = "어학"
 
 TITLE_SEPARATOR = " · "
 SKILL_PREFIX = "기술 · 도구: "
@@ -63,7 +64,7 @@ def card_facts(content: ApplicationContent, document_type: DocumentType) -> Extr
 
     카드 줄 하나가 사실 하나이고 근거 문장은 그 줄이다. 경력 줄은 회사, 프로젝트 줄은 프로젝트에 속한다.
     프로젝트 기술은 기술 줄을 근거로 한 기술 사실이 된다. 기간은 카드 제목(이름, 기간)을 근거로 한다.
-    한 일의 종류와 업무 분야는 비운다. 자격 카드는 서류에 그려지지 않아(지원서의 자격 칸) 사실로 만들지 않는다.
+    한 일의 종류와 업무 분야는 비운다. 자격, 어학 카드는 서류에 그려지지 않아 사실로 만들지 않는다.
     교육, 활동 카드는 이력서에 그려지지만 사실과 기간(경력 연수)에는 쓰지 않는다.
     문항 답(자기소개서)은 카드가 아니라 글이라 여기서 다루지 않는다.
     """
@@ -135,8 +136,8 @@ def card_digest(
     """그 서류에 그려진 카드로 만든 정리 보기. 모델을 부르지 않고 카드 칸을 그대로 옮긴다.
 
     행마다 카드 줄(줄이 없으면 카드 제목)을 서류 글에서 찾아 근거로 붙이고, 찾지 못한 카드는 뺀다 (규칙 7).
-    블라인드 채용(blind)이면 모델 정리(digest.py)처럼 학력이 드러나는 행과 자격은 뺀다. backend는 학교 이름과 학점만
-    가리고 학위 같은 낱말은 남기기 때문이다. 그릴 카드가 없으면 None이다.
+    블라인드 채용(blind)이면 모델 정리(digest.py)처럼 학력이 드러나는 행과 자격, 어학은 뺀다. backend는 학교 이름과
+    학점만 가리고 학위 같은 낱말은 남기기 때문이다. 그릴 카드가 없으면 None이다.
     """
     projects = [project for project in content.projects if drawn_on(project) == document.type]
     sections: list[DigestSection] = []
@@ -201,6 +202,12 @@ def card_digest(
             for certificate in content.certificates
             if certificate.name.strip() and not (blind and education_term(certificate.name))
         ]
+        exams = [(" ".join(filter(None, [item.name, item.score])), item.date) for item in content.languages]
+        languages = [
+            f"{exam} ({taken})" if taken else exam
+            for exam, taken in exams
+            if exam.strip() and not (blind and education_term(exam))
+        ]
         if careers:
             sections.append(DigestSection(title="경력", columns=CAREER_COLUMNS, rows=careers))
         activities = [
@@ -223,6 +230,8 @@ def card_digest(
             sections.append(DigestSection(title=ACTIVITY_SECTION, columns=ACTIVITY_COLUMNS, rows=activities))
         if skills or certificates:
             sections.append(DigestSection(title="기술 · 자격", tags=skills, items=list(dict.fromkeys(certificates))))
+        if languages:
+            sections.append(DigestSection(title=LANGUAGE_SECTION, items=list(dict.fromkeys(languages))))
     return DocumentDigest(document=document.type, sections=sections) if sections else None
 
 
