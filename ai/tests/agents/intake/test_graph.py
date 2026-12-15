@@ -699,11 +699,11 @@ async def test_edits_can_be_answered_in_words() -> None:
 
     own = await chat.say(
         "2번은 '개발했어요'로 해 줘",
-        EditsAnswer(kind="pick", changes=[EditChange(number=2, text="개발했어요")]),
+        EditsAnswer(kind="own", changes=[EditChange(number=2, text="개발했어요")]),
     )
     assert own.ops == [IntakeOp(op="setLine", card="c1", line="l1", text="결제 써버를 개발했어요.")]
 
-    rest = await chat.say("3번 빼고 다", EditsAnswer(kind="pick", numbers=[1]))
+    rest = await chat.say("3번 빼고 다", EditsAnswer(kind="except", numbers=[2]))
     assert rest.ops == [IntakeOp(op="setLine", card="c1", line="l1", text="결제 서버를 개발했어요.")]
     assert rest.question is not None and [edit.id for edit in rest.question.edits] == ["e3"]
 
@@ -713,9 +713,7 @@ async def test_words_the_applicant_did_not_write_are_not_put_in() -> None:
     await chat.start()
     await typos(chat, *THREE_TYPOS)
 
-    result = await chat.say(
-        "1번은 다르게", EditsAnswer(kind="pick", changes=[EditChange(number=1, text="서버를 만든")])
-    )
+    result = await chat.say("1번은 다르게", EditsAnswer(kind="own", changes=[EditChange(number=1, text="서버를 만든")]))
 
     assert result.ops == []
     assert result.reply == EDITS_HELP_REPLY
@@ -1407,6 +1405,39 @@ async def test_a_plain_text_ending_in_conversation_is_answered_once_more() -> No
     assert [item.agent for item in chat.llm.calls] == ["intake.assistant", "intake.reply"]
 
 
+async def test_leaving_one_out_is_worked_out_by_code() -> None:
+    chat = Chat(slots=TYPO_SLOTS)
+    await chat.start()
+    await typos(chat, *THREE_TYPOS)
+
+    result = await chat.say("마지막 거 빼고 다 고쳐 줘", EditsAnswer(kind="except", numbers=[3]))
+
+    assert result.question is not None and [edit.id for edit in result.question.edits] == ["e3"]
+
+
+async def test_own_words_change_only_the_named_edit() -> None:
+    chat = Chat(slots=TYPO_SLOTS)
+    await chat.start()
+    await typos(chat, *THREE_TYPOS)
+
+    result = await chat.say(
+        "2번은 개발했어요로 고쳐 줘",
+        EditsAnswer(kind="own", numbers=[1, 2, 3], changes=[EditChange(number=2, text="개발했어요")]),
+    )
+
+    assert result.ops == [IntakeOp(op="setLine", card="c1", line="l1", text="결제 써버를 개발했어요.")]
+
+
+async def test_leaving_out_an_unknown_number_fixes_nothing() -> None:
+    chat = Chat(slots=TYPO_SLOTS)
+    await chat.start()
+    await typos(chat, *THREE_TYPOS)
+
+    result = await chat.say("9번 빼고 다", EditsAnswer(kind="except", numbers=[9]))
+
+    assert (result.ops, result.reply) == ([], EDITS_HELP_REPLY)
+
+
 async def test_the_edits_answer_knows_which_is_the_last() -> None:
     chat = Chat(slots=TYPO_SLOTS)
     await chat.start()
@@ -1414,7 +1445,7 @@ async def test_the_edits_answer_knows_which_is_the_last() -> None:
 
     def read(llm_call: LlmCall) -> EditsAnswer:
         assert "마지막은 3번이다" in llm_call.user
-        return EditsAnswer(kind="pick", numbers=[1, 2])
+        return EditsAnswer(kind="only", numbers=[1, 2])
 
     result = await chat.say("마지막 거 빼고 다 고쳐 줘", read)
 

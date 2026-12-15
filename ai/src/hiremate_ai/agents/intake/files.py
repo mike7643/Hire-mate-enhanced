@@ -34,7 +34,7 @@ class FileHit(BaseModel):
 
 
 class FileHits(BaseModel):
-    items: list[FileHit] = Field(default_factory=list, description="찾은 글. 없으면 빈 목록")
+    items: list[FileHit] = Field(default_factory=list, max_length=10, description="찾은 글. 없으면 빈 목록")
 
 
 @dataclass(frozen=True)
