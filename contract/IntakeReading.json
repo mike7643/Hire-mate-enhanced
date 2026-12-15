@@ -168,5 +168,20 @@
       },
       "multiple": false
     }
+  ],
+  "texts": [
+    {
+      "type": "PORTFOLIO",
+      "pages": [
+        {
+          "number": 3,
+          "text": "2023.05 ~ 2023.11 정산 배치 재작성"
+        },
+        {
+          "number": 4,
+          "text": "커넥션 풀 고갈을 확인하고 타임아웃을 조정했습니다."
+        }
+      ]
+    }
   ]
 }
