@@ -11,6 +11,7 @@ const form: ApplicationFormSpec = {
     { kind: 'EDUCATION', enabled: false, required: false, skills: false },
     { kind: 'ACTIVITY', enabled: true, required: false, skills: false },
     { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
+    { kind: 'LANGUAGE', enabled: true, required: false, skills: false },
   ],
   files: 'OPTIONAL',
   questions: [{ id: 'q1', text: '지원 동기', maxLength: 500 }],
@@ -18,7 +19,7 @@ const form: ApplicationFormSpec = {
 
 type Values = Pick<
   StructuredValues,
-  'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'answers'
+  'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'languages' | 'answers'
 >
 
 function values(): Values {
@@ -54,6 +55,7 @@ function values(): Values {
     education: [],
     activities: [],
     certificates: [],
+    languages: [],
     answers: [{ questionId: 'q1', text: '' }],
   }
 }
@@ -219,6 +221,38 @@ describe('칸 변경 적용', () => {
         ],
       },
     ])
+  })
+
+  it('어학 카드를 더하고 점수와 취득 시기를 바꾼다', () => {
+    const language: NonNullable<IntakeOp['language']> = {
+      id: 'c6',
+      name: 'TOEIC',
+      score: '800',
+      date: null,
+      source: { kind: 'CHAT', pages: [] },
+    }
+    const result = applyOps(
+      values(),
+      [
+        { op: 'addCard', language },
+        { op: 'set', card: 'c6', field: 'score', value: '900' },
+        { op: 'set', card: 'c6', field: 'date', value: '2025.13' },
+        { op: 'set', card: 'c6', field: 'date', value: '2025.03' },
+        { op: 'setCurrent', card: 'c6', current: true },
+      ],
+      form,
+    )
+
+    expect(result.values.languages).toEqual([
+      {
+        id: 'c6',
+        source: { kind: 'CHAT', pages: [] },
+        name: 'TOEIC',
+        score: '900',
+        date: '2025.03',
+      },
+    ])
+    expect(result.changed).toEqual(['c6', 'c6.score', 'c6.date'])
   })
 
   it('줄과 기술은 index 자리(0부터)에 넣고, index가 없거나 길이를 넘으면 맨 뒤에 넣는다', () => {

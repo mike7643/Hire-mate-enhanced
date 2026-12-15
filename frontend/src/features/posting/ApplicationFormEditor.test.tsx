@@ -63,6 +63,7 @@ describe('ApplicationFormEditor', () => {
       'EDUCATION',
       'ACTIVITY',
       'CERTIFICATE',
+      'LANGUAGE',
     ])
   })
 
@@ -71,6 +72,7 @@ describe('ApplicationFormEditor', () => {
 
     expect(screen.getByRole('switch', { name: '학력' })).toBeDisabled()
     expect(screen.getByRole('switch', { name: '교육, 활동' })).toBeEnabled()
+    expect(screen.getByRole('switch', { name: '어학' })).toBeEnabled()
     expect(screen.getByText('블라인드 채용이면 켤 수 없어요')).toBeInTheDocument()
   })
 

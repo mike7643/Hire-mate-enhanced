@@ -43,6 +43,13 @@ export type ApplicationContent = {
     source: CardSource | null
   }[]
   certificates: { name: string; date: string | null; source: CardSource | null }[]
+  /** 어학 시험. 예전에 낸 지원서에는 없을 수 있다 */
+  languages?: {
+    name: string
+    score: string | null
+    date: string | null
+    source: CardSource | null
+  }[]
   answers: { questionId: string; text: string }[]
 }
 
@@ -94,6 +101,13 @@ export type IntakeSlots = {
     source: CardSource | null
   }[]
   certificates: { id: string; name: string; date: string | null; source: CardSource | null }[]
+  languages: {
+    id: string
+    name: string
+    score: string | null
+    date: string | null
+    source: CardSource | null
+  }[]
 }
 
 /** 칸 종류마다 폼 값의 이름. backend ApplicationContent의 필드 이름과 같다 */
@@ -103,6 +117,7 @@ export const SLOT_KEYS = {
   EDUCATION: 'education',
   ACTIVITY: 'activities',
   CERTIFICATE: 'certificates',
+  LANGUAGE: 'languages',
 } as const satisfies Record<SectionKind, string>
 
 /** 길이 상한. backend ApplicationContent와 같다 */
@@ -162,6 +177,7 @@ const shape = z.object({
     z.object({ ...card, name: z.string(), where: z.string(), ...period, lines: z.array(line) }),
   ),
   certificates: z.array(z.object({ ...card, name: z.string(), date: z.string() })),
+  languages: z.array(z.object({ ...card, name: z.string(), score: z.string(), date: z.string() })),
   answers: z.array(z.object({ questionId: z.string(), text: z.string() })),
   resume: file,
   portfolio: file,
@@ -247,6 +263,12 @@ export function structuredSchema(form: ApplicationFormSpec, originals?: Original
       const date = certificate.date.trim()
       if (date && !PERIOD.test(date)) issue(['certificates', i, 'date'], PERIOD_FORMAT)
     })
+    values.languages.forEach((language, i) => {
+      text(['languages', i, 'name'], language.name, LIMITS.name, true)
+      text(['languages', i, 'score'], language.score, LIMITS.label)
+      const date = language.date.trim()
+      if (date && !PERIOD.test(date)) issue(['languages', i, 'date'], PERIOD_FORMAT)
+    })
     values.answers.forEach((answer, i) =>
       text(['answers', i, 'text'], answer.text, maxLength.get(answer.questionId) ?? 0, true),
     )
@@ -275,6 +297,7 @@ export function emptyValues(form: ApplicationFormSpec): StructuredValues {
     education: [],
     activities: [],
     certificates: [],
+    languages: [],
     answers: form.questions.map((question) => ({ questionId: question.id, text: '' })),
     resume: null,
     portfolio: null,
@@ -294,7 +317,8 @@ export function localId(prefix: 'c' | 'l') {
 }
 
 type Slots = Pick<StructuredValues, SlotKey>
-export type SlotKey = 'careers' | 'projects' | 'education' | 'activities' | 'certificates'
+export type SlotKey =
+  'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'languages'
 
 /** 직접 추가하는 빈 카드. 출처가 없다 */
 export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
@@ -327,6 +351,7 @@ export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
       lines: [{ id: localId('l'), value: '' }],
     },
     certificates: { id: localId('c'), source: null, name: '', date: '' },
+    languages: { id: localId('c'), source: null, name: '', score: '', date: '' },
   } satisfies { [Key in SlotKey]: Slots[Key][number] }
   return cards[key]
 }
@@ -404,6 +429,14 @@ export function toContent(
           date: optional(certificate.date),
           source: source(certificate.source),
         })),
+    languages: !enabled('LANGUAGE')
+      ? []
+      : values.languages.map((language) => ({
+          name: language.name.trim(),
+          score: optional(language.score),
+          date: optional(language.date),
+          source: source(language.source),
+        })),
     answers: values.answers.map((answer) => ({
       questionId: answer.questionId,
       text: answer.text.trim(),
@@ -468,6 +501,13 @@ export function toSlots(values: Slots): IntakeSlots {
       date: optional(certificate.date),
       source: certificate.source,
     })),
+    languages: values.languages.map((language) => ({
+      id: language.id,
+      name: language.name.trim(),
+      score: optional(language.score),
+      date: optional(language.date),
+      source: language.source,
+    })),
   }
 }
 
@@ -524,6 +564,12 @@ export function fromSlot<K extends SlotKey>(key: K, card: SlotCard<K>): Slots[K]
       name: certificate.name,
       date: text(certificate.date),
     }),
+    languages: (language) => ({
+      ...base,
+      name: language.name,
+      score: text(language.score),
+      date: text(language.date),
+    }),
   }
   return forms[key](card)
 }
@@ -536,6 +582,7 @@ export function fromSlots(slots: IntakeSlots): Slots {
     education: slots.education.map((card) => fromSlot('education', card)),
     activities: (slots.activities ?? []).map((card) => fromSlot('activities', card)),
     certificates: slots.certificates.map((card) => fromSlot('certificates', card)),
+    languages: (slots.languages ?? []).map((card) => fromSlot('languages', card)),
   }
 }
 
@@ -604,6 +651,13 @@ export function fromContent(
       source: certificate.source ?? null,
       name: certificate.name,
       date: text(certificate.date),
+    })),
+    languages: (content.languages ?? []).map((language) => ({
+      id: localId('c'),
+      source: language.source ?? null,
+      name: language.name,
+      score: text(language.score),
+      date: text(language.date),
     })),
     answers: form.questions.map((question) => ({
       questionId: question.id,

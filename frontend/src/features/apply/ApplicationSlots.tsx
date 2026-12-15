@@ -40,6 +40,8 @@ export function SlotCards({ kind, skills }: { kind: SectionKind; skills: boolean
       return <ActivityCards />
     case 'CERTIFICATE':
       return <CertificateCards />
+    case 'LANGUAGE':
+      return <LanguageCards />
   }
 }
 
@@ -275,6 +277,53 @@ function CertificateCards() {
   )
 }
 
+function LanguageCards() {
+  const { control } = useFormContext<StructuredValues>()
+  const cards = useFieldArray({ control, name: 'languages', keyName: 'key' })
+  return (
+    <CardList label="어학" name="languages" onAdd={() => cards.append(newCard('languages'))}>
+      {cards.fields.map((field, index) => {
+        const title = `어학 ${index + 1}`
+        return (
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_120px_140px]">
+              <TextSlot
+                label="시험 이름"
+                aria={`${title} 시험 이름`}
+                name={`languages.${index}.name`}
+                mark={`${field.id}.name`}
+                max={LIMITS.name}
+                className="col-span-2 sm:col-span-1"
+              />
+              <TextSlot
+                label="점수나 등급"
+                aria={`${title} 점수나 등급`}
+                name={`languages.${index}.score`}
+                mark={`${field.id}.score`}
+                max={LIMITS.label}
+              />
+              <TextSlot
+                label="취득 시기"
+                hint="YYYY.MM"
+                aria={`${title} 취득 시기`}
+                name={`languages.${index}.date`}
+                mark={`${field.id}.date`}
+                max={7}
+              />
+            </div>
+          </Card>
+        )
+      })}
+    </CardList>
+  )
+}
+
 function CardList({
   label,
   name,
@@ -282,7 +331,7 @@ function CardList({
   children,
 }: {
   label: string
-  name: 'careers' | 'projects' | 'education' | 'activities' | 'certificates'
+  name: 'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'languages'
   onAdd: () => void
   children: ReactNode
 }) {

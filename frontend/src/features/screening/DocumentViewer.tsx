@@ -39,7 +39,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'RESUME', label: '이력서' },
   { key: 'COVER_LETTER', label: '자기소개서' },
   { key: 'PORTFOLIO', label: '포트폴리오' },
-  { key: 'CERTIFICATE', label: '자격증' },
+  { key: 'CERTIFICATE', label: '자격, 어학' },
 ]
 
 /**
@@ -117,8 +117,10 @@ export function DocumentViewer({
         // 높이를 묶지 않고 AI 분석 탭처럼 칸 전체를 쓴다. 스크롤은 바깥(지원자 카드)에서 한다
         <div className="rounded-xl border p-4 text-sm leading-6">
           {tab === 'CERTIFICATE' ? (
-            <p className={cn(!detail.certificates && 'text-muted-foreground')}>
-              {detail.certificates ?? '자격증 정보가 없어요.'}
+            <p
+              className={cn('whitespace-pre-wrap', !detail.certificates && 'text-muted-foreground')}
+            >
+              {detail.certificates ?? '자격, 어학 정보가 없어요.'}
             </p>
           ) : !document ? (
             <p className="text-muted-foreground">제출하지 않은 서류예요.</p>

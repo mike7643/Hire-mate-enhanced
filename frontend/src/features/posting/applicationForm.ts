@@ -11,6 +11,7 @@ export const DEFAULT_APPLICATION_FORM: ApplicationFormSpec = {
     { kind: 'EDUCATION', enabled: false, required: false, skills: false },
     { kind: 'ACTIVITY', enabled: true, required: false, skills: false },
     { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
+    { kind: 'LANGUAGE', enabled: true, required: false, skills: false },
   ],
   files: 'OPTIONAL',
   questions: [
@@ -25,6 +26,7 @@ export const SECTION_LABELS: Record<SectionKind, string> = {
   EDUCATION: '학력',
   ACTIVITY: '교육, 활동',
   CERTIFICATE: '자격',
+  LANGUAGE: '어학',
 }
 
 /** 회사 문항 답 길이. backend ApplicationFormSpec.LENGTHS와 같다 */
