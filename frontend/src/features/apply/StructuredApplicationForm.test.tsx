@@ -943,3 +943,70 @@ describe('수정안 카드', () => {
     ])
   })
 })
+
+describe('파일에서 다시 찾기 예시', () => {
+  const both: ReadingStatus = {
+    ...READ,
+    documents: [
+      { type: 'RESUME', pages: 2, read: true },
+      { type: 'PORTFOLIO', pages: 3, read: true },
+    ],
+  }
+  const search = (file: string) => ({ name: `${file}에서 ○○ 부분 다시 찾아 줘` })
+  const fromScratch = { name: '경력이 없어요. 프로젝트부터 적을게요' }
+
+  it('읽은 파일이 있을 때만 다시 찾는 예시를 보이고, 처음부터 적는 예시는 뺀다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderForm(spec(), { reading: both })
+    await toWriting()
+    expect(screen.queryByRole('button', { name: /다시 찾아 줘/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', fromScratch)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+    fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+    expect(screen.queryByRole('button', { name: /다시 찾아 줘/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
+    expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+
+    fireEvent.click(await screen.findByRole('button', search('포트폴리오')))
+    expect(screen.getByLabelText('AI 확인 입력')).toHaveValue('포트폴리오에서 ○○ 부분 다시 찾아 줘')
+    expect(screen.queryByRole('button', fromScratch)).not.toBeInTheDocument()
+    expect(
+      screen.getAllByRole('button', { name: /다시 찾아 줘|오타|초안|함께|하고 있어요/ }),
+    ).toHaveLength(5)
+  })
+
+  it('이력서만 읽었으면 이력서에서 찾는 예시이고, 그 파일을 빼면 예시도 뺀다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderForm(spec())
+    await toWriting()
+    await readResume()
+
+    expect(await screen.findByRole('button', search('이력서'))).toBeInTheDocument()
+    expect(screen.queryByRole('button', search('포트폴리오'))).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '빼기' }))
+    expect(screen.queryByRole('button', { name: /다시 찾아 줘/ })).not.toBeInTheDocument()
+  })
+
+  it('읽지 못한 파일은 다시 찾는 예시를 보이지 않는다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderForm(spec(), {
+      reading: {
+        ...both,
+        documents: [
+          { type: 'RESUME', pages: 2, read: true },
+          { type: 'PORTFOLIO', pages: 3, read: false },
+        ],
+      },
+    })
+    await toWriting()
+    fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+    fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
+    expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+
+    expect(await screen.findByRole('button', { name: '오타 확인해 줘' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /다시 찾아 줘/ })).not.toBeInTheDocument()
+  })
+})
