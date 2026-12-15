@@ -221,5 +221,5 @@ export const DOCUMENT_LABELS = {
   RESUME: '이력서',
   COVER_LETTER: '자기소개서',
   PORTFOLIO: '포트폴리오',
-  CERTIFICATE: '자격증',
+  CERTIFICATE: '자격, 어학',
 } as const
