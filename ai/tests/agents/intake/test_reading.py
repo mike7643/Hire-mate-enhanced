@@ -506,6 +506,26 @@ async def test_activity_card_keeps_source_name_and_lines(monkeypatch: pytest.Mon
     assert card.source is not None and (card.source.kind, card.source.pages) == ("RESUME", [1])
 
 
+async def test_activity_with_one_date_ends_that_month(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("가상 해커톤 대상", None), ("수상일 : 2025.08", None), kind="RESUME")
+    fill = Fill(activities=[ActivityFill(name="가상 해커톤 대상", period="2025.08", blocks=[1, 2])])
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    (card,) = read.slots.activities
+    assert (card.start, card.end, card.current) == ("2025.08", "2025.08", False)
+
+
+async def test_activity_with_open_range_stays_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("가상 개발 동아리 (2026.02 ~)", None), kind="RESUME")
+    fill = Fill(activities=[ActivityFill(name="가상 개발 동아리", period="2026.02 ~", blocks=[1])])
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    (card,) = read.slots.activities
+    assert (card.start, card.end) == ("2026.02", None)
+
+
 async def test_activity_off_drops_cards(monkeypatch: pytest.MonkeyPatch) -> None:
     file = fixed_blocks(monkeypatch, *ACTIVITY_BLOCKS, kind="RESUME")
 
@@ -532,3 +552,4 @@ async def test_system_prompt_names_activities_by_content(monkeypatch: pytest.Mon
     assert "항목 내용으로 고른다" in system
     assert "activities:" in system
     assert "careers, projects, activities, certificates" in system
+    assert "같은 과정에서 받은 상도" in system
