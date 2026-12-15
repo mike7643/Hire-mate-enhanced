@@ -13,6 +13,8 @@ export function useAutoHeight(
     const element = ref.current
     if (!element) return
     element.style.height = 'auto'
+    // 숨겨져 있으면(display: none) 0으로 재진다. 0으로 굳히면 보인 뒤에도 누를 수 없어 기본 높이로 둔다
+    if (element.scrollHeight === 0) return
     const height = Math.min(element.scrollHeight, maxHeight)
     element.style.height = `${height}px`
     element.style.overflowY = element.scrollHeight > maxHeight ? 'auto' : 'hidden'
