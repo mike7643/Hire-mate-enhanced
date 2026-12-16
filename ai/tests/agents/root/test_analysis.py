@@ -4,7 +4,7 @@ from uuid import UUID
 from ncs_context import UNIT, FakeNcs
 from root_context import Recorder, make_context
 
-from hiremate_ai.agents.guardrails import BLOCKED_REPLY
+from hiremate_ai.agents.guardrails import BLOCKED_REPLY, ORIGIN_BLOCKED_REPLY
 from hiremate_ai.agents.root.analysis import (
     BAD_FIND,
     FOREIGN_REFS,
@@ -207,6 +207,29 @@ async def test_search_then_find_returns_search_number(
 
     assert isinstance(reply.form, FindOutput) and reply.form.result == "S1"
     assert "S1" in run.searches and run.queries["S1"].concepts == ["결제"]
+
+
+async def test_search_accepts_company_origin_and_rejects_region_origin(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting, message="같은 회사 출신끼리 묶어줘")
+    first, *rest = context.candidates
+    context = context.model_copy(update={"candidates": [first.model_copy(update={"last_company": "한빛카드"}), *rest]})
+    region = {"mode": "replace", "concepts": ["서울 출신"], "min_score": None}
+    company = {"mode": "replace", "concepts": ["한빛카드 출신"], "min_score": None}
+    recheck = RecheckResult(results=[RecheckItem(candidate_no=1, met=True, sentence_nos=[1])])
+    llm = FakeLlm(
+        ToolCall("search_candidates", {"query": region}),
+        ToolCall("search_candidates", {"query": company}),
+        recheck,
+        ToolCall("find", {"result": "S1"}),
+    )
+    run = run_of(context, "정유민")
+
+    await run_analysis(llm, toolkit_with_profiles(), run, task="answer", checks="none", progress=Recorder())
+
+    assert ORIGIN_BLOCKED_REPLY in llm.calls[1].user
+    assert run.searches["S1"].targets == [first.application_id]
 
 
 async def test_search_recheck_keeps_the_answer_and_review_calls(

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,6 +20,8 @@ from hiremate_ai.agents.root.toolkit import (
     application_block,
     cited_agents,
     company_block,
+    concept_terms,
+    db_company_reader,
     db_profile_reader,
     db_review_reader,
     default_toolkit,
@@ -29,6 +32,7 @@ from hiremate_ai.agents.root.toolkit import (
     merged_search,
     no_profile,
     no_review,
+    origin_companies,
     profile_block,
     profile_toolkit,
     scope_of,
@@ -48,6 +52,7 @@ from hiremate_ai.contract import (
     QuestionSource,
     StageType,
 )
+from hiremate_ai.db.graph import graph_driver
 from hiremate_ai.db.profile import ItemAgent, ItemCategory, Verification
 from hiremate_ai.db.profile_store import NewItem, save_profile
 from hiremate_ai.tools.candidates import CandidateMatch, CandidateSearch, SourcedSentence
@@ -156,10 +161,45 @@ def test_default_toolkit_uses_keyword_search() -> None:
 
 
 def test_english_synonyms() -> None:
-    from hiremate_ai.agents.root.toolkit import concept_terms
-
     assert "collaboration" in concept_terms("협업 경험")
     assert "payment" in concept_terms("금융 도메인 경험")
+
+
+def test_origin_is_not_a_search_word() -> None:
+    """ "출신"으로 찾으면 "부산 출신"이 적힌 문장이 걸린다 (규칙 6)."""
+    assert concept_terms("한빛카드 출신") == ["한빛카드"]
+
+
+async def test_origin_companies_reads_careers_only_when_needed(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    first, *rest = context.candidates
+    context = context.model_copy(update={"candidates": [first.model_copy(update={"last_company": "한빛카드"}), *rest]})
+    read: list[ToolScope] = []
+
+    async def companies(scope: ToolScope) -> set[str]:
+        read.append(scope)
+        return {"새솔은행"}
+
+    toolkit = replace(default_toolkit(), companies=companies)
+
+    assert await origin_companies(toolkit, context, ["금융 경험"]) == frozenset()
+    assert read == []
+    assert await origin_companies(toolkit, context, ["금융 경험", "새솔은행 출신"]) == {"한빛카드", "새솔은행"}
+    assert read[0].application_ids == frozenset(row.application_id for row in context.candidates)
+
+
+async def test_origin_companies_without_graph_uses_last_companies(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    """그래프를 읽지 못해도 검사는 끝낸다. 모르는 이름은 막힌다."""
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    first, *rest = context.candidates
+    context = context.model_copy(update={"candidates": [first.model_copy(update={"last_company": "한빛카드"}), *rest]})
+    toolkit = replace(default_toolkit(), companies=db_company_reader(graph_driver()))
+
+    assert await origin_companies(toolkit, context, ["새솔은행 출신"]) == {"한빛카드"}
 
 
 async def test_false_hit_does_not_hide_real_evidence(

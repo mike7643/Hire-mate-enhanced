@@ -57,6 +57,22 @@ async def test_indexes_normalized_document_and_searches_only_authorized_scope(db
     assert len(chunks) == 2
 
 
+async def test_company_origin_is_searched_but_region_origin_is_not(db_session: AsyncSession) -> None:
+    company, recruitment, candidate = uuid4(), uuid4(), uuid4()
+    embedder = FakeEmbedder()
+    await index_document(db_session, embedder, request(company, recruitment, candidate, uuid4()), model="BAAI/bge-m3")
+    scope = ToolScope(company, recruitment, uuid4(), frozenset({candidate}), companies=frozenset({"한빛결제"}))
+
+    async def search(concept: str) -> list[object]:
+        found = await search_document_embeddings(
+            db_session, embedder, scope, [concept], [candidate], model="BAAI/bge-m3"
+        )
+        return [match.application_id for match in found]
+
+    assert await search("한빛결제 출신") == [candidate]
+    assert await search("결제 잘하는 서울 출신") == []
+
+
 async def test_rejects_older_revision_without_replacing_newer_content(db_session: AsyncSession) -> None:
     company, recruitment, candidate, document = uuid4(), uuid4(), uuid4(), uuid4()
     embedder = FakeEmbedder()

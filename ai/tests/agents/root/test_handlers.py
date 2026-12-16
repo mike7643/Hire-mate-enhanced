@@ -4,7 +4,7 @@ from uuid import UUID
 
 from root_context import Recorder, make_context
 
-from hiremate_ai.agents.guardrails import BLOCKED_REPLY
+from hiremate_ai.agents.guardrails import BLOCKED_REPLY, ORIGIN_BLOCKED_REPLY
 from hiremate_ai.agents.root.find import LOCKED, RecheckItem, RecheckResult, SearchQuery
 from hiremate_ai.agents.root.handlers import (
     DECISION_REPLY,
@@ -177,6 +177,25 @@ def test_questions_none_sets_targets_and_replace(
     assert handled.plan.question_targets == [rows[0].application_id]
     assert handled.plan.question_replace is True
     assert handled.plan.message == "1명의 면접 질문 생성을 요청했어요."
+
+
+def test_questions_with_origin_are_not_made_without_the_request(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    """면접 Agent는 "출신"이 든 요청 문장을 버린다. 요청이 빠진 질문을 알리지 않고 만들지 않는다."""
+    context = context_of(
+        sample_applicants,
+        sample_company,
+        sample_posting,
+        stage_type=StageType.INTERVIEW,
+        message="스타트업 출신 정유민 님에게 Kafka 질문 만들어줘",
+    )
+    form = QuestionsPlan(scope=Scope(names=["정유민"]), checks="none")
+
+    handled = handle_questions(context, form, rows_of(context, "정유민"))
+
+    assert (handled.plan.intent, handled.plan.message) == (Intent.BLOCKED, ORIGIN_BLOCKED_REPLY)
+    assert handled.plan.question_targets == []
 
 
 def test_reply_kinds(

@@ -49,7 +49,7 @@ from hiremate_ai.agents.root.review import (
 )
 from hiremate_ai.agents.root.scope import expand_scope
 from hiremate_ai.agents.root.state import RootInput, RootOutput, RootRun, RootState
-from hiremate_ai.agents.root.toolkit import RootToolkit, default_toolkit
+from hiremate_ai.agents.root.toolkit import RootToolkit, default_toolkit, origin_companies
 from hiremate_ai.agents.root.turns import Turn, next_result, remember, turn_of, update_turn
 from hiremate_ai.agents.root.types import (
     CandidateRow,
@@ -112,13 +112,14 @@ def build_root_graph(
 ) -> CompiledStateGraph[RootState, ChatContext, RootInput, RootOutput]:
     tools = toolkit or default_toolkit()
 
-    def guard(state: RootState, runtime: Runtime[ChatContext]) -> RootState:
+    async def guard(state: RootState, runtime: Runtime[ChatContext]) -> RootState:
         writer_progress(runtime.stream_writer).status(CHECKING)
         context = runtime.context
         run = RootRun(budget=new_model_call_budget(settings.llm_agent_max_calls))
         started: RootState = {"steps": [step(CHECKING)], "started": time.monotonic(), "run": run}
         # 블라인드 채용이면 학력 · 출신 학교로 찾거나 거르는 요청도 막는다
-        if term := blocked_attribute(context.message, blind=context.posting.blind):
+        companies = await origin_companies(tools, context, [context.message])
+        if term := blocked_attribute(context.message, blind=context.posting.blind, companies=companies):
             return {**started, "plan": ChatPlan.answer(Intent.BLOCKED, blocked_reply(term))}
         if set(context.mentions) - {row.application_id for row in context.candidates}:
             return {**started, "plan": ChatPlan.answer(Intent.CLARIFY, NOT_IN_STAGE)}

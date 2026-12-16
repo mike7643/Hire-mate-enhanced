@@ -144,6 +144,17 @@ RETURN p AS profile, collect(CASE WHEN c IS NULL THEN null ELSE {
 } END) AS items
 """
 
+# 지원자들의 마지막 회사와, 항목이 가리키는 이전 회사, 프로젝트 이름
+_COMPANY_NAMES = """
+MATCH (p:ApplicationProfile)
+WHERE p.applicationId IN $applicationIds AND p.companyId = $companyId AND p.recruitmentId = $recruitmentId
+OPTIONAL MATCH (p)-[:HAS_EXPERIENCE]->(x:Experience)
+WITH p.lastCompany AS last, collect(x.title) AS titles
+UNWIND titles + last AS name
+WITH name WHERE name IS NOT NULL
+RETURN DISTINCT name
+"""
+
 _OWNER = """
 MATCH (p:ApplicationProfile {applicationId: $applicationId})
 RETURN p.companyId AS companyId, p.recruitmentId AS recruitmentId
@@ -356,6 +367,19 @@ async def load_profile(
         graph, company_id=company_id, recruitment_id=recruitment_id, application_ids=[application_id]
     )
     return found[0] if found else None
+
+
+async def load_company_names(
+    graph: AsyncDriver, *, company_id: UUID, recruitment_id: UUID, application_ids: Sequence[UUID]
+) -> set[str]:
+    """기업, 채용이 맞는 지원자들의 경력에 나온 회사 이름. 그래프가 회사와 나누지 않는 프로젝트 이름도 들어 있다."""
+    records, _, _ = await graph.execute_query(
+        _COMPANY_NAMES,
+        applicationIds=[str(application_id) for application_id in application_ids],
+        companyId=str(company_id),
+        recruitmentId=str(recruitment_id),
+    )
+    return {record["name"] for record in records}
 
 
 async def profile_owner(graph: AsyncDriver, application_id: UUID) -> tuple[UUID, UUID] | None:

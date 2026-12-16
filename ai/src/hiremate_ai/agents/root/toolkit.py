@@ -4,8 +4,9 @@
 프로필은 분석을 마친 지원자만 있으므로 문서로 동작하는 도구를 같이 둔다. 테스트는 문서만 쓰는 default_toolkit을 쓴다.
 """
 
+import logging
 import re
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import Annotated, Any
@@ -13,11 +14,13 @@ from uuid import UUID
 
 from fastapi import Depends
 from neo4j import AsyncDriver
+from neo4j.exceptions import DriverError, Neo4jError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hiremate_ai.agents.analysis.application.present import CATEGORY_LABEL
 from hiremate_ai.agents.analysis.application.store import DbReviewStore, Sessions
 from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, ApplicationReview, Verdict
+from hiremate_ai.agents.guardrails import ORIGIN
 from hiremate_ai.agents.root.ledger import (
     COMPANY_SOURCE,
     INTERVIEW_SOURCE,
@@ -36,6 +39,7 @@ from hiremate_ai.contract import InterviewQuestion, StageType
 from hiremate_ai.db.analysis_store import AnalysisArtifactReader, DbAnalysisArtifacts
 from hiremate_ai.db.graph import graph_driver
 from hiremate_ai.db.profile import ItemAgent, ItemCategory, Verification
+from hiremate_ai.db.profile_store import load_company_names
 from hiremate_ai.db.session import session_factory
 from hiremate_ai.llm.prompt import data_block
 from hiremate_ai.ncs_search.reference import NcsReference, get_ncs
@@ -45,6 +49,8 @@ from hiremate_ai.tools.embedding import Embedder, get_embedder
 from hiremate_ai.tools.profile_lookup import ordered_items, profile_front, read_profile
 from hiremate_ai.tools.profile_search import profile_search
 from hiremate_ai.tools.scope import ToolScope
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -57,7 +63,7 @@ class RootToolContext(ToolScope):
     previous_subject: list[str] = field(default_factory=list)
 
 
-def scope_of(context: ChatContext, turns: Sequence[Turn] = ()) -> RootToolContext:
+def scope_of(context: ChatContext, turns: Sequence[Turn] = (), *, companies: Collection[str] = ()) -> RootToolContext:
     return RootToolContext(
         company_id=context.company.company_id,
         recruitment_id=context.recruitment_id,
@@ -65,6 +71,7 @@ def scope_of(context: ChatContext, turns: Sequence[Turn] = ()) -> RootToolContex
         application_ids=frozenset(row.application_id for row in context.candidates),
         chat=context,
         turns=list(turns),
+        companies=frozenset(companies),
     )
 
 
@@ -120,6 +127,7 @@ _STOP_WORDS = {
     "해본",
     "해",
     "본",
+    "출신",
 }
 _SYNONYMS = {
     "금융": [
@@ -503,6 +511,43 @@ def db_profile_reader(graph: AsyncDriver) -> ProfileReader:
     return read
 
 
+type CompanyReader = Callable[[RootToolContext], Awaitable[Collection[str]]]
+
+
+async def no_companies(scope: RootToolContext) -> frozenset[str]:
+    """프로필 없이 도는 묶음."""
+    return frozenset()
+
+
+def db_company_reader(graph: AsyncDriver) -> CompanyReader:
+    """현재 전형 지원자의 프로필에 있는 회사 이름을 읽는다."""
+
+    async def read(scope: RootToolContext) -> set[str]:
+        return await load_company_names(
+            graph,
+            company_id=scope.company_id,
+            recruitment_id=scope.recruitment_id,
+            application_ids=list(scope.application_ids),
+        )
+
+    return read
+
+
+async def origin_companies(toolkit: "RootToolkit", context: ChatContext, texts: Iterable[str]) -> frozenset[str]:
+    """차별 조건 검사(`blocked_attribute`)에 넘길 회사 이름: 현재 전형 지원자의 마지막 회사와 프로필의 이전 회사.
+
+    "출신"이 없는 글은 회사 이름이 필요 없어 읽지 않는다. 프로필을 읽지 못하면 마지막 회사만 쓴다. 모르는 이름은 막힌다.
+    """
+    if not any(ORIGIN in text for text in texts):
+        return frozenset()
+    names = {row.last_company for row in context.candidates if row.last_company}
+    try:
+        names |= set(await toolkit.companies(scope_of(context)))
+    except (Neo4jError, DriverError):
+        logger.warning("프로필의 회사 이름을 읽지 못해 마지막 회사만으로 확인한다", exc_info=True)
+    return frozenset(names)
+
+
 def db_review_reader(sessions: Sessions) -> ReviewReader:
     """AI 워커의 서류 Agent가 저장한 가장 최근 분석 원본을 읽는다. 범위 밖 지원자는 읽지 않는다."""
     store = DbReviewStore(sessions)
@@ -694,6 +739,7 @@ class RootToolkit:
     """search와 judged는 찾기, evidence는 찾기 결과에 근거를 낸 분석 Agent 이름이 쓴다.
 
     profile과 review는 AI 워커가 미리 저장한 지원자 프로필과 서류 분석 원본을 읽는다.
+    companies는 프로필에 있는 회사 이름이고 차별 조건 검사가 쓴다 (origin_companies).
     judged는 찾기 재확인의 판정 기억이다. 같은 입력이면 앞 판정을 다시 써 같은 질문에 같은 후보를 낸다.
     """
 
@@ -705,6 +751,7 @@ class RootToolkit:
     artifacts: AnalysisArtifactReader | None = None
     profile: ProfileReader = no_profile
     review: ReviewReader = no_review
+    companies: CompanyReader = no_companies
 
 
 def default_toolkit() -> RootToolkit:
@@ -731,6 +778,7 @@ def profile_toolkit(
         artifacts=DbAnalysisArtifacts(sessions, graph=graph),
         profile=db_profile_reader(graph),
         review=db_review_reader(sessions),
+        companies=db_company_reader(graph),
     )
 
 

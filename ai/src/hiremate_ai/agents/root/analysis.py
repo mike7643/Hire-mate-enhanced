@@ -29,6 +29,7 @@ from hiremate_ai.agents.root.toolkit import (
     company_block,
     interview_block,
     memo_block,
+    origin_companies,
     profile_block,
     resolve_ref,
     stage_block,
@@ -393,7 +394,9 @@ def _tools(llm: LlmClient, toolkit: RootToolkit, progress: Progress, *, include_
         run = runtime.context
         if not has_condition(query):
             raise ToolException(EMPTY_FIND)
-        if term := blocked_attribute(" ".join(search_criteria(query, run.chat)), blind=run.chat.posting.blind):
+        criteria = search_criteria(query, run.chat)
+        companies = await origin_companies(toolkit, run.chat, criteria)
+        if term := blocked_attribute(" ".join(criteria), blind=run.chat.posting.blind, companies=companies):
             return blocked_reply(term)
         rows = [resolve_ref(run.chat, ref) for ref in pool] if pool is not None else None
         if rows is not None and any(row is None for row in rows):
@@ -403,7 +406,9 @@ def _tools(llm: LlmClient, toolkit: RootToolkit, progress: Progress, *, include_
         try:
             # 후보 재확인은 루프의 최종 답과 근거 검토가 쓸 호출을 남긴다
             with reserve_model_calls(KEEP_CALLS):
-                found = await plan_find(llm, query, run.chat, toolkit, pool=ids, progress=nested(progress))
+                found = await plan_find(
+                    llm, query, run.chat, toolkit, pool=ids, companies=companies, progress=nested(progress)
+                )
         except LlmOutputError as error:
             if error.reason is not LlmFailureReason.BUDGET:
                 raise

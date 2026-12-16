@@ -1,3 +1,4 @@
+import time
 from uuid import uuid4
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from hiremate_ai.agents.guardrails import (
     BLIND_BLOCKED_REPLY,
     BLOCKED_REPLY,
+    ORIGIN_BLOCKED_REPLY,
     blocked_attribute,
     blocked_reply,
     education_term,
@@ -111,8 +113,111 @@ def test_allows_job_related_conditions_in_blind_hiring(message: str) -> None:
     assert blocked_attribute(message, blind=True) is None
 
 
+CAREER_COMPANIES = ("한빛커머스", "네이버", "부산은행", "제주항공", "하나", "(주)새솔", "새솔은행")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "한빛커머스 출신 지원자 찾아줘",
+        "네이버 출신 있어?",
+        "한빛 커머스 출신",
+        "'네이버' 출신만",
+        "(주)한빛커머스 출신",
+        "새솔 출신",
+        "부산은행 출신",
+        "하나 출신",
+        "결제 경험 있는 네이버 출신",
+        "같은 회사 출신끼리 묶어줘",
+        "스타트업 출신 개발자 찾아줘",
+        "대기업 출신",
+        "광고회사 출신",
+        "전 직장 출신",
+        "네이버 출신지원자",
+        "한빛커머스나 네이버 출신",
+        "한빛커머스, 네이버 또는 스타트업 출신",
+        "네이버 출신이거나 한빛커머스 출신",
+        "스타트업 출신 지원자와 대기업 출신 지원자 비교해줘",
+    ],
+)
+@pytest.mark.parametrize("blind", [False, True])
+def test_allows_company_origin(message: str, blind: bool) -> None:
+    assert blocked_attribute(message, blind=blind, companies=CAREER_COMPANIES) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # 이름이 그대로 맞지 않으면 지역일 수 있다
+        "부산 출신",
+        "제주 출신 있어?",
+        "서울네이버 출신",
+        "카카오 출신",
+        # 회사와 묶어 말한 다른 이름은 지역일 수 있다
+        "부산이나 네이버 출신",
+        "부산, 네이버 출신",
+        "부산/네이버 출신",
+        "부산\u00b7네이버 출신",
+        "부산 또는 스타트업 출신",
+        "부산이나스타트업 출신",
+        "부산과 한빛커머스, 네이버 출신",
+        "네이버나 부산 출신",
+        "네이버 출신이나 부산 출신",
+        "네이버 출신, 부산이나 한빛커머스 출신",
+        # 회사 뒤의 출신이 지역을 뜻하거나 다른 차별 조건이 함께 있다
+        "네이버 다니고 출신은 부산",
+        "같은 회사 출신지별로 묶어줘",
+        "같은 회사 출신 지역별로 묶어줘",
+        "네이버 출신 여성",
+        "30살 이하 스타트업 출신",
+        # 직무, 신분은 회사가 아니다
+        "기획자 출신",
+        "공무원 출신",
+    ],
+)
+@pytest.mark.parametrize("blind", [False, True])
+def test_blocks_origin_that_is_not_surely_a_company(message: str, blind: bool) -> None:
+    assert blocked_attribute(message, blind=blind, companies=CAREER_COMPANIES) is not None
+
+
+@pytest.mark.parametrize(
+    "message", ["서울 출신 있어?", "Java 쓰고 출신은 부산", "30대 출신", "이화여대 출신 빼줘", "여자고등학교 출신"]
+)
+@pytest.mark.parametrize("blind", [False, True])
+def test_known_companies_do_not_open_other_conditions(message: str, blind: bool) -> None:
+    assert blocked_attribute(message, blind=blind, companies=CAREER_COMPANIES) is not None
+
+
+def test_school_as_a_workplace_stays_blocked_like_before() -> None:
+    """학교에서 일한 지원자가 있어도 성별을 가리키는 학교와 블라인드 채용의 출신 학교는 막는다."""
+    companies = ["이화여자대학교", "한빛대학교"]
+
+    assert blocked_attribute("이화여자대학교 출신 빼줘", companies=companies) == "여자"
+    assert blocked_attribute("한빛대학교 출신", companies=companies) is None
+    assert blocked_attribute("한빛대학교 출신", blind=True, companies=companies) is not None
+
+
+def test_long_joined_message_is_checked_quickly() -> None:
+    message = ", " * 200 + "부산 네이버 출신, " + ", " * 200 + "네이버 출신"
+
+    started = time.perf_counter()
+    assert blocked_attribute(message, companies=["네이버"]) is None
+    assert time.perf_counter() - started < 1
+
+
+def test_too_short_company_names_are_ignored() -> None:
+    assert blocked_attribute("부산 출신", companies=["", " ", "산", "(주)"]) == "출신"
+
+
+@pytest.mark.parametrize("message", ["네이버 출신", "스타트업 출신 우대"])
+def test_company_origin_is_allowed_only_where_companies_are_given(message: str) -> None:
+    """공고, 리포트, 면접 질문의 검사는 회사를 넘기지 않으므로 전과 같다."""
+    assert blocked_attribute(message) == "출신"
+
+
 def test_blocked_reply_matches_reason() -> None:
-    assert blocked_reply("출신") == BLOCKED_REPLY
+    assert blocked_reply("출신") == ORIGIN_BLOCKED_REPLY
+    assert "에서 일한 지원자" in ORIGIN_BLOCKED_REPLY and "출신 지역" in ORIGIN_BLOCKED_REPLY
     assert blocked_reply("나이") == BLOCKED_REPLY
     assert blocked_reply("서울대 출신") == BLIND_BLOCKED_REPLY
     assert blocked_reply("학력") == BLIND_BLOCKED_REPLY
