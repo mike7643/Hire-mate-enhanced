@@ -29,7 +29,7 @@ async def read_application_files(
     markdown: MarkdownReader | None = None,
     page_reader: PageReader | None = None,
 ) -> IntakeReading:
-    """올린 이력서, 포트폴리오, 경험기술서를 읽어 칸을 채우고 물어볼 점을 찾는다.
+    """올린 이력서로 칸을 채우고, 포트폴리오와 경험기술서는 쪽별 문서로 옮기고, 물어볼 점을 찾는다.
 
     파일이 여럿이면 한 파일을 다 읽을 때마다 그때까지 채운 칸을 on_progress로 알린다. 물어볼 점은 다 읽은 뒤에 찾는다.
     결과의 texts에는 확인 대화에서 파일을 다시 찾을 쪽별 글만 담는다. PDF에 글이 없는 쪽은 이미지로 읽은 글을

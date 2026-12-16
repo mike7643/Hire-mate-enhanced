@@ -32,6 +32,12 @@
           "skills": false
         },
         {
+          "kind": "AWARD",
+          "enabled": true,
+          "required": false,
+          "skills": false
+        },
+        {
           "kind": "CERTIFICATE",
           "enabled": false,
           "required": false,
@@ -144,6 +150,7 @@
         }
       }
     ],
+    "awards": [],
     "certificates": [],
     "languages": [
       {
@@ -158,7 +165,8 @@
           ]
         }
       }
-    ]
+    ],
+    "documents": []
   },
   "answers": [
     {
@@ -206,6 +214,7 @@
                 "project": null,
                 "education": null,
                 "activity": null,
+                "award": null,
                 "certificate": null,
                 "language": null
               },
@@ -225,6 +234,7 @@
                 "project": null,
                 "education": null,
                 "activity": null,
+                "award": null,
                 "certificate": null,
                 "language": null
               }

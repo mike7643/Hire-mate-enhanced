@@ -183,4 +183,22 @@ describe('그림 설명과 경험기술서', () => {
       '/api/recruitments/recruitment-1/applications/app-1/documents/EXPERIENCE#page=2',
     )
   })
+
+  it('쪽 문서로 낸 서류는 문서를 먼저 보이고, 정리는 눌러서 본다', () => {
+    render(
+      <DocumentViewer
+        stageId="stage-1"
+        recruitmentId="recruit-1"
+        detail={{ ...detail, pageDocuments: ['PORTFOLIO'] }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: '포트폴리오' }))
+
+    expect(screen.getByText('포트폴리오 원문입니다.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '정리 보기' }))
+    expect(screen.getByText('포트폴리오 요약')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '이력서' }))
+    expect(screen.getByText('이력서 요약')).toBeInTheDocument()
+  })
 })

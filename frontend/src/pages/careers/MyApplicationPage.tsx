@@ -13,7 +13,9 @@ import {
   useMyApplication,
   type MyApplication,
 } from '@/features/apply/api'
+import { PageMarkdownView } from '@/features/apply/PageMarkdownView'
 import { StructuredApplicationForm } from '@/features/apply/StructuredApplicationForm'
+import { fileOf } from '@/features/apply/structured'
 import { SECTION_LABELS } from '@/features/posting/applicationForm'
 import { usePublicPosting } from '@/features/posting/api'
 import { CareersHeader } from '@/features/posting/CareersPosting'
@@ -245,6 +247,17 @@ function Submitted({ application }: { application: MyApplication }) {
           ))}
         </Section>
       )}
+      {(content.awards ?? []).length > 0 && (
+        <Section title={SECTION_LABELS.AWARD}>
+          {(content.awards ?? []).map((award, index) => (
+            <Card
+              key={index}
+              title={join(award.name, award.where, award.date)}
+              lines={award.lines}
+            />
+          ))}
+        </Section>
+      )}
       {content.certificates.length > 0 && (
         <Section title={SECTION_LABELS.CERTIFICATE}>
           {content.certificates.map((certificate, index) => (
@@ -259,6 +272,16 @@ function Submitted({ application }: { application: MyApplication }) {
           ))}
         </Section>
       )}
+      {(content.documents ?? []).map((document) => (
+        <Section key={document.type} title={`${fileOf(document.type).label} 문서`}>
+          {document.pages.map((page) => (
+            <div key={page.number} className="rounded-md border px-4 py-3">
+              <p className="mb-2 text-xs font-semibold text-muted-foreground">{page.number}쪽</p>
+              <PageMarkdownView text={page.text} />
+            </div>
+          ))}
+        </Section>
+      ))}
       {content.answers.length > 0 && (
         <Section title="회사 문항">
           {content.answers.map((answer) => (

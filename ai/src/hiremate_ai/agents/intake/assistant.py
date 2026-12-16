@@ -102,8 +102,8 @@ async def change(
 async def add(
     runtime: ToolRuntime[Work],
     section: SectionKind | None = None,
-    name: Annotated[str, Field(description="회사, 프로젝트, 학교, 과정이나 활동, 자격, 어학 시험 이름")] = "",
-    label: Annotated[str, Field(description="경력은 직무, 프로젝트는 소속, 학력은 전공, 활동은 기관")] = "",
+    name: Annotated[str, Field(description="회사, 프로젝트, 학교, 과정이나 활동, 수상, 자격, 어학 시험 이름")] = "",
+    label: Annotated[str, Field(description="경력은 직무, 프로젝트는 소속, 학력은 전공, 활동과 수상은 기관")] = "",
     score: Annotated[str, Field(description="어학 시험의 점수나 등급")] = "",
     degree: Annotated[str, Field(description="학력의 학위나 과정")] = "",
     period: Annotated[str, Field(description="기간이나 취득 시기. 지원자 글 그대로")] = "",
@@ -279,7 +279,7 @@ def _model_tools(llm: StructuredLlmClient) -> list[BaseTool]:
         if not place_passages(work, [(passage.label, passage.text) for passage in kept], card):
             for passage in kept:
                 work.note(f"{passage.label}에 이렇게 적혀 있어요: '{passage.text}'")
-            work.note("넣을 경력, 프로젝트, 활동 카드가 없어요. 카드를 먼저 만들어 주세요.")
+            work.note("넣을 경력, 프로젝트, 활동, 수상 카드가 없어요. 카드를 먼저 만들어 주세요.")
             return "넣을 카드가 없다."
         work.later.append(f"파일에서 {len(kept)}군데 찾았어요. 넣을 곳을 골라 주세요.")
         return (
@@ -298,6 +298,7 @@ _SYSTEM = """너는 지원자가 지원서를 채우고 고치도록 돕는 도�
 - 도구는 바꿀 것을 확인해 쌓기만 한다. 지원서에는 지원자 화면이 넣는다.
 - 값은 지원자 글에 적힌 그대로 옮긴다. 지원자 글에 없는 사실을 만들지 않는다.
 - 올린 이력서, 포트폴리오, 경험기술서의 내용을 다시 보거나 넣어 달라면 find_in_files를 쓴다. 파일 글은 도구로만 본다.
+- 포트폴리오와 경험기술서를 옮긴 쪽 문서는 도구로 고치지 못한다. 고쳐 달라면 왼쪽 문서의 그 쪽에서 직접 고치라고 답한다.
 - 도구 결과를 보고 다음을 정한다. 실패하면 인자를 고쳐 다시 부르거나 ask_back으로 되묻는다.
 - 분명한 부탁은 되묻지 않는다. 지원자가 고른 대상이 있으면 그 대상을 쓴다.
 - 다 하면 Reply로 짧게 답한다. 바꾼 내용은 화면이 따로 알리므로 Reply에 쓰지 않는다.
@@ -400,7 +401,11 @@ def _spoken(work: Work, text: str) -> str:
     empty = [
         SECTION_LABELS[section.kind]
         for section in work.posting.form.sections
-        if section.enabled and section.required and not data[SECTION_KEYS[section.kind]]
+        if section.enabled
+        and section.required
+        and not data[SECTION_KEYS[section.kind]]
+        # 포트폴리오나 경험기술서를 냈으면 프로젝트는 그 문서로 채운 것이다
+        and not (section.kind == "PROJECT" and any(text.type != "RESUME" for text in work.texts))
     ]
     text = text or HELP_REPLY
     return f"{text} 아직 비어 있는 필수 칸: {', '.join(empty)}" if empty else text
@@ -410,6 +415,7 @@ def _prompt(work: Work) -> str:
     form = work.posting.form
     marks = {
         "PROJECT": " (기술 칸 있음)" if form.skills() else "",
+        "ACTIVITY": "" if form.enabled("AWARD") else " (수상 포함. 수상은 section을 AWARD로 쓴다)",
         "CERTIFICATE": "" if form.enabled("LANGUAGE") else " (어학 시험 포함. 어학 시험은 section을 LANGUAGE로 쓴다)",
     }
     sections = [

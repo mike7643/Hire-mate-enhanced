@@ -1,9 +1,10 @@
-"""제출 전 파일 읽기: 이력서, 포트폴리오, 경험기술서를 읽어 지원서 공통 칸(경력, 프로젝트, 학력, 자격)을 채운다.
+"""제출 전 파일 읽기: 이력서는 지원서 공통 칸에 채우고, 포트폴리오와 경험기술서는 쪽마다 문서로 옮긴다.
 
-쪽마다 이미지를 모델이 읽어 블록으로 나누고(실패한 쪽은 마크다운, 정제, 쪽 글의 줄 순서로 대신한다), 블록 번호를
-붙여 모델에게 카드를 묻는다. 그림 설명은 카드를 만든 뒤 코드가 가장 가까운 줄의 카드에 넣는다.
+쪽마다 이미지를 모델이 읽어 블록으로 나눈다(실패한 쪽은 마크다운, 정제, 쪽 글의 줄 순서로 대신한다). 포트폴리오와
+경험기술서는 그 블록을 쪽별 마크다운으로 만들고 끝낸다(documents.py). 이력서는 블록 번호를 붙여 모델에게 카드를
+묻는다. 이력서의 그림 설명은 카드를 만든 뒤 코드가 가장 가까운 줄의 카드에 넣는다.
 모델은 원문 글과 블록 번호만 답하고, 칸 값은 코드가 원문에서 옮긴다. 원문에 없는 이름, 라벨, 기술은 버린다.
-파일이 다르면 카드를 합치지 않는다. 카드마다 자기 문서와 쪽을 출처로 둔다.
+카드마다 자기 문서와 쪽을 출처로 둔다.
 """
 
 import logging
@@ -11,16 +12,17 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.guardrails import personal_fact
 from hiremate_ai.agents.intake.dates import Month, marks_current, parse_month, parse_period
+from hiremate_ai.agents.intake.documents import page_markdown
 from hiremate_ai.agents.intake.extract import MarkdownReader
 from hiremate_ai.agents.intake.markdown import markdown_blocks
-from hiremate_ai.agents.intake.pages import PageBlock, PageRead, PageReader
+from hiremate_ai.agents.intake.pages import BlockKind, PageBlock, PageRead, PageReader
 from hiremate_ai.agents.intake.slots import (
     MAX_CARDS,
     MAX_LABEL,
@@ -47,6 +49,8 @@ from hiremate_ai.agents.intake.types import (
     ReadDocument,
 )
 from hiremate_ai.contract import (
+    ContentDocument,
+    ContentPage,
     DocumentBlock,
     DocumentListItem,
     DocumentNormalizationRequest,
@@ -82,6 +86,8 @@ class Block:
     """모델이 쓴 그림 설명. 카드를 묻는 모델에게는 보이지 않고 코드가 카드에 넣는다."""
     whole: bool = False
     """쪽 이미지로 읽어 문장이나 표 한 줄이 온전한 블록. 다른 블록과 잇거나 띄어쓰기를 다듬지 않는다."""
+    kind: BlockKind = "paragraph"
+    """글의 모양(문단, 목록, 표 줄). 쪽 문서를 만들 때 쓴다."""
 
 
 @dataclass
@@ -148,9 +154,6 @@ class ProjectFill(BaseModel):
     blocks: list[int] = Field(default_factory=list, description="프로젝트 이름, 소속, 기간이 적힌 블록 번호")
     lines: list[LineFill] = Field(default_factory=list, description=f"이 프로젝트에서 {_LINES}")
     skills: list[str] = Field(default_factory=list, description="쓴 기술과 도구 이름. 원문 글 그대로")
-    topic_block: int | None = Field(
-        default=None, description="이 카드가 다루는 문제 해결 주제의 제목 블록 번호. 없으면 비운다"
-    )
     unsure: list[UnsureLine] = Field(default_factory=list)
 
 
@@ -164,13 +167,21 @@ class EducationFill(BaseModel):
 
 
 class ActivityFill(BaseModel):
-    name: str = Field(description="교육 과정, 부트캠프, 동아리, 대외활동, 수상 이름. 원문 글 그대로")
+    name: str = Field(description="교육 과정, 부트캠프, 동아리, 대외활동 이름. 원문 글 그대로")
     where: str | None = Field(default=None, description="기관이나 단체. 원문 글 그대로")
-    period: str | None = Field(default=None, description="기간이나 수상 시기가 적힌 원문 글 그대로")
+    period: str | None = Field(default=None, description="기간이 적힌 원문 글 그대로")
     current: bool = Field(default=False, description="원문에 진행 중이라고 적혀 있으면 true")
     blocks: list[int] = Field(default_factory=list, description="이름, 기관, 기간이 적힌 블록 번호")
-    lines: list[LineFill] = Field(default_factory=list, description="내용(배운 것, 한 일, 수상 내용)이 적힌 줄")
+    lines: list[LineFill] = Field(default_factory=list, description="내용(배운 것, 한 일)이 적힌 줄")
     unsure: list[UnsureLine] = Field(default_factory=list)
+
+
+class AwardFill(BaseModel):
+    name: str = Field(description="상 이름. 대회 이름과 상 이름이 함께 적혀 있으면 함께. 원문 글 그대로")
+    where: str | None = Field(default=None, description="상을 준 기관이나 단체. 원문 글 그대로")
+    date: str | None = Field(default=None, description="수상 시기가 적힌 원문 글 그대로")
+    blocks: list[int] = Field(default_factory=list, description="상 이름, 기관, 시기가 적힌 블록 번호")
+    lines: list[LineFill] = Field(default_factory=list, description="수상 내용이 적힌 줄")
 
 
 class CertificateFill(BaseModel):
@@ -191,11 +202,12 @@ class Fill(BaseModel):
     projects: list[ProjectFill] = Field(default_factory=list)
     education: list[EducationFill] = Field(default_factory=list)
     activities: list[ActivityFill] = Field(default_factory=list)
+    awards: list[AwardFill] = Field(default_factory=list)
     certificates: list[CertificateFill] = Field(default_factory=list)
     languages: list[LanguageFill] = Field(default_factory=list)
 
 
-_SYSTEM = f"""너는 지원자가 올린 이력서, 포트폴리오나 경험기술서를 읽어 지원서 칸을 채우는 도우미다.
+_SYSTEM = f"""너는 지원자가 올린 이력서를 읽어 지원서 칸을 채우는 도우미다.
 문서는 번호가 붙은 블록으로 주어지고, 제목 블록에는 (제목1)처럼 단계가 붙는다. 카드마다 이름과 기간 같은 값은
 원문 글을 그대로 옮기고, 줄(lines)은 블록 번호로 답한다. 줄의 text에서는 띄어쓰기만 바로잡을 수 있다.
 그 밖에는 글을 고쳐 쓰거나 요약하거나 원문에 없는 값을 만들지 않는다.
@@ -206,13 +218,12 @@ _SYSTEM = f"""너는 지원자가 올린 이력서, 포트폴리오나 경험기
 - projects: 프로젝트. 회사 안 프로젝트도 따로 적는다. 한 블록이 경력과 프로젝트 양쪽에 들어가도 된다.
   오픈소스 기여처럼 한 일이 적힌 기여도 프로젝트다.
 - education: 학교만(고등학교, 대학교, 대학원).
-- activities: 교육 과정, 부트캠프, 동아리, 대외활동, 수상.
+- activities: 교육 과정, 부트캠프, 동아리, 대외활동.
+- awards: 대회나 공모전 수상, 표창. 상을 받았다고 적힌 것만 적고, 참가만 한 대회는 activities다.
 - certificates: 자격증과 면허만. 어학 시험은 넣지 않는다.
 - languages: 어학 시험만. 점수나 등급은 score에 적는다. 같은 시험을 여러 번 봤으면 점수마다 따로 적는다.
   '영어 회화 가능'처럼 시험 없이 적은 언어 수준은 넣지 않는다.
 - 요청받지 않은 칸의 항목은 비운다. 다른 칸으로 옮기지 않는다.
-- 포트폴리오와 경험기술서는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로
-  쓰인 경우가 많다. 주제 하나를 카드 하나로 적고, 주제 제목 블록 번호를 topic_block에 적는다.
 - lines에는 한 일뿐 아니라 배경, 원인이나 문제, 고려 대안, 결과와 수치가 적힌 블록을 원문 순서대로 넣는다.
   표의 줄(칸 | 칸)도 한 일이나 결과가 적혀 있으면 넣는다. 소제목 낱말만 있는 블록과 그림 속 라벨 조각은 넣지 않는다.
 - 줄바꿈으로 잘린 한 문장은 이웃한 블록 번호를 함께 적어 한 줄로 만든다. text에는 그 글을 띄어쓰기만 바로잡아 적고,
@@ -226,7 +237,7 @@ _SYSTEM = f"""너는 지원자가 올린 이력서, 포트폴리오나 경험기
 
 # PDF 글자 간격 때문에 'R edis'처럼 영문 낱말 첫 글자가 떨어져 나온 것. 영어의 A, I는 낱말이라 붙이지 않는다
 _SPLIT_CAPITAL = re.compile(r"(?<![A-Za-z])([B-HJ-Z]) ([a-z]{2,})")
-# 포트폴리오 소제목. 이 블록만 있는 줄은 버리고, 줄 앞에 붙으면 떼어 낸다
+# 문제 해결 단위로 쓴 글의 소제목. 이 블록만 있는 줄은 버리고, 줄 앞에 붙으면 떼어 낸다
 _SUBHEADINGS = frozenset({"배경", "원인", "문제", "원인이나문제", "고려대안", "대안", "작업내용", "결과", "성과"})
 _RANGE = re.compile(r"[~\-–—]")
 # 2025-08, 2025-08-15처럼 날짜 안의 줄표는 기간 표시가 아니다. 날짜를 지운 뒤에 기간 표시를 찾는다
@@ -237,6 +248,7 @@ _SECTION_NAMES = {
     "PROJECT": "projects",
     "EDUCATION": "education",
     "ACTIVITY": "activities",
+    "AWARD": "awards",
     "CERTIFICATE": "certificates",
     "LANGUAGE": "languages",
 }
@@ -250,7 +262,7 @@ async def read_files(
     markdown: MarkdownReader | None = None,
     page_reader: PageReader | None = None,
 ) -> Read:
-    """올린 파일을 읽어 칸을 채운다. 글을 얻지 못한 문서는 읽지 않은 것으로 둔다.
+    """올린 이력서로 칸을 채우고 나머지 파일은 쪽별 문서로 옮긴다. 글을 얻지 못한 문서는 읽지 않은 것으로 둔다.
 
     파일이 여럿이면 마지막 파일 전까지 한 파일을 다 읽을 때마다 지금까지 채운 칸을 on_file로 알린다.
     page_reader가 있고 파일에 PDF 원본이 있으면 쪽 이미지를 읽어 블록을 만든다. 읽지 못한 쪽은 글로 읽는다.
@@ -258,11 +270,12 @@ async def read_files(
     """
     builder = _Builder(request.form, request.blind)
     documents: list[ReadDocument] = []
+    drawn: list[ContentDocument] = []
     scanned: dict[tuple[FileType, int], str] = {}
     deadline = time.monotonic() + VISION_SECONDS
     for index, file in enumerate(request.documents):
         if index > 0 and on_file is not None:
-            await on_file(list(documents), builder.slots())
+            await on_file(list(documents), builder.slots(drawn))
         blocks = await _blocks(request, file, normalize, markdown, page_reader, deadline)
         documents.append(ReadDocument(type=file.type, pages=len(file.pages), read=bool(blocks)))
         if not blocks:
@@ -272,6 +285,9 @@ async def read_files(
             if not page.text.strip():
                 seen = "\n".join(block.text for block in written if page.number in block.pages)
                 scanned |= {(file.type, page.number): seen} if seen else {}
+        if file.type != "RESUME":
+            drawn.append(_page_document(file, file.type, blocks, request.blind))
+            continue
         text = "\n".join(block.text for block in written)
         builder.document = {block.number: block for block in written}
         for chunk in _chunks(written):
@@ -289,14 +305,33 @@ async def read_files(
             builder.add(file.type, fill, {block.number: block for block in chunk}, text)
         builder.add_left_out(file.type, written)
         builder.add_figures(file.type, [block for block in blocks if block.figure])
-    return Read(documents, builder.slots(), builder.notes, builder.line_blocks, scanned)
+    return Read(documents, builder.slots(drawn), builder.notes, builder.line_blocks, scanned)
+
+
+def _page_document(
+    file: IntakeFile, kind: Literal["PORTFOLIO", "EXPERIENCE"], blocks: list[Block], blind: bool
+) -> ContentDocument:
+    """쪽별 마크다운 문서. 글이 없는 쪽도 빈 글로 두어 지원자가 원본을 보고 적을 수 있게 한다."""
+    return ContentDocument(
+        type=kind,
+        pages=[
+            ContentPage(
+                number=page.number,
+                text=page_markdown((block for block in blocks if block.pages[0] == page.number), blind=blind),
+            )
+            for page in file.pages
+        ],
+    )
 
 
 def _sections(form: FormSpec) -> str:
-    """모델에게 요청할 칸. 어학 칸이 꺼져 있어도 자격 칸이 있으면 어학을 받아 코드가 자격에 넣는다."""
+    """모델에게 요청할 칸. 어학 칸이 꺼져 있어도 자격 칸이 있으면 어학을, 수상 칸이 꺼져 있어도 교육, 활동 칸이 있으면
+    수상을 받아 코드가 그 칸에 넣는다."""
     names = [_SECTION_NAMES[section.kind] for section in form.sections if section.enabled]
     if "certificates" in names and "languages" not in names:
         names.append("languages")
+    if "activities" in names and "awards" not in names:
+        names.append("awards")
     return ", ".join(names) or "없음"
 
 
@@ -318,7 +353,7 @@ async def _blocks(
 
     def put(item: Block | PageBlock, pages: tuple[int, ...]) -> None:
         whole = isinstance(item, PageBlock)
-        blocks.append(Block(len(blocks) + 1, item.text, pages, item.heading, item.figure, whole))
+        blocks.append(Block(len(blocks) + 1, item.text, pages, item.heading, item.figure, whole, item.kind))
 
     for page in file.pages:
         read = seen.get(page.number)
@@ -362,7 +397,7 @@ async def _text_blocks(
             found = markdown_blocks(await markdown(file.content))
             if found:
                 return [
-                    Block(number, block.text, (block.page,), block.heading)
+                    Block(number, block.text, (block.page,), block.heading, kind=block.kind)
                     for number, block in enumerate(found, start=1)
                 ]
         except Exception as error:  # 변환이 실패하면 PDFBox 글로 읽는다
@@ -490,8 +525,8 @@ class _Builder:
         self.document: dict[int, Block] = {}
         """지금 읽는 문서의 모든 블록. 조각(chunk)을 넘어 카드 위의 제목을 찾을 때 쓴다."""
 
-    def slots(self) -> IntakeSlots:
-        return IntakeSlots.model_validate(self._cards)
+    def slots(self, documents: list[ContentDocument]) -> IntakeSlots:
+        return IntakeSlots.model_validate({**self._cards, "documents": documents})
 
     def add(self, document: FileType, fill: Fill, blocks: dict[int, Block], text: str) -> None:
         if self._form.enabled("CAREER"):
@@ -506,6 +541,8 @@ class _Builder:
         if self._form.enabled("ACTIVITY"):
             for activity in fill.activities:
                 self._activity(document, activity, blocks, text)
+        for award in fill.awards:
+            self._award(document, award, blocks, text)
         if self._form.enabled("CERTIFICATE"):
             for certificate in fill.certificates:
                 self._certificate(document, certificate, blocks, text)
@@ -597,7 +634,7 @@ class _Builder:
         """number 블록의 바로 앞 줄과 바로 뒤 줄."""
         placed = [
             (block.number, card, index)
-            for key in ("projects", "careers", "activities")
+            for key in ("projects", "careers", "activities", "awards")
             for card in self._cards[key]
             if card["source"]["kind"] == document
             for index, line in enumerate(card.get("lines", []))
@@ -773,7 +810,7 @@ class _Builder:
         self._unsure(card, fill.unsure, blocks, text)
 
     def _project(self, document: FileType, fill: ProjectFill, blocks: dict[int, Block], text: str) -> None:
-        name = self._project_name(document, fill, blocks) or self._value(fill.name, text, MAX_NAME)
+        name = self._value(fill.name, text, MAX_NAME)
         found = self._card("projects", document, name) if name else None
         if found is None or name is None:
             return
@@ -791,43 +828,6 @@ class _Builder:
         self._period(card, note, fill.period, fill.current, fill.blocks, blocks, text)
         self._lines("projects", document, card, fill.lines, blocks)
         self._unsure(card, fill.unsure, blocks, text)
-
-    def _project_name(self, document: FileType, fill: ProjectFill, blocks: dict[int, Block]) -> str | None:
-        """포트폴리오 카드는 첫 인용 블록 위의 가장 높은 단계 제목을 이름으로, 주제 제목이 있으면 '이름 / 주제'로 둔다.
-
-        모델이 고른 이름은 쪽 배지 글(Project - 1) 같은 것일 수 있어 제목이 있으면 쓰지 않는다.
-        같은 단계 제목이 여럿이면 카드에 가장 가까운 것을 쓴다.
-        이력서는 맨 위 제목이 지원자 이름이기 쉬워 이 규칙을 쓰지 않는다.
-        제목을 못 찾으면 None을 돌려 모델 이름을 원문과 맞춰 쓰게 한다.
-        """
-        if document != "PORTFOLIO":
-            return None
-        cited = [*fill.blocks, *(number for line in fill.lines for number in line.blocks)]
-        cited = [number for number in cited if number in blocks]
-        if not cited:
-            return None
-        first = self.document.get(min(cited)) or blocks[min(cited)]
-        page = min(first.pages)
-        headings = [
-            block
-            for block in self.document.values()
-            if block.heading is not None
-            and page in block.pages
-            and block.number <= first.number
-            and not personal_fact(block.text, blind=self._blind)
-        ]
-        if not headings:
-            return None
-        title = " ".join(min(headings, key=lambda block: (block.heading or 0, -block.number)).text.split())
-        topic = blocks.get(fill.topic_block) if fill.topic_block is not None else None
-        if (
-            topic is not None
-            and topic.heading is not None
-            and compact(topic.text) != compact(title)
-            and not personal_fact(topic.text, blind=self._blind)
-        ):
-            return f"{title} / {' '.join(topic.text.split())}"[:MAX_NAME].rstrip()
-        return title[:MAX_NAME].rstrip()
 
     def _education(self, document: FileType, fill: EducationFill, blocks: dict[int, Block], text: str) -> None:
         name = self._value(fill.school, text, MAX_NAME)
@@ -864,6 +864,26 @@ class _Builder:
             card["end"] = card["start"]
         self._lines("activities", document, card, fill.lines, blocks)
         self._unsure(card, fill.unsure, blocks, text)
+
+    def _award(self, document: FileType, fill: AwardFill, blocks: dict[int, Block], text: str) -> None:
+        """수상. 수상 칸이 꺼져 있고 교육, 활동 칸이 있으면 그 달에 끝난 활동 카드로 둔다."""
+        if not self._form.enabled("AWARD"):
+            if self._form.enabled("ACTIVITY"):
+                activity = ActivityFill(
+                    name=fill.name, where=fill.where, period=fill.date, blocks=fill.blocks, lines=fill.lines
+                )
+                self._activity(document, activity, blocks, text)
+            return
+        name = self._value(fill.name, text, MAX_NAME)
+        found = self._card("awards", document, name) if name else None
+        if found is None or name is None:
+            return
+        card, _ = found
+        card.setdefault("name", name)
+        card["where"] = card.get("where") or self._value(fill.where, text, MAX_LABEL)
+        self._date(card, fill.date, text)
+        self._pages(card, fill.blocks, blocks)
+        self._lines("awards", document, card, fill.lines, blocks)
 
     def _certificate(self, document: FileType, fill: CertificateFill, blocks: dict[int, Block], text: str) -> None:
         name = self._value(fill.name, text, MAX_NAME)

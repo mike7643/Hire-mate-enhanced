@@ -36,6 +36,7 @@ CARD_WORDS = {
     "projects": "프로젝트",
     "education": "학력",
     "activities": "활동",
+    "awards": "수상",
     "certificates": "자격",
     "languages": "어학",
 }
@@ -50,6 +51,8 @@ _FIELD_WORDS = {
     ("education", "degree"): "학위",
     ("activities", "name"): "과정 이름",
     ("activities", "where"): "기관",
+    ("awards", "name"): "수상 이름",
+    ("awards", "where"): "기관",
     ("certificates", "name"): "자격 이름",
     ("languages", "name"): "시험 이름",
     ("languages", "score"): "점수나 등급",

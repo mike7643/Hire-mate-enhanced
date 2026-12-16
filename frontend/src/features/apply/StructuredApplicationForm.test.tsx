@@ -25,6 +25,7 @@ function spec(patch: Partial<ApplicationFormSpec> = {}): ApplicationFormSpec {
       section('PROJECT'),
       section('EDUCATION', { enabled: false }),
       section('ACTIVITY'),
+      section('AWARD'),
       section('CERTIFICATE'),
       section('LANGUAGE'),
     ],
@@ -92,6 +93,7 @@ const READ: ReadingStatus = {
     projects: [],
     education: [],
     activities: [],
+    awards: [],
     certificates: [],
     languages: [],
   },
@@ -339,9 +341,11 @@ describe('공통 칸 지원서', () => {
       projects: [],
       education: [],
       activities: [],
+      awards: [],
       certificates: [],
       languages: [],
       answers: [{ questionId: 'q1', text: '정산 배치를 다시 만든 경험을 살리고 싶어요.' }],
+      documents: [],
     })
     const names = appended().map(([name]) => name)
     expect(names).not.toContain('resume')
@@ -403,6 +407,33 @@ describe('공통 칸 지원서', () => {
         start: '2025.01',
         end: '2025.06',
         lines: ['주문 API 개발'],
+        source: null,
+      },
+    ])
+  })
+
+  it('수상 카드를 상 이름, 기관, 시기, 내용으로 보내고 이름이 비면 보내지 않는다', async () => {
+    const { submits, appended, onSubmitted } = renderForm(spec())
+    await toWriting()
+    type('지원 동기', '답')
+    fireEvent.click(screen.getByRole('button', { name: '수상 추가' }))
+    type('수상 1 기관', '가상 협회')
+    type('수상 1 수상 시기', '2024.05')
+    type('수상 1 내용', '- 주문 챗봇을 만들었어요')
+    submit()
+    expect(await screen.findByText('필수 항목이에요.')).toBeInTheDocument()
+    expect(submits()).toEqual([])
+
+    type('수상 1 상 이름', '가상 해커톤 대상')
+    submit()
+
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+    expect(sentContent(appended).awards).toEqual([
+      {
+        name: '가상 해커톤 대상',
+        where: '가상 협회',
+        date: '2024.05',
+        lines: ['주문 챗봇을 만들었어요'],
         source: null,
       },
     ])
@@ -601,6 +632,89 @@ describe('올린 파일 읽기와 확인 대화', () => {
     expect(appended()).toContainEqual(['experience', expect.any(File)])
   })
 
+  describe('포트폴리오 문서', () => {
+    const slots = {
+      ...structuredClone(READ.slots!),
+      documents: [
+        {
+          type: 'PORTFOLIO' as const,
+          pages: [
+            { number: 1, text: '## 정산 배치\n\n- 키 설계\n\n> **그림 설명**\n>\n> 흐름도.' },
+            { number: 2, text: '둘째 쪽 글' },
+          ],
+        },
+      ],
+    }
+    const done: ReadingStatus = {
+      ...READ,
+      documents: [{ type: 'PORTFOLIO', pages: 2, read: true }],
+      slots,
+    }
+    const required = spec({
+      sections: [section('CAREER'), section('PROJECT', { required: true })],
+    })
+
+    async function readPortfolio() {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+      fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
+      expect(await screen.findByText(/파일을 읽고 있어요/)).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(2000))
+      await screen.findByRole('region', { name: '포트폴리오 1쪽' })
+    }
+
+    it('쪽마다 문서로 보이고, 고친 글을 보내며, 필수인 프로젝트 칸을 대신한다', async () => {
+      const { appended, bodies, onSubmitted } = renderForm(required, { reading: done })
+      await toWriting()
+      type('지원 동기', '답')
+      await readPortfolio()
+
+      const first = screen.getByRole('region', { name: '포트폴리오 1쪽' })
+      expect(within(first).getByRole('heading', { name: '정산 배치' })).toBeInTheDocument()
+      expect(within(first).getByRole('figure', { name: '그림 설명' })).toHaveTextContent('흐름도.')
+      expect(screen.queryByText(/빈 필수 칸/)).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: '포트폴리오 1쪽 고치기' }))
+      type('포트폴리오 1쪽 글', '## 정산 배치 개편')
+      fireEvent.click(screen.getByRole('button', { name: '포트폴리오 1쪽 다 고쳤어요' }))
+      expect(screen.getByRole('heading', { name: '정산 배치 개편' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: '포트폴리오 2쪽 고치기' }))
+      type('포트폴리오 2쪽 글', ' ')
+      submit()
+
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalled())
+      expect(sentContent(appended).documents).toEqual([
+        { type: 'PORTFOLIO', pages: [{ number: 1, text: '## 정산 배치 개편' }] },
+      ])
+      // 확인 대화에는 문서를 보내지 않는다
+      expect(JSON.stringify(bodies)).not.toContain('정산 배치')
+    })
+
+    it('원본 보기는 올린 파일의 같은 쪽을 새 탭으로 연다', async () => {
+      const open = vi.spyOn(window, 'open').mockReturnValue(null)
+      URL.createObjectURL = vi.fn(() => 'blob:test')
+      URL.revokeObjectURL = vi.fn()
+      renderForm(required, { reading: done })
+      await toWriting()
+      await readPortfolio()
+
+      fireEvent.click(screen.getByRole('button', { name: '포트폴리오 2쪽 원본 보기' }))
+
+      expect(open).toHaveBeenCalledWith('blob:test#page=2', '_blank', 'noopener')
+    })
+
+    it('파일을 다른 파일로 바꾸면 앞 파일의 문서를 지운다', async () => {
+      renderForm(required, { reading: done })
+      await toWriting()
+      await readPortfolio()
+
+      fireEvent.change(screen.getByLabelText('포트폴리오 파일'), { target: { files: [pdf()] } })
+
+      expect(screen.queryByRole('region', { name: '포트폴리오 1쪽' })).not.toBeInTheDocument()
+      expect(screen.getByText(/빈 필수 칸/)).toBeInTheDocument()
+    })
+  })
+
   it('AI가 쓴 그림 설명 줄만 칠하고, 그 줄을 지우면 표시도 없앤다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const slots = structuredClone(READ.slots)!
@@ -707,9 +821,7 @@ describe('올린 파일 읽기와 확인 대화', () => {
 
     const dialog = await screen.findByRole('alertdialog')
     expect(
-      within(dialog).getByText(
-        '경력, 프로젝트, 학력, 교육 및 활동, 자격, 어학 칸을 파일 내용으로 바꿀까요?',
-      ),
+      within(dialog).getByText('지원서 칸과 문서를 파일 내용으로 바꿀까요?'),
     ).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: '바꾸기' }))
 

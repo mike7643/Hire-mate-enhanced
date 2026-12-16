@@ -30,8 +30,11 @@ import {
 } from '@/features/apply/api'
 import { Consent, Field, FilePicker, SchoolNameDialog } from '@/features/apply/ApplicationForm'
 import { SlotCards } from '@/features/apply/ApplicationSlots'
+import { DocumentPages } from '@/features/apply/DocumentPages'
 import { IntakePanel } from '@/features/apply/IntakePanel'
 import {
+  addDocuments,
+  dropDocument,
   dropFileCards,
   READ_FAILED,
   replaceSlots,
@@ -46,6 +49,7 @@ import {
   FIGURE_MARK,
   FILES,
   fromContent,
+  hasPages,
   PASSWORD,
   SLOT_KEYS,
   structuredSchema,
@@ -77,6 +81,11 @@ const STEP_ONE = [
   'consentPrivacy',
 ] as const
 const STEPS = ['정보 입력과 동의', '지원서 작성', '제출'] as const
+/** 칸에 나눠 넣지 않고 쪽마다 문서로 옮기는 파일 */
+const PAGED_FILES = [
+  { field: 'portfolio', kind: 'PORTFOLIO', label: '포트폴리오' },
+  { field: 'experience', kind: 'EXPERIENCE', label: '경험기술서' },
+] as const
 /** 파일마다 값 하나를 둔 객체 */
 const byField = <T,>(value: (file: (typeof FILES)[number]) => T) =>
   Object.fromEntries(FILES.map((file) => [file.field, value(file)])) as Record<FileField, T>
@@ -174,8 +183,17 @@ export function StructuredApplicationForm({
   const rest = FILES.filter(({ field, kind }) => values[field] && !readSoFar.includes(kind)).map(
     ({ label }) => label,
   )
-  const figures = Object.values(SLOT_KEYS).some((key) =>
-    JSON.stringify(values[key] ?? []).includes(FIGURE_MARK),
+  const documents = values.documents ?? []
+  const figures =
+    Object.values(SLOT_KEYS).some((key) =>
+      JSON.stringify(values[key] ?? []).includes(FIGURE_MARK),
+    ) || documents.some(({ pages }) => pages?.some((page) => page.text?.includes('**그림 설명**')))
+  // 쪽 문서로 옮긴 파일과, 지금 읽고 있어 곧 문서가 생길 파일
+  const written = PAGED_FILES.filter(({ kind }) => documents.some(({ type }) => type === kind))
+  const paged = PAGED_FILES.filter(
+    (file) =>
+      written.includes(file) ||
+      (readingNow && Boolean(values[file.field]) && !readSoFar.includes(file.kind)),
   )
   const wide = useMediaQuery('(min-width: 1024px)')
 
@@ -196,7 +214,10 @@ export function StructuredApplicationForm({
 
   const empty =
     enabled.filter(
-      (section) => section.required && (values[SLOT_KEYS[section.kind]]?.length ?? 0) === 0,
+      (section) =>
+        section.required &&
+        (values[SLOT_KEYS[section.kind]]?.length ?? 0) === 0 &&
+        !(section.kind === 'PROJECT' && hasPages(documents)),
     ).length +
     (values.answers ?? []).filter((answer) => !answer?.text?.trim()).length +
     (spec.files === 'REQUIRED' &&
@@ -232,7 +253,8 @@ export function StructuredApplicationForm({
     setReadingKey((key) => key + 1)
     setReadSoFar([])
     const current = form.getValues()
-    const filled = Object.values(SLOT_KEYS).some((key) => current[key].length > 0)
+    const filled =
+      Object.values(SLOT_KEYS).some((key) => current[key].length > 0) || hasPages(current.documents)
     setFillWhileReading(!filled)
     fileReading.mutate(files, {
       onSuccess: (result) => {
@@ -263,8 +285,10 @@ export function StructuredApplicationForm({
     })
   }
 
+  /** 쪽 문서는 그 파일을 옮긴 글이라, 다른 파일로 바꾸면 앞 파일의 문서를 지운다 */
   const pickFile = (field: FileField, picked: File | null) => {
     form.setValue(field, picked, validate)
+    dropDocument(form, byField(({ kind }) => kind)[field])
   }
 
   /** 파일을 빼면 그 파일에서 온 카드를 지운다. 읽는 중이면 읽기를 멈추고 파일 읽기를 다시 누르게 한다 */
@@ -276,8 +300,17 @@ export function StructuredApplicationForm({
     } else if (readFiles) {
       setReadFiles({ ...readFiles, [field]: null })
     }
-    // 고치는 지원서는 새 파일을 빼면 먼저 올린 원본이 남으니 그 원본의 카드는 둔다
-    if (!originals?.[field]) dropFileCards(form, byField(({ kind }) => kind)[field])
+    const { kind } = FILES.find((file) => file.field === field) ?? FILES[0]
+    dropDocument(form, kind)
+    // 고치는 지원서는 새 파일을 빼면 먼저 올린 원본이 남으니 그 원본의 카드는 두고 문서는 되살린다
+    if (!originals?.[field]) dropFileCards(form, kind)
+    else {
+      const submitted = revision?.application.content.documents ?? []
+      addDocuments(
+        form,
+        submitted.filter((document) => document.type === kind),
+      )
+    }
   }
   const picked = FILES.some(({ field }) => values[field])
   // 파일에서 다시 찾을 수 있는 파일. 읽기가 끝났고 아직 올려 둔 파일이다 (포트폴리오를 먼저 고른다)
@@ -352,6 +385,7 @@ export function StructuredApplicationForm({
         id: section.kind.toLowerCase(),
         fields: [SLOT_KEYS[section.kind]],
       })),
+      { id: 'documents', fields: ['documents'] },
       { id: 'answers', fields: ['answers'] },
     ]
     const first = order.find((entry) => entry.fields.some((field) => invalid[field]))
@@ -475,12 +509,12 @@ export function StructuredApplicationForm({
           <p className="text-xs text-muted-foreground">
             {revision
               ? '새로 고르고 파일 읽기를 누르면 읽고 원본을 그 파일로 바꿔요. 고르지 않으면 제출한 파일이 그대로 남아요.'
-              : '파일을 다 고른 뒤 파일 읽기를 누르면 함께 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.'}
+              : '파일을 다 고른 뒤 파일 읽기를 누르면 함께 읽어요. 이력서는 아래 칸을 채우고, 포트폴리오와 경험기술서는 쪽마다 문서로 옮겨요. 파일은 원본으로 함께 제출돼요.'}
           </p>
           {figures && (
             <p className="text-xs text-ai">
-              그림과 차트는 AI가 글로 설명했어요. 줄 앞에 &apos;그림 설명&apos;이라고 적힌 글이
-              맞는지 확인하고 고쳐 주세요. 담당자도 이 글을 읽어요.
+              그림과 차트는 AI가 글로 설명했어요. 보라색으로 표시한 그림 설명이 맞는지 확인하고 고쳐
+              주세요. 담당자도 이 글을 읽어요.
             </p>
           )}
           {errors.resume?.message && (
@@ -499,6 +533,12 @@ export function StructuredApplicationForm({
             required={section.required}
             error={Boolean(errors[SLOT_KEYS[section.kind]])}
           >
+            {section.kind === 'PROJECT' && hasPages(documents) && (
+              <p className="text-xs text-muted-foreground">
+                올린 {written.map(({ label }) => label).join(', ')} 내용은 아래 문서로 들어가요. 더
+                적을 프로젝트가 없으면 비워 두세요.
+              </p>
+            )}
             {!readingNow ? (
               <SlotCards kind={section.kind} skills={skills} />
             ) : readSoFar.length > 0 && (values[SLOT_KEYS[section.kind]]?.length ?? 0) > 0 ? (
@@ -513,6 +553,31 @@ export function StructuredApplicationForm({
             )}
           </Field>
         ))}
+        <div id="apply-documents" className="space-y-6 empty:hidden">
+          {paged.map(({ field, kind, label }) => (
+            <Field
+              key={kind}
+              id={`document-${field}`}
+              label={`${label} 문서`}
+              required={false}
+              error={false}
+            >
+              {written.some((file) => file.kind === kind) ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    올린 파일을 쪽마다 글로 옮겼어요. 원본과 다른 곳이 있으면 고쳐 주세요. 담당자도
+                    이 문서를 읽어요.
+                  </p>
+                  <fieldset disabled={readingNow} aria-busy={readingNow} className="space-y-2">
+                    <DocumentPages type={kind} label={label} file={values[field] ?? null} />
+                  </fieldset>
+                </>
+              ) : (
+                <ReadingSlot label={`${label} 글`} />
+              )}
+            </Field>
+          ))}
+        </div>
         {spec.questions.length > 0 && (
           <Field id="answers" label="회사 문항" required error={Boolean(errors.answers)}>
             <div className="space-y-4">
@@ -681,15 +746,17 @@ export function StructuredApplicationForm({
         <AlertDialog open={replacing !== null} onOpenChange={(open) => !open && setReplacing(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                경력, 프로젝트, 학력, 교육 및 활동, 자격, 어학 칸을 파일 내용으로 바꿀까요?
-              </AlertDialogTitle>
+              <AlertDialogTitle>지원서 칸과 문서를 파일 내용으로 바꿀까요?</AlertDialogTitle>
               <AlertDialogDescription>
-                지금 칸에 적힌 내용은 지워지고, 회사 문항 답은 그대로 남아요.
+                지금 칸과 문서에 적힌 내용은 지워지고, 회사 문항 답은 그대로 남아요.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>그대로 두기</AlertDialogCancel>
+              <AlertDialogCancel
+                onClick={() => addDocuments(form, replacing?.slots.documents ?? [])}
+              >
+                그대로 두기
+              </AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => {
                   if (!replacing) return

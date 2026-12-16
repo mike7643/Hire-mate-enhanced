@@ -10,6 +10,7 @@ const form: ApplicationFormSpec = {
     { kind: 'PROJECT', enabled: true, required: false, skills: true },
     { kind: 'EDUCATION', enabled: false, required: false, skills: false },
     { kind: 'ACTIVITY', enabled: true, required: false, skills: false },
+    { kind: 'AWARD', enabled: true, required: false, skills: false },
     { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
     { kind: 'LANGUAGE', enabled: true, required: false, skills: false },
   ],
@@ -19,7 +20,14 @@ const form: ApplicationFormSpec = {
 
 type Values = Pick<
   StructuredValues,
-  'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'languages' | 'answers'
+  | 'careers'
+  | 'projects'
+  | 'education'
+  | 'activities'
+  | 'awards'
+  | 'certificates'
+  | 'languages'
+  | 'answers'
 >
 
 function values(): Values {
@@ -54,6 +62,7 @@ function values(): Values {
     ],
     education: [],
     activities: [],
+    awards: [],
     certificates: [],
     languages: [],
     answers: [{ questionId: 'q1', text: '' }],

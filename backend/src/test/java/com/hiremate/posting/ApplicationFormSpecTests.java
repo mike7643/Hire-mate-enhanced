@@ -26,10 +26,11 @@ class ApplicationFormSpecTests {
         assertThatCode(() -> defaults.validate(false)).doesNotThrowAnyException();
         assertThatCode(() -> defaults.validate(true)).doesNotThrowAnyException();
         assertThat(defaults.sections()).extracting(FormSection::kind).containsExactly(SectionKind.CAREER,
-                SectionKind.PROJECT, SectionKind.EDUCATION, SectionKind.ACTIVITY, SectionKind.CERTIFICATE,
-                SectionKind.LANGUAGE);
+                SectionKind.PROJECT, SectionKind.EDUCATION, SectionKind.ACTIVITY, SectionKind.AWARD,
+                SectionKind.CERTIFICATE, SectionKind.LANGUAGE);
         assertThat(defaults.section(SectionKind.ACTIVITY).enabled()).isTrue();
         assertThat(defaults.section(SectionKind.ACTIVITY).required()).isFalse();
+        assertThat(defaults.section(SectionKind.AWARD).enabled()).isTrue();
         assertThat(defaults.section(SectionKind.LANGUAGE).enabled()).isTrue();
         assertThat(defaults.section(SectionKind.LANGUAGE).required()).isFalse();
         assertThat(defaults.files()).isEqualTo(FilePolicy.OPTIONAL);

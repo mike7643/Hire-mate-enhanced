@@ -20,8 +20,10 @@ from hiremate_ai.contract import (
     ContentActivity,
     ContentCareer,
     ContentCertificate,
+    ContentDocument,
     ContentEducation,
     ContentLanguage,
+    ContentPage,
     ContentProject,
     DocumentType,
 )
@@ -59,11 +61,42 @@ def test_period_needs_a_start() -> None:
 
 def test_unsourced_project_goes_to_portfolio() -> None:
     project = ContentProject(name="개인 프로젝트", source=None)
-    assert drawn_on(project) is DocumentType.PORTFOLIO
+    assert drawn_on(project, ApplicationContent()) is DocumentType.PORTFOLIO
     chat = project.model_copy(update={"source": CardSource(kind="CHAT")})
-    assert drawn_on(chat) is DocumentType.PORTFOLIO
+    assert drawn_on(chat, ApplicationContent()) is DocumentType.PORTFOLIO
     resume = project.model_copy(update={"source": CardSource(kind="RESUME", pages=[1])})
-    assert drawn_on(resume) is DocumentType.RESUME
+    assert drawn_on(resume, ApplicationContent()) is DocumentType.RESUME
+
+
+def test_cards_move_to_the_resume_when_the_file_is_a_page_document() -> None:
+    content = ApplicationContent(
+        documents=[ContentDocument(type="PORTFOLIO", pages=[ContentPage(number=1, text="글")])]
+    )
+    added = ContentProject(name="개인 프로젝트", lines=["주문 API를 만들었습니다."])
+    experience = ContentProject(name="정산", source=CardSource(kind="EXPERIENCE", pages=[1]))
+    blank = ApplicationContent(documents=[ContentDocument(type="PORTFOLIO", pages=[ContentPage(number=1, text=" ")])])
+
+    assert drawn_on(added, content) is DocumentType.RESUME
+    assert drawn_on(experience, content) is DocumentType.EXPERIENCE
+    assert drawn_on(added, blank) is DocumentType.PORTFOLIO
+    moved = content.model_copy(update={"projects": [added]})
+    assert [fact.statement for fact in card_facts(moved, DocumentType.RESUME).facts] == added.lines
+
+
+def test_awards_are_listed_in_the_resume_but_are_not_facts() -> None:
+    detail = _sample()
+    assert detail.content is not None
+
+    digest = card_digest(_document(detail, DocumentType.RESUME), detail.content)
+
+    assert digest is not None
+    [section] = [section for section in digest.sections if section.title == "수상"]
+    assert (section.rows[0].title, section.rows[0].cells) == (
+        "가상 해커톤 대상",
+        ["2024.05", "가상 협회", "주문 챗봇을 만들었습니다."],
+    )
+    facts = card_facts(detail.content, DocumentType.RESUME)
+    assert all("챗봇" not in fact.statement for fact in facts.facts)
 
 
 def _document(detail: ApplicantDetail, kind: DocumentType) -> ApplicantDocument:
@@ -180,9 +213,9 @@ def test_resume_digest_from_cards() -> None:
         detail.content.careers[0].lines[0],
     ]
     # 포트폴리오에 그린 프로젝트는 이력서 정리에 넣지 않는다. 자격은 지원자가 제출한 칸 그대로 보인다
-    assert [section.title for section in digest.sections] == ["경력", "교육, 활동", "기술 · 자격", "어학"]
-    assert digest.sections[2].items == ["정보처리기사 (2020.11)"]
-    assert digest.sections[3].items == ["TOEIC 900 (2025.03)"]
+    assert [section.title for section in digest.sections] == ["경력", "교육, 활동", "수상", "기술 · 자격", "어학"]
+    assert digest.sections[3].items == ["정보처리기사 (2020.11)"]
+    assert digest.sections[4].items == ["TOEIC 900 (2025.03)"]
 
 
 def test_card_without_quotable_line_is_dropped() -> None:

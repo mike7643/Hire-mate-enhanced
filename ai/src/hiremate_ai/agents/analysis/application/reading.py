@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.analysis.application.ask import ask, truncated
-from hiremate_ai.agents.analysis.application.cards import card_digest, card_facts
+from hiremate_ai.agents.analysis.application.cards import card_digest, card_facts, has_pages
 from hiremate_ai.agents.analysis.application.digest import (
     PORTFOLIO_RULES,
     RESUME_RULES,
@@ -42,9 +42,14 @@ from hiremate_ai.llm.recipe import analysis_recipe, fingerprint
 
 READING_VERSION = "document-reading-2"
 # 카드로 서류를 읽는 규칙(cards.py)의 버전. 바꾸면 저장한 읽기 답을 다시 만든다
-CARD_READING_VERSION = "cards-1"
-# 지원자가 제출한 카드로 그린 서류. 자기소개서(문항 답)는 글이라 모델이 읽는다
-CARD_DOCUMENTS = (DocumentType.RESUME, DocumentType.PORTFOLIO, DocumentType.EXPERIENCE)
+CARD_READING_VERSION = "cards-2"
+# 카드로 그릴 수 있는 서류. 자기소개서(문항 답)는 글이라 모델이 읽는다
+_CARD_DOCUMENTS = (DocumentType.RESUME, DocumentType.PORTFOLIO, DocumentType.EXPERIENCE)
+
+
+def from_cards(content: ApplicationContent | None, document_type: DocumentType) -> bool:
+    """지원자가 낸 카드로 그린 서류인가. 쪽 문서로 낸 포트폴리오와 경험기술서는 글이라 모델이 읽는다."""
+    return content is not None and document_type in _CARD_DOCUMENTS and not has_pages(content, document_type)
 
 
 class DocumentReading(BaseModel):
@@ -63,7 +68,7 @@ class LetterReading(DocumentReading):
 
 
 class PortfolioReading(DocumentReading):
-    portfolio: PortfolioDigest = Field(default_factory=PortfolioDigest, description="포트폴리오 프로젝트 카드")
+    portfolio: PortfolioDigest = Field(default_factory=PortfolioDigest, description="프로젝트 카드")
 
 
 def _system(field: str, title: str, lead: str, rules: str) -> str:
@@ -114,6 +119,11 @@ _KINDS: dict[DocumentType, _Kind] = {
         _system("portfolio", "포트폴리오 정리", "포트폴리오 한 건을 프로젝트마다 카드로 정리한다.", PORTFOLIO_RULES),
         "위 포트폴리오에서 사실과 기간을 뽑고, 프로젝트마다 정리해 줘.",
     ),
+    DocumentType.EXPERIENCE: _Kind(
+        PortfolioReading,
+        _system("portfolio", "경험기술서 정리", "경험기술서 한 건을 프로젝트마다 카드로 정리한다.", PORTFOLIO_RULES),
+        "위 경험기술서에서 사실과 기간을 뽑고, 프로젝트마다 정리해 줘.",
+    ),
 }
 
 
@@ -161,9 +171,9 @@ async def read_documents(
     """서류마다 한 번씩, 동시에 concurrency개까지 묻는다. (거른 결과, 저장할 답)을 documents 순서로 돌려준다.
 
     cached에 저장한 답이 있으면 그 서류는 묻지 않는다. 잘려서 따로 받은 서류는 저장할 답이 없다(None).
-    content(공통 칸 지원서)가 있으면 이력서, 포트폴리오, 경험기술서는 지원자가 제출한 카드가 원본이라 모델에게 묻지 않고
-    저장한 답도 쓰지 않는다. 카드로 만든 사실과 정리를 돌려주고, 저장할 답은 같은 사실과 기간을 담은 읽기 답이다
-    (AI Chat의 서류 검토가 다시 쓴다).
+    content(공통 칸 지원서)가 있으면 카드로 그린 서류는 지원자가 제출한 카드가 원본이라 모델에게 묻지 않고 저장한 답도
+    쓰지 않는다. 카드로 만든 사실과 정리를 돌려주고, 저장할 답은 같은 사실과 기간을 담은 읽기 답이다
+    (AI Chat의 서류 검토가 다시 쓴다). 쪽 문서로 낸 포트폴리오와 경험기술서는 PDF 지원서처럼 모델이 읽는다.
     """
     gate = asyncio.Semaphore(concurrency)
     previous = list(cached) if cached is not None else [None] * len(documents)
@@ -171,7 +181,7 @@ async def read_documents(
         raise ValueError("읽기 결과와 문서 수가 다르다")
 
     async def one(document: ApplicantDocument, saved: DocumentReading | None) -> tuple[Reading, DocumentReading | None]:
-        if content is not None and document.type in CARD_DOCUMENTS:
+        if content is not None and from_cards(content, document.type):
             return read_cards(document, content, blind=blind)
         if saved is not None:
             return settle(document, saved, blind=blind), saved

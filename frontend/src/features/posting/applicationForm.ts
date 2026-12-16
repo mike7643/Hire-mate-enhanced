@@ -10,6 +10,7 @@ export const DEFAULT_APPLICATION_FORM: ApplicationFormSpec = {
     { kind: 'PROJECT', enabled: true, required: false, skills: true },
     { kind: 'EDUCATION', enabled: false, required: false, skills: false },
     { kind: 'ACTIVITY', enabled: true, required: false, skills: false },
+    { kind: 'AWARD', enabled: true, required: false, skills: false },
     { kind: 'CERTIFICATE', enabled: true, required: false, skills: false },
     { kind: 'LANGUAGE', enabled: true, required: false, skills: false },
   ],
@@ -25,6 +26,7 @@ export const SECTION_LABELS: Record<SectionKind, string> = {
   PROJECT: '프로젝트',
   EDUCATION: '학력',
   ACTIVITY: '교육, 활동',
+  AWARD: '수상',
   CERTIFICATE: '자격',
   LANGUAGE: '어학',
 }

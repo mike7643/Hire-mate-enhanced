@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from hiremate_ai.agents.intake.slots import apply_ops, cards
 from hiremate_ai.agents.intake.types import (
     Activity,
+    Award,
     Career,
     Certificate,
     Education,
@@ -34,6 +35,7 @@ _CARD_OPS: dict[str, Callable[[dict[str, Any]], IntakeOp]] = {
     "projects": lambda card: IntakeOp(op="addCard", project=Project.model_validate(card)),
     "education": lambda card: IntakeOp(op="addCard", education=Education.model_validate(card)),
     "activities": lambda card: IntakeOp(op="addCard", activity=Activity.model_validate(card)),
+    "awards": lambda card: IntakeOp(op="addCard", award=Award.model_validate(card)),
     "certificates": lambda card: IntakeOp(op="addCard", certificate=Certificate.model_validate(card)),
     "languages": lambda card: IntakeOp(op="addCard", language=Language.model_validate(card)),
 }
@@ -158,7 +160,7 @@ def _step(before: _State, op: IntakeOp, after: _State) -> Step:
         case "addCard":
             card_id = next(
                 model.id
-                for model in (op.career, op.project, op.education, op.activity, op.certificate, op.language)
+                for model in (op.career, op.project, op.education, op.activity, op.award, op.certificate, op.language)
                 if model
             )
             return Step(place=["card", card_id], after=after.look(["card", card_id]), inverse=[_remove(card_id)])

@@ -12,6 +12,7 @@ import {
   type FileField,
   type FileKind,
   type IntakeSlots,
+  type PageDocument,
   type SlotKey,
   type StructuredValues,
 } from '@/features/apply/structured'
@@ -59,6 +60,7 @@ export type IntakeOp = {
   project?: SlotCards['projects'] | null
   education?: SlotCards['education'] | null
   activity?: SlotCards['activities'] | null
+  award?: SlotCards['awards'] | null
   certificate?: SlotCards['certificates'] | null
   language?: SlotCards['languages'] | null
 }
@@ -126,6 +128,7 @@ const KEYS = [
   'projects',
   'education',
   'activities',
+  'awards',
   'certificates',
   'languages',
 ] as const
@@ -134,6 +137,7 @@ const KINDS: Record<SlotKey, SectionKind> = {
   projects: 'PROJECT',
   education: 'EDUCATION',
   activities: 'ACTIVITY',
+  awards: 'AWARD',
   certificates: 'CERTIFICATE',
   languages: 'LANGUAGE',
 }
@@ -142,6 +146,7 @@ const FIELDS: Record<SlotKey, string[]> = {
   projects: ['name', 'where', 'start', 'end'],
   education: ['school', 'major', 'degree', 'start', 'end'],
   activities: ['name', 'where', 'start', 'end'],
+  awards: ['name', 'where', 'date'],
   certificates: ['name', 'date'],
   languages: ['name', 'score', 'date'],
 }
@@ -150,6 +155,7 @@ const NAMES: Record<SlotKey, string> = {
   projects: 'name',
   education: 'school',
   activities: 'name',
+  awards: 'name',
   certificates: 'name',
   languages: 'name',
 }
@@ -299,6 +305,7 @@ export function applyOps(
           ['projects', op.project],
           ['education', op.education],
           ['activities', op.activity],
+          ['awards', op.award],
           ['certificates', op.certificate],
           ['languages', op.language],
         ] as const
@@ -346,7 +353,7 @@ export function applyOps(
         break
       }
       case 'setCurrent':
-        if (key === 'certificates' || key === 'languages' || op.current == null) break
+        if (card.current === undefined || op.current == null) break
         card.current = op.current
         if (op.current) card.end = ''
         changed.push(`${card.id}.period`)
@@ -565,10 +572,11 @@ export function useIntake(
   }
 }
 
-/** 파일 읽기 결과 칸으로 폼의 다섯 칸을 바꾼다 */
+/** 파일 읽기 결과로 폼의 칸과 쪽 문서를 모두 바꾼다 */
 export function replaceSlots(form: UseFormReturn<StructuredValues>, slots: IntakeSlots) {
   const values = fromSlots(slots)
   for (const key of KEYS) form.setValue(key, values[key], { shouldDirty: true })
+  form.setValue('documents', slots.documents ?? [], { shouldDirty: true })
 }
 
 /** 출처 글. 예: 이력서 1쪽, 포트폴리오 3–5쪽, 대화 */
@@ -586,6 +594,26 @@ export function sourceLabel(source: CardSource | null): string {
         ? `${pages[0]}–${pages.at(-1)}`
         : pages.join(', ')
   return `${label} ${text}쪽`
+}
+
+/** 그 파일을 옮긴 쪽 문서를 지운다 */
+export function dropDocument(form: UseFormReturn<StructuredValues>, kind: FileKind) {
+  const documents = form.getValues('documents')
+  if (!documents.some((document) => document.type === kind)) return
+  form.setValue(
+    'documents',
+    documents.filter((document) => document.type !== kind),
+    { shouldDirty: true },
+  )
+}
+
+/** 아직 없는 쪽 문서만 더한다. 이미 있는 문서는 지원자가 고쳤을 수 있어 그대로 둔다 */
+export function addDocuments(form: UseFormReturn<StructuredValues>, added: PageDocument[]) {
+  const documents = form.getValues('documents')
+  const missing = added.filter((item) => !documents.some(({ type }) => type === item.type))
+  if (missing.length > 0) {
+    form.setValue('documents', [...documents, ...missing], { shouldDirty: true })
+  }
 }
 
 /** 그 파일에서 온 카드를 지운다. 대화나 직접 입력으로 만든 카드는 둔다 */

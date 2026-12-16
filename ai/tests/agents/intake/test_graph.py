@@ -166,7 +166,7 @@ class Chat:
             texts=self.texts,
         )
         result = await self.sessions.turn(self.llm, request, self.statuses.append)
-        applied = apply_ops(self.slots, self.answers, result.ops, FORM)
+        applied = apply_ops(self.slots, self.answers, result.ops, self.posting.form)
         assert applied.ops == result.ops, "화면에 적용할 수 없는 변경을 냈다"
         self.slots, self.answers = applied.slots, applied.answers
         assert not self.llm._responses, "쓰지 않은 모델 응답이 남았다"
@@ -211,7 +211,8 @@ async def test_start_reports_the_files_and_asks_the_first_doubt() -> None:
     result = await Chat().start(OWNER, MISSING, documents=DOCUMENTS)
 
     assert result.reply == (
-        "이력서 2쪽과 포트폴리오 8쪽을 읽고 왼쪽처럼 정리했어요. 읽기 애매한 곳이 2군데 있어서 하나씩 여쭤볼게요."
+        "이력서 2쪽과 포트폴리오 8쪽을 읽고 왼쪽처럼 정리했어요. 포트폴리오 내용은 쪽마다 문서로 옮겼어요. "
+        "그림 설명은 AI가 썼으니 원본 쪽과 견줘 꼭 확인해 주세요. 읽기 애매한 곳이 2군데 있어서 하나씩 여쭤볼게요."
     )
     assert result.question is not None
     assert (result.question.id, result.question.index, result.question.total) == ("d1", 1, 2)
@@ -500,6 +501,36 @@ async def test_fill_adds_an_activity_card_from_the_message() -> None:
         "2025.06",
     )
     assert [line.text for line in op.activity.lines] == ["주문 API를 만들었어요"]
+
+
+async def add_award(*, enabled: bool) -> Chat:
+    sections = [section for section in FORM.sections if section.kind != "AWARD"]
+    sections.append(FormSection(kind="AWARD", enabled=enabled, required=False, skills=False))
+    chat = Chat(posting=POSTING.model_copy(update={"form": FORM.model_copy(update={"sections": sections})}))
+    await chat.start()
+    await chat.say(
+        "2024년 5월에 가상 협회의 가상 해커톤 대상을 받았어요",
+        call("add", section="AWARD", name="가상 해커톤 대상", label="가상 협회", period="2024년 5월"),
+        DONE,
+    )
+    return chat
+
+
+async def test_award_goes_in_with_its_date() -> None:
+    chat = await add_award(enabled=True)
+
+    assert [(card.name, card.where, card.date) for card in chat.slots.awards] == [
+        ("가상 해커톤 대상", "가상 협회", "2024.05")
+    ]
+    assert chat.slots.activities == SLOTS.activities
+
+
+async def test_award_goes_to_activities_when_the_posting_has_no_award_slot() -> None:
+    chat = await add_award(enabled=False)
+
+    assert chat.slots.awards == []
+    card = chat.slots.activities[-1]
+    assert (card.name, card.where, card.start, card.end) == ("가상 해커톤 대상", "가상 협회", "2024.05", "2024.05")
 
 
 EXAM_SLOTS = SLOTS.model_copy(

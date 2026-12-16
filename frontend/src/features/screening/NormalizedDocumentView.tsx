@@ -1,6 +1,7 @@
-import { Code2, ImageIcon } from 'lucide-react'
+import { Code2, ImageIcon, Sparkles } from 'lucide-react'
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 
+import { numbered } from '@/features/apply/pageMarkdown'
 import {
   codeBlocks,
   codeLabel,
@@ -14,6 +15,7 @@ import {
   type TableBlock,
 } from '@/features/screening/normalized'
 import { locate } from '@/features/screening/evidence'
+import { cn } from '@/lib/utils'
 
 type View = {
   spans: Map<SlotKey, Span[]>
@@ -34,6 +36,7 @@ const ViewContext = createContext<View>({
 /**
  * 정제 문서(서류 원문)를 그대로 그린다. 맨 위 주제(구역)는 칸으로 나누고, 문단 · 목록 · 표는 각각 문단 · 글머리표 · 표로
  * 보인다. 글은 JSON에 있는 그대로 쓰고 고치거나 빼지 않는다 (모델을 다시 부르지 않는다). 쪽이 바뀌는 곳에 쪽 번호를 단다.
+ * AI가 쓰고 지원자가 확인한 그림 설명은 그림이 있던 자리에 상자로 보인다.
  * 코드는 그리지 않고 어떤 코드인지만 알리고, 그림 · 차트는 자료 이름만 알린다 (둘 다 원본 PDF에 있다).
  * spans를 주면 근거 자리에 밑줄을 긋고, 밑줄 안의 지표(metric)는 굵게 한다.
  */
@@ -139,6 +142,23 @@ function BlockView({ block }: { block: Block }) {
           </Notice>
         )
       }
+      const figure = FIGURE.exec(block.text)
+      if (figure) {
+        return (
+          <figure
+            aria-label="그림 설명"
+            className="space-y-1 rounded-md border border-ai/20 bg-ai-soft/60 px-3 py-2"
+          >
+            <figcaption className="flex items-center gap-1 text-xs font-medium text-ai">
+              <Sparkles aria-hidden className="size-3" />
+              {figure[1]} 그림 설명 (AI가 쓴 글)
+            </figcaption>
+            <p>
+              <Text slotKey={slot.text(block.id)} text={block.text} from={figure[0].length} />
+            </p>
+          </figure>
+        )
+      }
       return (
         <p className="whitespace-pre-wrap">
           <Text slotKey={slot.text(block.id)} text={block.text} />
@@ -159,6 +179,9 @@ function BlockView({ block }: { block: Block }) {
       return null
   }
 }
+
+/** 그림 설명 문단의 앞말 (backend PageMarkdown). 상자 머리에 옮겨 적고 본문에서는 뺀다 */
+const FIGURE = /^\[(\S+ \d+쪽) 그림 설명\] /
 
 const MARK =
   'rounded-sm bg-ai/10 text-inherit underline decoration-ai decoration-2 underline-offset-4'
@@ -183,7 +206,7 @@ function Items({ items }: { items: ListItem[] }) {
   return (
     <ul className="list-disc space-y-0.5 pl-5 marker:text-muted-foreground">
       {items.map((item) => (
-        <li key={item.id} className="whitespace-pre-wrap">
+        <li key={item.id} className={cn('whitespace-pre-wrap', numbered(item.text) && 'list-none')}>
           <Text slotKey={slot.text(item.id)} text={item.text} />
           {item.items.length > 0 && <Items items={item.items} />}
         </li>
@@ -230,18 +253,18 @@ function Table({ block }: { block: TableBlock }) {
   )
 }
 
-/** 칸 하나의 글. 근거 자리에 밑줄을 긋는다 */
-function Text({ slotKey, text }: { slotKey: SlotKey; text: string }) {
+/** 칸 하나의 글. 근거 자리에 밑줄을 긋는다. from을 주면 그 앞의 글자는 보이지 않는다 */
+function Text({ slotKey, text, from = 0 }: { slotKey: SlotKey; text: string; from?: number }) {
   const { spans, metric } = useContext(ViewContext)
-  const marks = spans.get(slotKey)
-  if (!marks || marks.length === 0) return text
+  const marks = (spans.get(slotKey) ?? []).filter((span) => span.end > from)
+  if (marks.length === 0) return text.slice(from)
   const parts: ReactNode[] = []
-  let cursor = 0
+  let cursor = from
   for (const span of marks) {
     if (span.start > cursor) parts.push(text.slice(cursor, span.start))
     parts.push(
       <mark key={span.start} className={MARK}>
-        {bold(text.slice(span.start, span.end), metric)}
+        {bold(text.slice(Math.max(span.start, from), span.end), metric)}
       </mark>,
     )
     cursor = span.end

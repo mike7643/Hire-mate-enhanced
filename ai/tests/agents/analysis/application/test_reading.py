@@ -1,7 +1,9 @@
 """서류 읽기: 서류마다 한 번 물어 사실 추출과 그 서류의 정리를 함께 받고, 잘리면 나눠 다시 묻는지 본다."""
 
+from typing import Literal
 from uuid import uuid4
 
+import pytest
 from application_context import card_applicant
 
 from hiremate_ai.agents.analysis.application.ask import ATTEMPTS
@@ -20,7 +22,7 @@ from hiremate_ai.agents.analysis.application.reading import (
     read_documents,
     reading_type,
 )
-from hiremate_ai.contract import ApplicantDocument, DocumentType
+from hiremate_ai.contract import ApplicantDocument, ContentDocument, ContentPage, DocumentType
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE
 
@@ -149,3 +151,21 @@ async def test_portfolio_only_content() -> None:
     [reading], _ = await read_documents(FakeLlm(), [portfolio], 1, content=content)
 
     assert reading.extracted.facts and reading.digest is not None
+
+
+@pytest.mark.parametrize("kind", [DocumentType.PORTFOLIO, DocumentType.EXPERIENCE])
+async def test_page_documents_are_read_by_the_model(
+    kind: Literal[DocumentType.PORTFOLIO, DocumentType.EXPERIENCE],
+) -> None:
+    applicant = card_applicant()
+    assert applicant.content is not None
+    pages = [ContentPage(number=1, text="## 정산 배치")]
+    content = applicant.content.model_copy(update={"documents": [ContentDocument(type=kind.value, pages=pages)]})
+    [portfolio] = [document for document in applicant.documents if document.type == DocumentType.PORTFOLIO]
+    llm = FakeLlm(PortfolioReading(facts=[FACT]))
+
+    [reading], [answer] = await read_documents(llm, [portfolio.model_copy(update={"type": kind})], 1, content=content)
+
+    assert [call.output for call in llm.calls] == [PortfolioReading]
+    assert [fact.statement for fact in reading.extracted.facts] == [FACT.statement]
+    assert answer is not None
