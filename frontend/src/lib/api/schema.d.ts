@@ -2620,7 +2620,7 @@ export interface components {
         };
         RequiredDocument: {
             /** @enum {string} */
-            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             label: string;
             format: string;
             required: boolean;
@@ -3196,7 +3196,7 @@ export interface components {
         };
         CardSource: {
             /** @enum {string} */
-            kind: "RESUME" | "PORTFOLIO" | "CHAT";
+            kind: "RESUME" | "PORTFOLIO" | "EXPERIENCE" | "CHAT";
             pages: number[];
         };
         Career: {
@@ -3338,7 +3338,7 @@ export interface components {
         };
         Found: {
             /** @enum {string} */
-            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             names: string[];
         };
         SchoolCheck: {
@@ -3378,7 +3378,7 @@ export interface components {
         };
         SubmittedFile: {
             /** @enum {string} */
-            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             fileName: string;
         };
         SignInRequest: {
@@ -3599,6 +3599,7 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
+            number: boolean;
             valueNode: boolean;
             container: boolean;
             missingNode: boolean;
@@ -3618,7 +3619,6 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
-            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -3796,7 +3796,7 @@ export interface components {
         };
         ApplicantDocument: {
             /** @enum {string} */
-            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             /** Format: uuid */
             fileId: string | null;
             fileName: string;
@@ -3826,7 +3826,7 @@ export interface components {
             memo: string;
             schoolMentions: string[];
             schoolCleared: boolean;
-            originalsWithName: ("RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE")[];
+            originalsWithName: ("RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE")[];
             normalized: components["schemas"]["NormalizedDocumentView"][];
         };
         ListItem: {
@@ -3857,7 +3857,7 @@ export interface components {
         };
         NormalizedDocumentView: {
             /** @enum {string} */
-            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             document: components["schemas"]["NormalizedDocument"];
         };
         Paragraph: {
@@ -4003,12 +4003,12 @@ export interface components {
         };
         DocumentDigest: {
             /** @enum {string} */
-            document: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            document: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             sections: components["schemas"]["DigestSection"][];
         };
         Evidence: {
             /** @enum {string} */
-            document: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            document: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             sentence: string;
         };
         Finding: {
@@ -4021,7 +4021,7 @@ export interface components {
         };
         SummarySection: {
             /** @enum {string} */
-            document: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            document: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             title: string;
             summary: string;
             points: string[];
@@ -4087,7 +4087,7 @@ export interface components {
             name: string;
             /** Format: date-time */
             submittedAt: string;
-            documents: ("RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE")[];
+            documents: ("RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE")[];
         };
         PublicPostingView: {
             /** Format: uuid */
@@ -4116,7 +4116,7 @@ export interface components {
         };
         ReadDocument: {
             /** @enum {string} */
-            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             /** Format: int32 */
             pages: number;
             read: boolean;
@@ -4178,8 +4178,8 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            parameterName: string;
             token: string;
+            parameterName: string;
             headerName: string;
         };
         CsrfResponse: {
@@ -6052,6 +6052,8 @@ export interface operations {
                     resume?: string;
                     /** Format: binary */
                     portfolio?: string;
+                    /** Format: binary */
+                    experience?: string;
                 };
             };
         };
@@ -6125,6 +6127,8 @@ export interface operations {
                     /** Format: binary */
                     portfolio?: string;
                     /** Format: binary */
+                    experience?: string;
+                    /** Format: binary */
                     photo?: string;
                 };
             };
@@ -6159,6 +6163,8 @@ export interface operations {
                     coverLetter?: string;
                     /** Format: binary */
                     portfolio?: string;
+                    /** Format: binary */
+                    experience?: string;
                 };
             };
         };
@@ -6217,6 +6223,8 @@ export interface operations {
                     resume?: string;
                     /** Format: binary */
                     portfolio?: string;
+                    /** Format: binary */
+                    experience?: string;
                 };
             };
         };
@@ -7580,7 +7588,7 @@ export interface operations {
             path: {
                 recruitmentId: string;
                 applicationId: string;
-                type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "CERTIFICATE";
+                type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
             };
             cookie?: never;
         };

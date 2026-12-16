@@ -738,6 +738,43 @@ def test_local_profile_keeps_a_reusable_analysis_recipe(monkeypatch: pytest.Monk
     assert recipe["max_tokens"] == 512
 
 
+async def test_local_qwen_sends_reasoning_off_json_schema_and_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=completion('{"text": "포스터 분석"}'))
+
+    local = Settings(_env_file=None, llm_profile="local", local_llm_base_url="http://127.0.0.1:11434/v1")
+    monkeypatch.setattr(client, "settings", local)
+    llm = client.build_llm(RecordingCallLog())
+    assert isinstance(llm, ChatLlm)
+    model = llm._model
+    assert isinstance(model, ChatOpenAI)
+    connection = ChatOpenAI(
+        base_url=local.llm_base_url,
+        api_key=local.llm_api_key,
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    model.root_async_client, model.async_client = connection.root_async_client, connection.async_client
+
+    image = "data:image/jpeg;base64,/9j/test"
+    result = await llm.structured(Summary, agent="posting", system="관찰", user="배치", images=[image])
+
+    assert result.text == "포스터 분석"
+    assert len(requests) == 1
+    sent = requests[0]
+    assert sent["model"] == "qwen3.5:9b-q8_0"
+    assert sent["reasoning_effort"] == "none"
+    assert sent["max_tokens"] == local.llm_max_tokens
+    assert "max_completion_tokens" not in sent
+    assert sent["response_format"]["type"] == "json_schema"
+    assert sent["messages"][1]["content"] == [
+        {"type": "text", "text": "배치"},
+        {"type": "image_url", "image_url": {"url": image}},
+    ]
+
+
 def test_get_llm_limits_openrouter_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "llm_model", "test-model")
     monkeypatch.setattr(settings, "llm_api_key", SecretStr("test"))

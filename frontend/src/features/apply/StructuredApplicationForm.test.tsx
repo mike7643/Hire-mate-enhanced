@@ -582,6 +582,25 @@ describe('올린 파일 읽기와 확인 대화', () => {
     expect(screen.queryByText(/포트폴리오도 읽고 있어요/)).not.toBeInTheDocument()
   })
 
+  it('경험기술서는 선택으로 올려 함께 읽고, AI가 쓴 그림 설명을 확인하라고 알린다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const slots = structuredClone(READ.slots)!
+    slots.careers[0].lines.push({ id: 'l99', text: '[경험기술서 1쪽 그림 설명] 흐름도.' })
+    const { appended } = renderForm(spec(), {
+      reading: [
+        { ...READ, slots, documents: [{ type: 'EXPERIENCE' as const, pages: 1, read: true }] },
+      ],
+    })
+    await toWriting()
+    expect(screen.queryByText(/그림과 차트는 AI가 글로 설명했어요/)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('경험기술서 파일'), { target: { files: [pdf()] } })
+    fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+
+    expect(await screen.findByText(/그림과 차트는 AI가 글로 설명했어요/)).toBeInTheDocument()
+    expect(appended()).toContainEqual(['experience', expect.any(File)])
+  })
+
   it('읽는 동안 칸과 제출을 잠그고, 끝나면 칸을 채운 뒤 질문을 띄운다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { bodies, appended, onSubmitted } = renderForm(spec(), {

@@ -42,12 +42,16 @@ import { SlotMarksContext, useSlotMark } from '@/features/apply/marks'
 import { PhotoField } from '@/features/apply/PhotoField'
 import {
   emptyValues,
+  fileOf,
+  FILES,
   fromContent,
   PASSWORD,
   SLOT_KEYS,
   structuredSchema,
   toContent,
   tooLong,
+  type FileField,
+  type FileKind,
   type IntakeSlots,
   type Originals,
   type StructuredValues,
@@ -72,9 +76,11 @@ const STEP_ONE = [
   'consentPrivacy',
 ] as const
 const STEPS = ['정보 입력과 동의', '지원서 작성', '제출'] as const
-type FileField = 'resume' | 'portfolio'
-const FILE_KINDS = { resume: 'RESUME', portfolio: 'PORTFOLIO' } as const
-type FileKind = (typeof FILE_KINDS)[FileField]
+/** 파일마다 값 하나를 둔 객체 */
+const byField = <T,>(value: (file: (typeof FILES)[number]) => T) =>
+  Object.fromEntries(FILES.map((file) => [file.field, value(file)])) as Record<FileField, T>
+/** AI가 쓴 그림 설명 줄의 표시 (ai 서버 intake.reading.figure_label) */
+const FIGURE_MARK = '쪽 그림 설명]'
 
 /**
  * 대화를 처음 열 때 입력창에 넣어 볼 수 있는 글. 누르면 입력창에 들어가고 보내지는 않는다.
@@ -83,7 +89,7 @@ type FileKind = (typeof FILE_KINDS)[FileField]
 function examples(spec: ApplicationFormSpec, searchable: FileField | null): string[] {
   const on = (kind: SectionKind) =>
     spec.sections.some((section) => section.kind === kind && section.enabled)
-  const file = searchable === 'portfolio' ? '포트폴리오' : '이력서'
+  const file = FILES.find((item) => item.field === searchable)?.label
   return [
     searchable ? `${file}에서 ○○ 부분 다시 찾아 줘` : null,
     on('CAREER') ? '○○에서 2023.03부터 백엔드 개발을 하고 있어요' : null,
@@ -124,10 +130,8 @@ export function StructuredApplicationForm({
   const revise = useReviseApplication(posting.postingId)
   const checkSchools = useSchoolCheck(posting.postingId)
   // 고치는 지원서에 먼저 올린 원본. 새로 고르지 않으면 그대로 남는다
-  const originals: Originals | undefined = revision && {
-    resume: revision.application.files.some((file) => file.type === 'RESUME'),
-    portfolio: revision.application.files.some((file) => file.type === 'PORTFOLIO'),
-  }
+  const originals: Originals | undefined =
+    revision && byField(({ kind }) => revision.application.files.some((file) => file.type === kind))
   const [step, setStep] = useState<1 | 2>(revision ? 2 : 1)
   const started = useRef(false)
   const [found, setFound] = useState<{
@@ -168,9 +172,12 @@ export function StructuredApplicationForm({
   const validate = { shouldValidate: form.formState.isSubmitted }
   const readingNow = fileReading.isPending
   // 아직 읽는 파일 (이력서를 먼저 다 읽었으면 포트폴리오)
-  const rest = (['resume', 'portfolio'] as const)
-    .filter((field) => values[field] && !readSoFar.includes(FILE_KINDS[field]))
-    .map((field) => (field === 'resume' ? '이력서' : '포트폴리오'))
+  const rest = FILES.filter(({ field, kind }) => values[field] && !readSoFar.includes(kind)).map(
+    ({ label }) => label,
+  )
+  const figures = Object.values(SLOT_KEYS).some((key) =>
+    JSON.stringify(values[key] ?? []).includes(FIGURE_MARK),
+  )
   const wide = useMediaQuery('(min-width: 1024px)')
 
   // 고치는 지원서는 바로 2단계로 열어 확인 대화를 시작한다
@@ -219,8 +226,8 @@ export function StructuredApplicationForm({
 
   /** 지금 올린 파일을 함께 읽는다. 끝나면 칸을 채우고(이미 칸이 있으면 묻고) 대화를 새로 연다 */
   const read = () => {
-    const files = { resume: form.getValues('resume'), portfolio: form.getValues('portfolio') }
-    if (!files.resume && !files.portfolio) return
+    const files = byField(({ field }) => form.getValues(field))
+    if (FILES.every(({ field }) => !files[field])) return
     setReadFiles(files)
     setReading(null)
     setReadingKey((key) => key + 1)
@@ -233,7 +240,7 @@ export function StructuredApplicationForm({
         if (!result) return
         setReadSoFar([])
         const { readingId, status: read } = result
-        if (read.status !== 'DONE' || !read.slots) {
+        if (read.status !== 'DONE' || !read.slots || !read.documents.some((item) => item.read)) {
           setReadFiles(null)
           intake.notify(READ_FAILED)
           return
@@ -271,18 +278,16 @@ export function StructuredApplicationForm({
       setReadFiles({ ...readFiles, [field]: null })
     }
     // 고치는 지원서는 새 파일을 빼면 먼저 올린 원본이 남으니 그 원본의 카드는 둔다
-    if (!originals?.[field]) dropFileCards(form, FILE_KINDS[field])
+    if (!originals?.[field]) dropFileCards(form, byField(({ kind }) => kind)[field])
   }
-  const picked = Boolean(values.resume || values.portfolio)
+  const picked = FILES.some(({ field }) => values[field])
   // 파일에서 다시 찾을 수 있는 파일. 읽기가 끝났고 아직 올려 둔 파일이다 (포트폴리오를 먼저 고른다)
   const searchable =
-    (['portfolio', 'resume'] as const).find(
-      (field) => values[field] && reading?.read.includes(FILE_KINDS[field]),
+    (['portfolio', 'experience', 'resume'] as const).find(
+      (field) => values[field] && reading?.read.includes(byField(({ kind }) => kind)[field]),
     ) ?? null
   const alreadyRead =
-    readFiles !== null &&
-    readFiles.resume === (values.resume ?? null) &&
-    readFiles.portfolio === (values.portfolio ?? null)
+    readFiles !== null && FILES.every(({ field }) => readFiles[field] === (values[field] ?? null))
 
   const send = (input: ApplicationInput) => {
     if (revision) {
@@ -291,6 +296,7 @@ export function StructuredApplicationForm({
           content: input.content ?? '',
           resume: input.resume,
           portfolio: input.portfolio,
+          experience: input.experience,
           readingId: input.readingId,
         },
         {
@@ -318,13 +324,14 @@ export function StructuredApplicationForm({
       resume: data.resume,
       coverLetter: null,
       portfolio: data.portfolio,
+      experience: data.experience,
       photo: posting.content.blind ? null : photo,
       content: JSON.stringify(toContent(data, spec, originals)),
       readingId: reading?.id ?? null,
       password: data.password,
     }
     // 학교 이름은 올린 파일에서만 찾는다. 칸에 적은 글은 서버가 가려 저장한다
-    if (!posting.content.blind || (!input.resume && !input.portfolio)) {
+    if (!posting.content.blind || FILES.every(({ field }) => !input[field])) {
       send(input)
       return
     }
@@ -356,7 +363,8 @@ export function StructuredApplicationForm({
 
   const fileProps = (field: FileField) => ({
     value: values[field] ?? null,
-    error: Boolean(errors.resume && !values.resume && !values.portfolio),
+    // 경험기술서는 선택이라 파일 필수 오류를 표시하지 않는다
+    error: Boolean(errors.resume && !values.resume && !values.portfolio && field !== 'experience'),
     onChange: (picked: File | null) => pickFile(field, picked),
     onRemove: () => removeFile(field),
   })
@@ -443,15 +451,16 @@ export function StructuredApplicationForm({
           format="PDF"
           error={Boolean(errors.resume)}
         >
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <span className="text-xs text-muted-foreground">이력서</span>
-              <FilePicker label="이력서" {...fileProps('resume')} />
-            </div>
-            <div className="space-y-1">
-              <span className="text-xs text-muted-foreground">포트폴리오</span>
-              <FilePicker label="포트폴리오" {...fileProps('portfolio')} />
-            </div>
+          <div className="grid grid-cols-3 gap-2">
+            {FILES.map(({ field, label }) => (
+              <div key={field} className="min-w-0 space-y-1">
+                <span className="text-xs text-muted-foreground">
+                  {label}
+                  {field === 'experience' && ' (선택)'}
+                </span>
+                <FilePicker label={label} {...fileProps(field)} />
+              </div>
+            ))}
           </div>
           <ReadButton
             ready={picked && !alreadyRead && !readingNow}
@@ -460,8 +469,8 @@ export function StructuredApplicationForm({
           />
           {revision?.application.files.map((file) => (
             <p key={file.type} className="text-xs text-muted-foreground">
-              제출한 {file.type === 'RESUME' ? '이력서' : '포트폴리오'}: {file.fileName}
-              {values[file.type === 'RESUME' ? 'resume' : 'portfolio'] ? ' → 새 파일로 바꿔요' : ''}
+              제출한 {fileOf(file.type).label}: {file.fileName}
+              {values[fileOf(file.type).field] ? ' → 새 파일로 바꿔요' : ''}
             </p>
           ))}
           <p className="text-xs text-muted-foreground">
@@ -469,6 +478,12 @@ export function StructuredApplicationForm({
               ? '새로 고르고 파일 읽기를 누르면 읽고 원본을 그 파일로 바꿔요. 고르지 않으면 제출한 파일이 그대로 남아요.'
               : '파일을 다 고른 뒤 파일 읽기를 누르면 함께 읽어서 아래 칸을 채워요. 파일은 원본으로 함께 제출돼요.'}
           </p>
+          {figures && (
+            <p className="text-xs text-ai">
+              그림과 차트는 AI가 글로 설명했어요. 줄 앞에 &apos;그림 설명&apos;이라고 적힌 글이
+              맞는지 확인하고 고쳐 주세요. 담당자도 이 글을 읽어요.
+            </p>
+          )}
           {errors.resume?.message && (
             <p className="text-xs text-destructive">{errors.resume.message}</p>
           )}

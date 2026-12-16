@@ -9,7 +9,7 @@ from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
-from hiremate_ai.config import GEMMA_DOCUMENT_MODEL, settings
+from hiremate_ai.config import QWEN_DOCUMENT_MODEL, settings
 from hiremate_ai.db.session import session_factory
 from hiremate_ai.llm.call_log import CallLog, DbCallLog
 from hiremate_ai.llm.chat import ChatLlm, ToolAgent
@@ -93,7 +93,7 @@ def build_document_normalization_llm(call_log: CallLog) -> StructuredLlmClient:
     if settings.llm_profile == "local":
         return OllamaNormalizationLlm(
             httpx.URL(settings.llm_base_url).copy_with(path="/api/chat"),
-            GEMMA_DOCUMENT_MODEL,
+            QWEN_DOCUMENT_MODEL,
             call_log,
             timeout=settings.worker_llm_timeout_seconds,
         )
@@ -156,6 +156,8 @@ def build_llm(call_log: CallLog, *, timeout: float | None = None) -> LlmClient:
         model_name=settings.llm_model,
         method=settings.llm_structured_output,
         agent_max_calls=settings.llm_agent_max_calls,
+        # 쪽 하나를 옮긴 글은 2천 토큰 안팎이다. 같은 글을 되풀이하면 일찍 끊고 그 쪽은 PDF 글로 읽는다
+        structured_max_tokens={"intake.page": 6000},
     )
 
 

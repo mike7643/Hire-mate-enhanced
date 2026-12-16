@@ -15,6 +15,8 @@ export type ApplicationInput = {
   resume: File | null
   coverLetter: File | null
   portfolio: File | null
+  /** 경험기술서. 파일을 받는 공통 칸 지원서에서만 선택으로 올린다 */
+  experience?: File | null
   photo: File | null
   /** 공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 보낸다 */
   content?: string
@@ -48,6 +50,7 @@ export function useSubmitApplication(postingId: string) {
       if (input.resume) form.append('resume', input.resume)
       if (input.coverLetter) form.append('coverLetter', input.coverLetter)
       if (input.portfolio) form.append('portfolio', input.portfolio)
+      if (input.experience) form.append('experience', input.experience)
       if (input.photo) form.append('photo', input.photo)
       if (input.readingId) form.append('readingId', input.readingId)
       return unwrap(
@@ -137,12 +140,15 @@ export function useReviseApplication(postingId: string) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (
-      input: Pick<ApplicationInput, 'resume' | 'portfolio' | 'readingId'> & { content: string },
+      input: Pick<ApplicationInput, 'resume' | 'portfolio' | 'experience' | 'readingId'> & {
+        content: string
+      },
     ) => {
       const form = new FormData()
       form.append('content', input.content)
       if (input.resume) form.append('resume', input.resume)
       if (input.portfolio) form.append('portfolio', input.portfolio)
+      if (input.experience) form.append('experience', input.experience)
       if (input.readingId) form.append('readingId', input.readingId)
       return asMine(
         await unwrap(
@@ -187,11 +193,14 @@ export type SchoolCheck = Schemas['SchoolCheck']
 /** 블라인드 채용 지원서의 학교 이름 확인. 제출 전에 지원자에게 알리고, 제출을 막지는 않는다 */
 export function useSchoolCheck(postingId: string) {
   return useMutation({
-    mutationFn: (input: Pick<ApplicationInput, 'resume' | 'coverLetter' | 'portfolio'>) => {
+    mutationFn: (
+      input: Pick<ApplicationInput, 'resume' | 'coverLetter' | 'portfolio' | 'experience'>,
+    ) => {
       const form = new FormData()
       if (input.resume) form.append('resume', input.resume)
       if (input.coverLetter) form.append('coverLetter', input.coverLetter)
       if (input.portfolio) form.append('portfolio', input.portfolio)
+      if (input.experience) form.append('experience', input.experience)
       return unwrap(
         api.POST('/api/public/postings/{postingId}/applications/school-check', {
           params: { path: { postingId } },
@@ -221,5 +230,6 @@ export const DOCUMENT_LABELS = {
   RESUME: '이력서',
   COVER_LETTER: '자기소개서',
   PORTFOLIO: '포트폴리오',
+  EXPERIENCE: '경험기술서',
   CERTIFICATE: '자격, 어학',
 } as const

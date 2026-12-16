@@ -9,6 +9,6 @@ import java.util.List;
 public record CardSource(Kind kind, List<Integer> pages) {
 
     public enum Kind {
-        RESUME, PORTFOLIO, CHAT
+        RESUME, PORTFOLIO, EXPERIENCE, CHAT
     }
 }

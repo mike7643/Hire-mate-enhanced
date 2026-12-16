@@ -52,7 +52,7 @@ class ApplicationReadingGraceTests {
     }
 
     private static ApplicationReading reading(Instant started) {
-        return new ApplicationReading(UUID.randomUUID(), "resume", 1, null, 0, started);
+        return new ApplicationReading(UUID.randomUUID(), "resume", 1, null, 0, null, 0, started);
     }
 
     private static ApplicationReading finished(Instant started, Instant finished) {

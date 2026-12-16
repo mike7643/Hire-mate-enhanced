@@ -148,7 +148,7 @@ describe('ApplicationFormEditor', () => {
 
     expect(last(onChange).files).toBe('REQUIRED')
     expect(
-      screen.getByText('이력서나 포트폴리오 파일을 하나 이상 올려야 지원할 수 있어요'),
+      screen.getByText(/이력서나 포트폴리오 파일을 하나 이상 올려야 지원할 수 있어요/),
     ).toBeInTheDocument()
   })
 })

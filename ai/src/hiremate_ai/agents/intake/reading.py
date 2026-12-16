@@ -1,12 +1,14 @@
-"""제출 전 파일 읽기: 이력서와 포트폴리오를 읽어 지원서 공통 칸(경력, 프로젝트, 학력, 자격)을 채운다.
+"""제출 전 파일 읽기: 이력서, 포트폴리오, 경험기술서를 읽어 지원서 공통 칸(경력, 프로젝트, 학력, 자격)을 채운다.
 
-문서마다 기존 정제로 블록을 나누고(실패하면 쪽 글의 줄), 블록 번호를 붙여 모델에게 카드를 묻는다.
+쪽마다 이미지를 모델이 읽어 블록으로 나누고(실패한 쪽은 마크다운, 정제, 쪽 글의 줄 순서로 대신한다), 블록 번호를
+붙여 모델에게 카드를 묻는다. 그림 설명은 카드를 만든 뒤 코드가 가장 가까운 줄의 카드에 넣는다.
 모델은 원문 글과 블록 번호만 답하고, 칸 값은 코드가 원문에서 옮긴다. 원문에 없는 이름, 라벨, 기술은 버린다.
-이력서와 포트폴리오의 카드는 합치지 않는다. 카드마다 자기 문서와 쪽을 출처로 둔다.
+파일이 다르면 카드를 합치지 않는다. 카드마다 자기 문서와 쪽을 출처로 둔다.
 """
 
 import logging
 import re
+import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +20,7 @@ from hiremate_ai.agents.guardrails import personal_fact
 from hiremate_ai.agents.intake.dates import Month, marks_current, parse_month, parse_period
 from hiremate_ai.agents.intake.extract import MarkdownReader
 from hiremate_ai.agents.intake.markdown import markdown_blocks
+from hiremate_ai.agents.intake.pages import PageBlock, PageRead, PageReader
 from hiremate_ai.agents.intake.slots import (
     MAX_CARDS,
     MAX_LABEL,
@@ -61,6 +64,9 @@ Normalizer = Callable[[DocumentNormalizationRequest], Awaitable[NormalizedDocume
 CHUNK_CHARS = 16000
 """모델 호출 한 번에 넣는 블록 글의 상한. 넘으면 블록 경계에서 나눠 여러 번 묻는다."""
 
+VISION_SECONDS = 2400
+"""요청 하나에서 쪽 이미지를 읽는 시간의 상한. 넘으면 남은 쪽은 글로만 읽는다. backend는 읽기를 1시간까지 기다린다."""
+
 _BULLET = re.compile(r"^\s*(?:[-–—•·*▪◦○●■□►▶✓✔]|\d{1,2}[.)])\s+")
 _SENTENCE = re.compile(r"(?<=[.!?。])\s+|(?<=다\.)\s*|(?<=요\.)\s*")
 
@@ -72,6 +78,10 @@ class Block:
     pages: tuple[int, ...]
     heading: int | None = None
     """제목 단계(마크다운 # 개수). 제목이 아니거나 모르면 None."""
+    figure: bool = False
+    """모델이 쓴 그림 설명. 카드를 묻는 모델에게는 보이지 않고 코드가 카드에 넣는다."""
+    whole: bool = False
+    """쪽 이미지로 읽어 문장이나 표 한 줄이 온전한 블록. 다른 블록과 잇거나 띄어쓰기를 다듬지 않는다."""
 
 
 @dataclass
@@ -101,6 +111,8 @@ class Read:
     slots: IntakeSlots
     notes: dict[str, Note]
     lines: dict[str, Block]
+    scanned: dict[tuple[FileType, int], str] = field(default_factory=dict)
+    """PDF에 글이 없어 이미지로만 읽은 쪽의 글 (파일, 쪽 번호). 확인 대화가 파일에서 다시 찾을 때 쓴다."""
 
 
 class UnsureLine(BaseModel):
@@ -183,7 +195,7 @@ class Fill(BaseModel):
     languages: list[LanguageFill] = Field(default_factory=list)
 
 
-_SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 지원서 칸을 채우는 도우미다.
+_SYSTEM = f"""너는 지원자가 올린 이력서, 포트폴리오나 경험기술서를 읽어 지원서 칸을 채우는 도우미다.
 문서는 번호가 붙은 블록으로 주어지고, 제목 블록에는 (제목1)처럼 단계가 붙는다. 카드마다 이름과 기간 같은 값은
 원문 글을 그대로 옮기고, 줄(lines)은 블록 번호로 답한다. 줄의 text에서는 띄어쓰기만 바로잡을 수 있다.
 그 밖에는 글을 고쳐 쓰거나 요약하거나 원문에 없는 값을 만들지 않는다.
@@ -199,10 +211,10 @@ _SYSTEM = f"""너는 지원자가 올린 이력서나 포트폴리오를 읽어 
 - languages: 어학 시험만. 점수나 등급은 score에 적는다. 같은 시험을 여러 번 봤으면 점수마다 따로 적는다.
   '영어 회화 가능'처럼 시험 없이 적은 언어 수준은 넣지 않는다.
 - 요청받지 않은 칸의 항목은 비운다. 다른 칸으로 옮기지 않는다.
-- 포트폴리오는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로 쓰인 경우가 많다.
-  주제 하나를 카드 하나로 적고, 주제 제목 블록 번호를 topic_block에 적는다.
+- 포트폴리오와 경험기술서는 문제 해결 단위(주제 제목, 배경, 원인이나 문제, 고려 대안, 작업 내용, 결과)로
+  쓰인 경우가 많다. 주제 하나를 카드 하나로 적고, 주제 제목 블록 번호를 topic_block에 적는다.
 - lines에는 한 일뿐 아니라 배경, 원인이나 문제, 고려 대안, 결과와 수치가 적힌 블록을 원문 순서대로 넣는다.
-  소제목 낱말만 있는 블록과 그림 속 라벨 조각은 넣지 않는다.
+  표의 줄(칸 | 칸)도 한 일이나 결과가 적혀 있으면 넣는다. 소제목 낱말만 있는 블록과 그림 속 라벨 조각은 넣지 않는다.
 - 줄바꿈으로 잘린 한 문장은 이웃한 블록 번호를 함께 적어 한 줄로 만든다. text에는 그 글을 띄어쓰기만 바로잡아 적고,
   낱말을 바꾸거나 더하거나 빼지 않는다.
 - 요청받은 칸만 채운다: {{sections}}.
@@ -236,24 +248,33 @@ async def read_files(
     normalize: Normalizer | None = None,
     on_file: FileRead | None = None,
     markdown: MarkdownReader | None = None,
+    page_reader: PageReader | None = None,
 ) -> Read:
-    """올린 파일을 읽어 칸을 채운다. 글이 없는 문서는 읽지 않은 것으로 둔다.
+    """올린 파일을 읽어 칸을 채운다. 글을 얻지 못한 문서는 읽지 않은 것으로 둔다.
 
     파일이 여럿이면 마지막 파일 전까지 한 파일을 다 읽을 때마다 지금까지 채운 칸을 on_file로 알린다.
-    markdown이 있고 파일에 PDF 원본이 있으면 정제 대신 그 마크다운으로 블록을 만든다.
+    page_reader가 있고 파일에 PDF 원본이 있으면 쪽 이미지를 읽어 블록을 만든다. 읽지 못한 쪽은 글로 읽는다.
+    markdown이 있고 파일에 PDF 원본이 있으면 정제 대신 그 마크다운으로 글을 읽는다.
     """
     builder = _Builder(request.form, request.blind)
     documents: list[ReadDocument] = []
+    scanned: dict[tuple[FileType, int], str] = {}
+    deadline = time.monotonic() + VISION_SECONDS
     for index, file in enumerate(request.documents):
         if index > 0 and on_file is not None:
             await on_file(list(documents), builder.slots())
-        blocks = await _blocks(request, file, normalize, markdown)
+        blocks = await _blocks(request, file, normalize, markdown, page_reader, deadline)
         documents.append(ReadDocument(type=file.type, pages=len(file.pages), read=bool(blocks)))
         if not blocks:
             continue
-        text = "\n".join(block.text for block in blocks)
-        builder.document = {block.number: block for block in blocks}
-        for chunk in _chunks(blocks):
+        written = [block for block in blocks if not block.figure]
+        for page in file.pages:
+            if not page.text.strip():
+                seen = "\n".join(block.text for block in written if page.number in block.pages)
+                scanned |= {(file.type, page.number): seen} if seen else {}
+        text = "\n".join(block.text for block in written)
+        builder.document = {block.number: block for block in written}
+        for chunk in _chunks(written):
             fill = await llm.structured(
                 Fill,
                 agent="intake.read",
@@ -266,7 +287,9 @@ async def read_files(
                 ),
             )
             builder.add(file.type, fill, {block.number: block for block in chunk}, text)
-    return Read(documents, builder.slots(), builder.notes, builder.line_blocks)
+        builder.add_left_out(file.type, written)
+        builder.add_figures(file.type, [block for block in blocks if block.figure])
+    return Read(documents, builder.slots(), builder.notes, builder.line_blocks, scanned)
 
 
 def _sections(form: FormSpec) -> str:
@@ -278,8 +301,60 @@ def _sections(form: FormSpec) -> str:
 
 
 async def _blocks(
-    request: IntakeReadRequest, file: IntakeFile, normalize: Normalizer | None, markdown: MarkdownReader | None = None
+    request: IntakeReadRequest,
+    file: IntakeFile,
+    normalize: Normalizer | None,
+    markdown: MarkdownReader | None,
+    page_reader: PageReader | None,
+    deadline: float,
 ) -> list[Block]:
+    """파일의 블록. 이미지로 읽은 쪽은 그 블록을, 읽지 못하거나 글을 빠뜨린 쪽은 글로 읽은 블록을 쓴다."""
+    seen = await _seen_pages(file, page_reader, deadline) if page_reader is not None else {}
+    if not seen:
+        return await _text_blocks(request, file, normalize, markdown)
+    missing = any(page.number not in seen or not seen[page.number].complete for page in file.pages)
+    spare = await _text_blocks(request, file, normalize, markdown) if missing else []
+    blocks: list[Block] = []
+
+    def put(item: Block | PageBlock, pages: tuple[int, ...]) -> None:
+        whole = isinstance(item, PageBlock)
+        blocks.append(Block(len(blocks) + 1, item.text, pages, item.heading, item.figure, whole))
+
+    for page in file.pages:
+        read = seen.get(page.number)
+        if read is None or not read.complete:
+            for block in spare:
+                if min(block.pages) == page.number:
+                    put(block, block.pages)
+        for found in read.blocks if read is not None else []:
+            if read is not None and (read.complete or found.figure):
+                put(found, (page.number,))
+    return blocks
+
+
+async def _seen_pages(file: IntakeFile, page_reader: PageReader, deadline: float) -> dict[int, PageRead]:
+    """이미지로 읽은 쪽. 실패한 쪽과 시간이 모자라 읽지 못한 쪽은 빠진다."""
+    seen: dict[int, PageRead] = {}
+    for page in file.pages if file.content else []:
+        if time.monotonic() > deadline:
+            logger.warning("지원자 파일의 쪽 이미지를 읽을 시간이 지났다 type=%s page=%d", file.type, page.number)
+            break
+        try:
+            seen[page.number] = await page_reader(file.content or b"", page.number, page.text)
+        except Exception as error:  # 그 쪽만 글로 읽는다
+            logger.warning(
+                "지원자 파일의 쪽 이미지를 읽지 못했다 type=%s page=%d reason=%s",
+                file.type,
+                page.number,
+                type(error).__name__,
+            )
+    return seen
+
+
+async def _text_blocks(
+    request: IntakeReadRequest, file: IntakeFile, normalize: Normalizer | None, markdown: MarkdownReader | None
+) -> list[Block]:
+    """PDF에 들어 있는 글로 만든 블록. 글이 없으면 비어 있다."""
     if not any(page.text.strip() for page in file.pages):
         return []
     if markdown is not None and file.content:
@@ -363,27 +438,39 @@ def _chunks(blocks: list[Block]) -> Iterator[list[Block]]:
         yield chunk
 
 
-def split_line(text: str) -> list[str]:
-    """한 일 줄의 글머리표를 떼고, 300자를 넘으면 문장 단위로 나눈다. 한 문장이 넘으면 300자에서 자른다."""
+FIGURE_MARK = "쪽 그림 설명]"
+
+
+def figure_label(document: FileType, page: int) -> str:
+    """그림 설명 줄 앞의 표시. backend 계약에는 없고 글에만 있다. 화면이 이 모양으로 그림 설명을 알아본다."""
+    return f"[{FILE_LABELS[document]} {page}{FIGURE_MARK}"
+
+
+def split_line(text: str, limit: int = MAX_LINE) -> list[str]:
+    """한 일 줄의 글머리표를 떼고, limit(300자)를 넘으면 문장 단위로 나눈다. 한 문장이 넘으면 limit에서 자른다."""
     text = _BULLET.sub("", " ".join(text.split()))
-    if len(text) <= MAX_LINE:
+    if len(text) <= limit:
         return [text] if text else []
     parts: list[str] = []
     current = ""
     for sentence in (part.strip() for part in _SENTENCE.split(text) if part.strip()):
-        while len(sentence) > MAX_LINE:
+        while len(sentence) > limit:
             if current:
                 parts.append(current)
                 current = ""
-            parts.append(sentence[:MAX_LINE])
-            sentence = sentence[MAX_LINE:].strip()
-        if current and len(current) + 1 + len(sentence) > MAX_LINE:
+            parts.append(sentence[:limit])
+            sentence = sentence[limit:].strip()
+        if current and len(current) + 1 + len(sentence) > limit:
             parts.append(current)
             current = ""
         current = f"{current} {sentence}".strip()
     if current:
         parts.append(current)
     return parts
+
+
+_Placed = tuple[int, dict[str, Any], int]
+"""카드에 들어간 줄: (블록 번호, 카드, 카드 안의 줄 자리)."""
 
 
 class _Builder:
@@ -424,6 +511,104 @@ class _Builder:
                 self._certificate(document, certificate, blocks, text)
         for language in fill.languages:
             self._language(document, language, blocks, text)
+
+    def add_left_out(self, document: FileType, blocks: list[Block]) -> None:
+        """모델이 빠뜨린 줄을 넣는다. 앞뒤 줄이 같은 카드의 것인 온전한 블록만 그 사이에 넣는다."""
+        used = {block.number for block in self._members(document)}
+        for block in blocks:
+            if (
+                not block.whole
+                or block.heading is not None
+                or block.number in used
+                or compact(block.text) in _SUBHEADINGS
+                or _label_only(block.text)
+                or personal_fact(block.text, blind=self._blind)
+            ):
+                continue
+            before, after = self._neighbors(document, block.number)
+            if before is None or after is None or before[1] is not after[1]:
+                continue
+            card, at = before[1], before[2] + 1
+            lines: list[dict[str, str]] = card["lines"]
+            for part in split_line(block.text):
+                if len(lines) >= MAX_LINES:
+                    break
+                self._line_count += 1
+                line_id = f"l{self._line_count}"
+                lines.insert(at, {"id": line_id, "text": part})
+                at += 1
+                self.line_blocks[line_id] = block
+                self._line_members[line_id] = (block,)
+            self._pages(card, [block.number], {block.number: block})
+
+    def _members(self, document: FileType) -> list[Block]:
+        """그 문서의 카드 줄에 쓰인 블록."""
+        return [
+            block
+            for cards in self._cards.values()
+            for card in cards
+            if card["source"]["kind"] == document
+            for line in card.get("lines", [])
+            for block in self._line_members[line["id"]]
+        ]
+
+    def add_figures(self, document: FileType, figures: list[Block]) -> None:
+        """그림 설명을 가장 가까운 줄의 카드에 줄로 넣는다. 그 문서에서 줄이 있는 카드가 없으면 버린다.
+
+        앞 줄의 카드에 넣되, 앞 줄과 그림 사이에 제목이 있으면 새 주제의 그림이므로 다음 제목 전에 나오는 뒤 줄의
+        카드에 넣는다. 설명마다 '[포트폴리오 1쪽 그림 설명]'을 붙여 원문과 구분한다.
+        """
+        for figure in figures:
+            place = self._figure_place(document, figure)
+            if place is None:
+                logger.info("그림 설명을 넣을 카드가 없다 type=%s page=%s", document, figure.pages)
+                continue
+            card, at = place
+            label = figure_label(document, figure.pages[0])
+            lines: list[dict[str, str]] = card["lines"]
+            for part in split_line(figure.text, MAX_LINE - len(label) - 1):
+                if len(lines) >= MAX_LINES:
+                    break
+                if personal_fact(part, blind=self._blind):
+                    continue
+                self._line_count += 1
+                line_id = f"l{self._line_count}"
+                lines.insert(at, {"id": line_id, "text": f"{label} {part}"})
+                at += 1
+                self.line_blocks[line_id] = figure
+                self._line_members[line_id] = (figure,)
+            self._pages(card, [figure.number], {figure.number: figure})
+
+    def _figure_place(self, document: FileType, figure: Block) -> tuple[dict[str, Any], int] | None:
+        """그림 설명을 넣을 카드와 줄 자리."""
+        before, after = self._neighbors(document, figure.number)
+        headings = [number for number, block in self.document.items() if block.heading is not None]
+        if after is not None and (
+            before is None
+            or (
+                any(before[0] < number < figure.number for number in headings)
+                and not any(figure.number < number < after[0] for number in headings)
+            )
+        ):
+            return after[1], after[2]
+        return (before[1], before[2] + 1) if before is not None else None
+
+    def _neighbors(self, document: FileType, number: int) -> tuple[_Placed | None, _Placed | None]:
+        """number 블록의 바로 앞 줄과 바로 뒤 줄."""
+        placed = [
+            (block.number, card, index)
+            for key in ("projects", "careers", "activities")
+            for card in self._cards[key]
+            if card["source"]["kind"] == document
+            for index, line in enumerate(card.get("lines", []))
+            if (block := self.line_blocks[line["id"]])
+        ]
+        # 같은 블록이 여러 줄로 나뉘면 앞에서는 마지막 줄 뒤, 뒤에서는 첫 줄 앞에 넣는다. 칸이 겹치면 프로젝트가 먼저다
+        before = max((item for item in placed if item[0] < number), key=lambda item: item[0], default=None)
+        after = min((item for item in placed if item[0] > number), key=lambda item: item[0], default=None)
+        if before is not None:
+            before = [item for item in placed if item[0] == before[0] and item[1] is before[1]][-1]
+        return before, after
 
     def _value(self, value: str | None, text: str, limit: int) -> str | None:
         clean = " ".join((value or "").split())
@@ -505,8 +690,11 @@ class _Builder:
                 found = [blocks[number] for number in group if number in blocks]
                 if len(found) != len(group):
                     continue
-                if len(found) > 1 and any((key, document, block.number) in self._used_lines for block in found):
-                    # 이은 줄의 일부를 이미 다른 줄이 가져갔으면 블록마다 따로 다룬다(다듬은 글은 버린다)
+                if any(block.whole for block in found) or (
+                    len(found) > 1 and any((key, document, block.number) in self._used_lines for block in found)
+                ):
+                    # 온전한 블록이거나 이은 줄의 일부를 이미 다른 줄이 가져갔으면 블록마다 따로 다룬다
+                    # (다듬은 글은 버린다)
                     for block in found:
                         self._line(key, document, card, [block], None)
                     continue

@@ -9,6 +9,11 @@
       "type": "PORTFOLIO",
       "pages": 8,
       "read": true
+    },
+    {
+      "type": "EXPERIENCE",
+      "pages": 3,
+      "read": true
     }
   ],
   "slots": {
@@ -47,6 +52,10 @@
           {
             "id": "l2",
             "text": "정산 배치를 Kafka 기반 처리 구조로 바꿨습니다."
+          },
+          {
+            "id": "l9",
+            "text": "[포트폴리오 3쪽 그림 설명] 주문 서버에서 Kafka를 거쳐 정산 서버로 화살표가 이어지는 구성도."
           }
         ],
         "skills": [

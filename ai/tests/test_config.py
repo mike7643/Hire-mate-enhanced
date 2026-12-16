@@ -11,14 +11,14 @@ def test_openai_profile_selects_api_settings_without_overwriting_local_settings(
         _env_file=None,
         llm_profile="openai",
         openai_api_key=SecretStr("example-key"),
-        local_llm_model="gemma4:e4b",
+        local_llm_model="qwen3.5:9b-q4_K_M",
         llm_base_url="http://host.docker.internal:11434/v1",
         poster_local_release_ollama=True,
     )
     assert config.llm_model == "gpt-6-luna"
     assert config.llm_base_url == "https://api.openai.com/v1"
     assert config.llm_api_key.get_secret_value() == "example-key"
-    assert config.local_llm_model == "gemma4:e4b"
+    assert config.local_llm_model == "qwen3.5:9b-q4_K_M"
     assert config.llm_temperature is None
     assert config.llm_reasoning_effort == "none"
     assert config.llm_structured_output == "function_calling"
@@ -32,7 +32,7 @@ def test_local_profile_preserves_openai_key_but_does_not_use_it() -> None:
         local_llm_base_url="http://host.docker.internal:11434/v1",
         openai_api_key=SecretStr("example-key"),
     )
-    assert config.llm_model == "gemma4:26b-a4b-it-qat"
+    assert config.llm_model == "qwen3.5:9b-q8_0"
     assert config.llm_base_url == "http://host.docker.internal:11434/v1"
     assert config.llm_api_key.get_secret_value() == "ollama"
     assert config.openai_api_key.get_secret_value() == "example-key"
@@ -49,15 +49,15 @@ def test_local_profile_keeps_a_chosen_reasoning_effort() -> None:
     assert Settings(_env_file=None, llm_profile="local", llm_reasoning_effort="low").llm_reasoning_effort == "low"
 
 
-def test_local_profile_rejects_non_gemma_model() -> None:
-    with pytest.raises(ValidationError, match="LOCAL_LLM_MODEL.*Gemma 4"):
-        Settings(_env_file=None, llm_profile="local", local_llm_model="qwen3.5:9b-q4_K_M")
+def test_local_profile_rejects_non_qwen_model() -> None:
+    with pytest.raises(ValidationError, match="LOCAL_LLM_MODEL.*Qwen 3.5"):
+        Settings(_env_file=None, llm_profile="local", local_llm_model="gemma4:26b-a4b-it-qat")
 
 
 @pytest.mark.parametrize(
     "url", ["https://model.example/v1", "http://user@localhost:11434/v1", "http://ollama/api/chat"]
 )
-def test_local_profile_does_not_point_gemma_at_an_external_or_incompatible_url(url: str) -> None:
+def test_local_profile_does_not_point_qwen_at_an_external_or_incompatible_url(url: str) -> None:
     with pytest.raises(ValidationError, match="LOCAL_LLM_BASE_URL.*Ollama"):
         Settings(_env_file=None, llm_profile="local", local_llm_base_url=url)
 

@@ -36,7 +36,8 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     static final int MAX_ACTIVITIES = 20;
     static final int MAX_CERTIFICATES = 30;
     static final int MAX_LANGUAGES = 10;
-    static final int MAX_LINES = 20;
+    /** 한 일과 그림 설명을 합친 줄 수 */
+    static final int MAX_LINES = 40;
     static final int MAX_LINE = 300;
     static final int MAX_SKILLS = 20;
     static final int MAX_SKILL = 50;
@@ -53,7 +54,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
 
     /**
      * where는 프로젝트를 한 곳(회사, 학교, 개인 등), team은 적혀 있으면 인원이다.
-     * 이력서에서 읽은 프로젝트(출처 RESUME)는 이력서 서류에, 나머지는 포트폴리오 서류에 그린다.
+     * 이력서, 경험기술서에서 읽은 프로젝트는 그 서류에, 나머지는 포트폴리오 서류에 그린다.
      */
     public record Project(String name, String where, String start, String end, String team, List<String> lines,
             List<String> skills, CardSource source) {
@@ -82,9 +83,9 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
     /**
      * 공고 구성에 맞는지 보고 앞뒤 공백과 빈 줄을 정리한 지원서. 답은 구성의 문항 순서로, 문항 글을 붙여 둔다.
      * 어기면 INVALID_INPUT이다: 꺼진 칸의 값, 비운 필수 칸, 구성에 없거나 빠진 문항, 길이 초과, 기간 형식, 끝이 시작보다 앞선 기간,
-     * 함께 올리지 않은 파일이나 그 파일에 없는 쪽을 가리키는 출처. resumePages, portfolioPages는 올린 파일의 쪽 수이고 0이면 파일이 없다.
+     * 함께 올리지 않은 파일이나 그 파일에 없는 쪽을 가리키는 출처. 쪽 수가 0이면 파일이 없다.
      */
-    ApplicationContent checked(ApplicationFormSpec form, int resumePages, int portfolioPages) {
+    ApplicationContent checked(ApplicationFormSpec form, int resumePages, int portfolioPages, int experiencePages) {
         List<Career> cleanCareers = list(careers).stream().map(ApplicationContent::clean).toList();
         List<Project> cleanProjects = list(projects).stream().map(ApplicationContent::clean).toList();
         List<Education> cleanEducation = list(education).stream().map(ApplicationContent::clean).toList();
@@ -122,7 +123,7 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 cleanEducation.stream().map(Education::source), cleanActivities.stream().map(Activity::source),
                 cleanCertificates.stream().map(Certificate::source), cleanLanguages.stream().map(Language::source))
                 .flatMap(Function.identity())
-                .forEach(source -> require(source(source, resumePages, portfolioPages)));
+                .forEach(source -> require(source(source, resumePages, portfolioPages, experiencePages)));
         return new ApplicationContent(cleanCareers, cleanProjects, cleanEducation, cleanActivities, cleanCertificates,
                 cleanLanguages, checkedAnswers(form.questions()));
     }
@@ -171,13 +172,14 @@ public record ApplicationContent(List<Career> careers, List<Project> projects, L
                 && (end == null || PERIOD.matcher(end).matches() && end.compareTo(start) >= 0);
     }
 
-    private static boolean source(CardSource source, int resumePages, int portfolioPages) {
+    private static boolean source(CardSource source, int resumePages, int portfolioPages, int experiencePages) {
         if (source == null) {
             return true;
         }
         int pages = switch (source.kind()) {
             case RESUME -> resumePages;
             case PORTFOLIO -> portfolioPages;
+            case EXPERIENCE -> experiencePages;
             case CHAT -> 0;
         };
         boolean file = source.kind() == CardSource.Kind.CHAT || pages > 0;

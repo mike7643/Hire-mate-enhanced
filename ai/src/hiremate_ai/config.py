@@ -4,7 +4,7 @@ import httpx
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-GEMMA_DOCUMENT_MODEL = "gemma4:26b-a4b-it-qat"
+QWEN_DOCUMENT_MODEL = "qwen3.5:9b-q8_0"
 _OLLAMA_HOSTS = {"127.0.0.1", "localhost", "::1", "host.docker.internal", "ollama"}
 
 
@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # custom은 기존 LLM_* 설정을 그대로 사용한다. local/openai는 각각 별도 설정을 선택한다.
     llm_profile: Literal["custom", "local", "openai"] = "custom"
     local_llm_base_url: str = "http://127.0.0.1:11434/v1"
-    local_llm_model: str = GEMMA_DOCUMENT_MODEL
+    local_llm_model: str = QWEN_DOCUMENT_MODEL
     local_llm_api_key: SecretStr = SecretStr("ollama")
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-6-luna"
@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     llm_report_max_calls: int = 18
     # 호출 한 번에 모델이 쓰는 최대 토큰. 모델이 끝없이 쓰다 시간을 다 쓰는 것을 막는다.
     # 긴 자기소개서(1만 자 이상)의 문장 분석은 경험 목록이 길어 2048에서 답이 잘렸다
-    # 로컬 Gemma 실측(추론 끔): 1만 2천 자 자기소개서의 문장 분석이 7386토큰으로 가장 길었다
+    # 로컬 모델 실측(추론 끔): 1만 2천 자 자기소개서의 문장 분석이 7386토큰으로 가장 길었다
     llm_max_tokens: int = 16384
     # 0이면 같은 질문에 같은 답을 낸다. Root의 지원자 찾기는 같은 질문에 같은 후보가 나와야 한다.
     # none이면 temperature를 보내지 않는다 (temperature를 받지 않는 모델용). 비우면 기본값 0이다
@@ -92,7 +92,7 @@ class Settings(BaseSettings):
     poster_local_python: str = ""
     poster_local_image_cache: str = ".local/poster-images"
     poster_local_image_timeout: float = Field(default=300, gt=0, le=600)
-    # 단일 GPU에서 Gemma 설계가 끝나면 가중치를 내리고 이미지 모델을 적재한다.
+    # 단일 GPU에서 로컬 LLM 설계가 끝나면 가중치를 내리고 이미지 모델을 적재한다.
     poster_local_release_ollama: bool = False
     # Langfuse 추적은 명시적으로 켠 요청 · 작업만 기록한다. 기본 주소는 로컬 자체 호스팅이다.
     # 지원 문서 본문이 기록되므로 가상 지원자로 개발 · 평가할 때만 켠다. 단위 테스트는 외부로 보내지 않는다.
@@ -111,8 +111,7 @@ class Settings(BaseSettings):
     # 답이 길어 LLM_TIMEOUT_SECONDS(50초, 화면이 기다리는 호출 기준)를 넘기도 했다. 작업의 전체 한도 안에서만 쓴다
     worker_llm_timeout_seconds: float = 500
     # 로컬 문서 정제 요청 한 번에 넣는 조각 JSON 글자 수 한도. 넘으면 처음부터 연속한 쪽 묶음으로 나눠 묻는다.
-    # 실측(train 서류): 요청이 약 2만 토큰(시스템 지시 약 1.6천 토큰 + 글자당 약 0.61토큰)을 넘으면 Gemma가 앞 몇 쪽만
-    # 답하고 멈췄고, 1.8만 토큰 서류는 통째로 답했다. 3만 자는 약 2만 토큰이다.
+    # 3만 자는 약 2만 토큰이며, 32K 문맥 길이 안에서 답까지 안정적으로 끝나도록 잡았다.
     normalization_part_chars: int = Field(default=30000, gt=0)
     # 이보다 쪽이 많은 서류는 정제하지 않고 PDF 추출 글을 쓴다. 로컬 모델 하나가 한 서류에 수십 분을 쓰지 않게 한다.
     normalization_max_pages: int = Field(default=40, gt=0)
@@ -150,9 +149,11 @@ class Settings(BaseSettings):
     worker_attempts: int = 2
     # 작업을 가진 워커가 이 시간 동안 소식이 없으면(멈췄으면) 다른 워커가 가져간다. 처리 중에는 주기적으로 알린다
     worker_claim_idle_seconds: float = 120
-    # 제출 전 파일 읽기의 글 뽑기. opendockit은 PDF 원본을 별도 프로세스에서 쪽별 마크다운으로 바꿔 제목 단계를 살리고,
+    # 제출 전 파일 읽기의 글 뽑기. multimodal은 쪽마다 이미지를 만들어 LLM_MODEL로 읽는다.
+    # 그래서 이미지를 받는 모델이어야 한다. 읽지 못한 쪽은 opendockit으로 읽는다.
+    # opendockit은 PDF 원본을 별도 프로세스에서 쪽별 마크다운으로 바꿔 제목 단계를 살리고,
     # 실패하면 pdfbox로 읽는다. pdfbox는 backend가 뽑은 글을 정제 모델로 나눈다
-    intake_extractor: Literal["opendockit", "pdfbox"] = "opendockit"
+    intake_extractor: Literal["multimodal", "opendockit", "pdfbox"] = "multimodal"
     # NCS 질의 임베딩 서비스(hiremate_ai.ncs_search). ai 서버는 이 주소로 요청 문장의 벡터를 받는다.
     # 서비스가 꺼져 있으면 공고 수정은 NCS 없이 진행한다
     ncs_embed_url: str = "http://127.0.0.1:8002"
@@ -172,8 +173,8 @@ class Settings(BaseSettings):
     def _select_llm_profile(self) -> Self:
         if self.llm_profile == "local":
             family, _, tag = self.local_llm_model.partition(":")
-            if family != "gemma4" or not tag or tag != tag.strip():
-                raise ValueError("local 프로필의 LOCAL_LLM_MODEL은 Gemma 4 Ollama 태그여야 한다")
+            if family != "qwen3.5" or not tag or tag != tag.strip():
+                raise ValueError("local 프로필의 LOCAL_LLM_MODEL은 Qwen 3.5 Ollama 태그여야 한다")
             if self.application_batch_enabled:
                 raise ValueError(
                     "local 프로필은 외부 배치를 사용하지 않는다. APPLICATION_BATCH_ENABLED=false로 설정한다"
@@ -181,7 +182,7 @@ class Settings(BaseSettings):
             self.llm_base_url = _local_ollama_v1_url(self.local_llm_base_url)
             self.llm_model = self.local_llm_model
             self.llm_api_key = self.local_llm_api_key
-            # 추론을 켜면 Gemma가 짧은 서류에서도 추론을 끝내지 못하고 출력 상한을 다 써 답을 내지 못했다
+            # 추론을 켜면 로컬 모델이 짧은 서류에서도 추론을 끝내지 못하고 출력 상한을 다 써 답을 내지 못했다
             if self.llm_reasoning_effort is None:
                 self.llm_reasoning_effort = "none"
         elif self.llm_profile == "openai":

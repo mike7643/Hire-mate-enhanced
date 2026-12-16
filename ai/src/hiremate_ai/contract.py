@@ -93,6 +93,7 @@ class DocumentType(StrEnum):
     RESUME = "RESUME"
     COVER_LETTER = "COVER_LETTER"
     PORTFOLIO = "PORTFOLIO"
+    EXPERIENCE = "EXPERIENCE"
     CERTIFICATE = "CERTIFICATE"
 
     @property
@@ -105,6 +106,7 @@ _DOCUMENT_LABELS = {
     DocumentType.RESUME: "이력서",
     DocumentType.COVER_LETTER: "자기소개서",
     DocumentType.PORTFOLIO: "포트폴리오",
+    DocumentType.EXPERIENCE: "경험기술서",
     DocumentType.CERTIFICATE: "자격증",
 }
 
@@ -193,7 +195,7 @@ class ApplicantDocument(ContractModel):
 class CardSource(ContractModel):
     """지원서 카드 하나의 출처 (apply.CardSource). 지원자가 직접 쓰거나 고친 카드는 출처가 없다."""
 
-    kind: Literal["RESUME", "PORTFOLIO", "CHAT"]
+    kind: Literal["RESUME", "PORTFOLIO", "EXPERIENCE", "CHAT"]
     pages: list[int] = Field(default_factory=list)
 
 
@@ -627,7 +629,9 @@ class PdfPage(ContractModel):
     layout: PdfLayout | None = None
 
 
-NormalizedDocumentType = Literal[DocumentType.RESUME, DocumentType.COVER_LETTER, DocumentType.PORTFOLIO]
+NormalizedDocumentType = Literal[
+    DocumentType.RESUME, DocumentType.COVER_LETTER, DocumentType.PORTFOLIO, DocumentType.EXPERIENCE
+]
 
 
 class DocumentListItem(ContractModel):
@@ -705,7 +709,7 @@ DocumentSection.model_rebuild()
 class DocumentMetadata(ContractModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
-    type: Literal["resume", "cover_letter", "portfolio"]
+    type: Literal["resume", "cover_letter", "portfolio", "experience"]
     title: str | None
     page_count: int = Field(ge=1)
 

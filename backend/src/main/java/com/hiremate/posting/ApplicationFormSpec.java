@@ -52,7 +52,7 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
         }
     }
 
-    /** 이력서 · 포트폴리오 PDF. 필수면 둘 중 하나 이상을 올려야 한다. */
+    /** 이력서 · 포트폴리오 PDF. 필수면 둘 중 하나 이상을 올려야 한다. 파일을 받으면 경험기술서 PDF도 선택으로 받는다. */
     public enum FilePolicy {
         NONE,
         OPTIONAL,

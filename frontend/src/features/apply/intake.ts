@@ -3,10 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
 
 import {
+  fileOf,
+  FILES,
   fromSlot,
   fromSlots,
   toSlots,
   type CardSource,
+  type FileField,
+  type FileKind,
   type IntakeSlots,
   type SlotKey,
   type StructuredValues,
@@ -19,7 +23,7 @@ import { readEvents } from '@/lib/api/sse'
 /** 파일 읽기 상태. DONE이면 채운 칸, 마감 뒤 늦은 제출을 받는 동안이면 그 끝(submitUntil)이 온다 */
 export type ReadingStatus = {
   status: 'READING' | 'DONE' | 'FAILED'
-  documents: { type: 'RESUME' | 'PORTFOLIO'; pages: number; read: boolean }[]
+  documents: { type: FileKind; pages: number; read: boolean }[]
   slots: IntakeSlots | null
   submitUntil: string | null
 }
@@ -169,11 +173,13 @@ export function useFileReading(postingId: string, onProgress?: (status: ReadingS
     progress.current = onProgress
   })
   const mutation = useMutation({
-    mutationFn: async (files: { resume: File | null; portfolio: File | null }) => {
+    mutationFn: async (files: Record<FileField, File | null>) => {
       const token = ++latest.current
       const form = new FormData()
-      if (files.resume) form.append('resume', files.resume)
-      if (files.portfolio) form.append('portfolio', files.portfolio)
+      for (const { field } of FILES) {
+        const file = files[field]
+        if (file) form.append(field, file)
+      }
       const { readingId } = await unwrap(
         api.POST('/api/public/postings/{postingId}/readings', {
           params: { path: { postingId } },
@@ -569,7 +575,7 @@ export function replaceSlots(form: UseFormReturn<StructuredValues>, slots: Intak
 export function sourceLabel(source: CardSource | null): string {
   if (!source) return ''
   if (source.kind === 'CHAT') return '대화'
-  const label = source.kind === 'RESUME' ? '이력서' : '포트폴리오'
+  const { label } = fileOf(source.kind)
   const pages = [...source.pages].sort((a, b) => a - b)
   if (pages.length === 0) return label
   const contiguous = pages.every((page, index) => index === 0 || page === pages[index - 1] + 1)
@@ -583,7 +589,7 @@ export function sourceLabel(source: CardSource | null): string {
 }
 
 /** 그 파일에서 온 카드를 지운다. 대화나 직접 입력으로 만든 카드는 둔다 */
-export function dropFileCards(form: UseFormReturn<StructuredValues>, kind: 'RESUME' | 'PORTFOLIO') {
+export function dropFileCards(form: UseFormReturn<StructuredValues>, kind: FileKind) {
   for (const key of KEYS) {
     const cards = form.getValues(key) as { source: CardSource | null }[]
     if (!cards.some((card) => card.source?.kind === kind)) continue

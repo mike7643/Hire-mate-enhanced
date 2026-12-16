@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 
 from hiremate_ai.agents.intake import read_application_files, reading
+from hiremate_ai.agents.intake.pages import PageBlock, PageRead, PageReader
 from hiremate_ai.agents.intake.reading import (
     ActivityFill,
     Block,
@@ -710,3 +711,133 @@ async def test_reading_keeps_the_page_texts_but_not_the_pdf() -> None:
         )
     ]
     assert "content" not in reading.model_dump_json()
+
+
+def seen(*blocks: PageBlock, complete: bool = True) -> PageRead:
+    return PageRead(list(blocks), complete)
+
+
+def pages_reader(**found: PageRead) -> PageReader:
+    async def read(content: bytes, number: int, source: str) -> PageRead:
+        return found[f"p{number}"]
+
+    return read
+
+
+def upload(*texts: str) -> IntakeFile:
+    pages = [PdfPage(number=number, text=text) for number, text in enumerate(texts, start=1)]
+    return IntakeFile(type="PORTFOLIO", pages=pages, content=b"%PDF-")
+
+
+async def test_figures_join_the_card_of_the_nearest_line() -> None:
+    reader = pages_reader(
+        p1=seen(
+            PageBlock("알림 중복 제거", 1),  # 1
+            PageBlock("키를 만들어 중복 알림을 막았습니다."),  # 2
+            PageBlock("서버가 저장소로 이어지는 흐름도.", figure=True),  # 3
+            PageBlock("재시도 간격을 늘렸습니다."),  # 4
+        ),
+        p2=seen(
+            PageBlock("검색 속도 개선", 1),  # 5
+            PageBlock("요청이 캐시로 가는 도식.", figure=True),  # 6
+            PageBlock("색인을 나눠 검색을 빠르게 했습니다."),  # 7
+        ),
+    )
+    llm = FakeLlm(
+        Fill(
+            projects=[
+                ProjectFill(name="알림 중복 제거", lines=[LineFill(blocks=[2]), LineFill(blocks=[4])]),
+                ProjectFill(name="검색 속도 개선", lines=[LineFill(blocks=[7])]),
+            ]
+        )
+    )
+
+    read = await read_files(llm, request(upload("글", "글")), page_reader=reader)
+
+    assert [[line.text for line in project.lines] for project in read.slots.projects] == [
+        [
+            "키를 만들어 중복 알림을 막았습니다.",
+            "[포트폴리오 1쪽 그림 설명] 서버가 저장소로 이어지는 흐름도.",
+            "재시도 간격을 늘렸습니다.",
+        ],
+        ["[포트폴리오 2쪽 그림 설명] 요청이 캐시로 가는 도식.", "색인을 나눠 검색을 빠르게 했습니다."],
+    ]
+    # 그림 설명은 카드를 묻는 모델에게 보이지 않는다
+    assert "흐름도" not in llm.calls[0].user
+
+
+async def test_long_figures_are_split_with_a_label_and_personal_facts_are_dropped() -> None:
+    figure = " ".join(f"{number}번 상자가 다음 상자로 이어진다." for number in range(30)) + " 나이는 29세이다."
+    reader = pages_reader(p1=seen(PageBlock("흐름을 바꿨습니다."), PageBlock(figure, figure=True)))
+    llm = FakeLlm(Fill(projects=[ProjectFill(name="흐름을 바꿨습니다.", lines=[LineFill(blocks=[1])])]))
+
+    read = await read_files(llm, request(upload("글")), page_reader=reader)
+
+    lines = [line.text for line in read.slots.projects[0].lines][1:]
+    assert len(lines) > 1
+    assert all(line.startswith("[포트폴리오 1쪽 그림 설명] ") and len(line) <= 300 for line in lines)
+
+
+async def test_pages_the_model_cannot_read_use_the_text_of_the_file() -> None:
+    async def reader(content: bytes, number: int, source: str) -> PageRead:
+        if number == 1:
+            raise TimeoutError
+        return seen(PageBlock("일부만 옮긴 글"), PageBlock("화면 캡처.", figure=True), complete=False)
+
+    llm = FakeLlm(Fill())
+
+    await read_files(llm, request(upload("첫 쪽의 글", "둘째 쪽의 글")), page_reader=reader)
+
+    assert "[1] 첫 쪽의 글\n[2] 둘째 쪽의 글" in llm.calls[0].user
+    assert "일부만" not in llm.calls[0].user
+
+
+async def test_scanned_pages_are_read_and_kept_for_the_file_search() -> None:
+    reader = pages_reader(p1=seen(PageBlock("스캔한 이력서 글"), PageBlock("도식.", figure=True)))
+
+    reading_result = await read_application_files(FakeLlm(Fill()), request(upload("")), page_reader=reader)
+
+    assert reading_result.documents[0].read
+    assert reading_result.texts == [FileText(type="PORTFOLIO", pages=[FilePage(number=1, text="스캔한 이력서 글")])]
+
+
+async def test_page_lines_stay_as_written_and_a_left_out_line_comes_back() -> None:
+    reader = pages_reader(
+        p1=seen(
+            PageBlock("중복 주문 해결", 1),  # 1
+            PageBlock("Redis에 키를 24시간 보관했습니다."),  # 2
+            PageBlock("같은 키면 저장된 응답을 돌려줬습니다."),  # 3: 모델이 빠뜨린다
+            PageBlock("결과", 2),  # 4
+            PageBlock("지표 | 전 | 후"),  # 5
+            PageBlock("오류 | 2% | 0%"),  # 6
+            PageBlock("화면 개선", 1),  # 7
+            PageBlock("어느 카드에도 넣지 않은 글"),  # 8: 앞뒤 줄의 카드가 달라 넣지 않는다
+            PageBlock("화면을 고쳤습니다."),  # 9
+        )
+    )
+    llm = FakeLlm(
+        Fill(
+            projects=[
+                ProjectFill(
+                    name="중복 주문 해결",
+                    lines=[
+                        LineFill(blocks=[2], text="Redis 에 키를 24 시간 보관했습니다."),
+                        LineFill(blocks=[5, 6], text="지표 | 전 | 후 오류 | 2% | 0%"),
+                    ],
+                ),
+                ProjectFill(name="화면 개선", lines=[LineFill(blocks=[9])]),
+            ]
+        )
+    )
+
+    read = await read_files(llm, request(upload("글")), page_reader=reader)
+
+    assert [[line.text for line in project.lines] for project in read.slots.projects] == [
+        [
+            "Redis에 키를 24시간 보관했습니다.",
+            "같은 키면 저장된 응답을 돌려줬습니다.",
+            "지표 | 전 | 후",
+            "오류 | 2% | 0%",
+        ],
+        ["화면을 고쳤습니다."],
+    ]

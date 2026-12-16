@@ -12,7 +12,7 @@ from pydantic import BeforeValidator, Field, PlainSerializer
 from hiremate_ai.contract import ContractModel, PdfPage
 
 SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE"]
-FileType = Literal["RESUME", "PORTFOLIO"]
+FileType = Literal["RESUME", "PORTFOLIO", "EXPERIENCE"]
 
 SECTION_LABELS: dict[str, str] = {
     "CAREER": "경력",
@@ -22,7 +22,7 @@ SECTION_LABELS: dict[str, str] = {
     "CERTIFICATE": "자격",
     "LANGUAGE": "어학",
 }
-FILE_LABELS: dict[str, str] = {"RESUME": "이력서", "PORTFOLIO": "포트폴리오"}
+FILE_LABELS: dict[str, str] = {"RESUME": "이력서", "PORTFOLIO": "포트폴리오", "EXPERIENCE": "경험기술서"}
 
 
 class FormSection(ContractModel):
@@ -60,7 +60,7 @@ class FormSpec(ContractModel):
 class CardSource(ContractModel):
     """카드 하나의 출처. 파일이면 그 파일의 쪽, 대화면 CHAT이다."""
 
-    kind: Literal["RESUME", "PORTFOLIO", "CHAT"]
+    kind: Literal["RESUME", "PORTFOLIO", "EXPERIENCE", "CHAT"]
     pages: list[int] = Field(default_factory=list)
 
 
@@ -264,7 +264,7 @@ class IntakeFile(ContractModel):
     type: FileType
     pages: list[PdfPage] = Field(default_factory=list)
     content: Base64Pdf | None = None
-    """PDF 원본. 있으면 워커가 OpenDocKit으로 쪽 구조를 다시 읽는다."""
+    """PDF 원본. 있으면 워커가 쪽 이미지를 만들어 읽는다."""
 
 
 class IntakeReadRequest(ContractModel):

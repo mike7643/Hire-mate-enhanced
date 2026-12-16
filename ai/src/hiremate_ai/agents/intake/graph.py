@@ -30,6 +30,7 @@ from hiremate_ai.agents.intake.assistant import assist
 from hiremate_ai.agents.intake.dates import parse_month
 from hiremate_ai.agents.intake.edits import MAX_EDITS, fix
 from hiremate_ai.agents.intake.handlers import Work, allowed_text
+from hiremate_ai.agents.intake.reading import FIGURE_MARK
 from hiremate_ai.agents.intake.slots import contains, new_id, used_ids
 from hiremate_ai.agents.intake.types import (
     CHAT_KINDS,
@@ -153,6 +154,9 @@ _EDITS_SYSTEM = f"""너는 오타 수정안 목록을 보고 지원자가 글로
 {UNTRUSTED_RULE}"""
 
 
+FIGURES_INTRO = "그림과 차트는 AI가 글로 설명했어요. '그림 설명'이라고 적힌 줄이 맞는지 꼭 확인해 주세요. "
+
+
 def intro(context: TurnContext, count: int) -> str:
     """START 첫 답. 읽은 파일과 물어볼 점 수를 알린다."""
     read = [document for document in context.input.documents or [] if document.read]
@@ -163,7 +167,8 @@ def intro(context: TurnContext, count: int) -> str:
             if count
             else "왼쪽 내용은 눌러서 바로 고치거나 여기에 적어 주세요."
         )
-        return f"{files}을 읽고 왼쪽처럼 정리했어요. {follow}"
+        figures = FIGURES_INTRO if FIGURE_MARK in context.sheet.slots.model_dump_json() else ""
+        return f"{files}을 읽고 왼쪽처럼 정리했어요. {figures}{follow}"
     form = context.posting.form
     if form.enabled("CAREER"):
         text = "지원서를 같이 채워 볼게요. 다닌 회사부터 알려 주세요. 회사, 직무, 기간, 한 일이면 충분해요."

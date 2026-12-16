@@ -36,7 +36,7 @@ def configure_local(monkeypatch: pytest.MonkeyPatch, url: str = "http://host.doc
     )
 
 
-async def test_local_normalization_sends_the_original_schema_to_gemma(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_local_normalization_sends_the_original_schema_to_qwen(monkeypatch: pytest.MonkeyPatch) -> None:
     configure_local(monkeypatch)
     requests: list[httpx.Request] = []
     plan = {"title": None, "blocks": [{"type": "paragraph", "segments": ["1"]}]}
@@ -46,7 +46,7 @@ async def test_local_normalization_sends_the_original_schema_to_gemma(monkeypatc
         return httpx.Response(
             200,
             json={
-                "model": "gemma4:26b-a4b-it-qat",
+                "model": "qwen3.5:9b-q8_0",
                 "message": {"content": json.dumps(plan)},
                 "done": True,
                 "done_reason": "stop",
@@ -67,7 +67,7 @@ async def test_local_normalization_sends_the_original_schema_to_gemma(monkeypatc
     assert request.method == "POST" and str(request.url) == "http://host.docker.internal:11434/api/chat"
     assert "authorization" not in request.headers
     assert json.loads(request.content) == {
-        "model": "gemma4:26b-a4b-it-qat",
+        "model": "qwen3.5:9b-q8_0",
         "messages": [
             {"role": "system", "content": "원문 보존"},
             {"role": "user", "content": "번호가 붙은 PDF 조각"},
@@ -80,7 +80,7 @@ async def test_local_normalization_sends_the_original_schema_to_gemma(monkeypatc
     }
     assert len(call_log.records) == 1
     record = call_log.records[0]
-    assert (record.agent, record.model, record.status) == ("application.normalize", "gemma4:26b-a4b-it-qat", "OK")
+    assert (record.agent, record.model, record.status) == ("application.normalize", "qwen3.5:9b-q8_0", "OK")
     assert (record.input_tokens, record.output_tokens) == (120, 24)
     assert record.output == result.model_dump(mode="json")
 
@@ -103,7 +103,7 @@ async def test_normalization_rejects_bad_model_responses_without_retry_or_fallba
         return httpx.Response(
             200,
             json={
-                "model": "gemma4:26b-a4b-it-qat",
+                "model": "qwen3.5:9b-q8_0",
                 "message": {"content": label},
                 "done": True,
                 "done_reason": reason,
@@ -152,7 +152,7 @@ async def test_local_normalization_records_only_generation_metadata_under_the_jo
         lambda _: httpx.Response(
             200,
             json={
-                "model": "gemma4:26b-a4b-it-qat",
+                "model": "qwen3.5:9b-q8_0",
                 "message": {"content": content},
                 "done": True,
                 "done_reason": "stop",
@@ -174,7 +174,7 @@ async def test_local_normalization_records_only_generation_metadata_under_the_jo
     assert generation.parent == root.context
     assert generation.name == "application.normalize"
     attributes = generation.attributes or {}
-    assert attributes["langfuse.observation.model.name"] == "gemma4:26b-a4b-it-qat"
+    assert attributes["langfuse.observation.model.name"] == "qwen3.5:9b-q8_0"
     assert json.loads(str(attributes["langfuse.observation.usage_details"])) == {"input": 13, "output": 5, "total": 18}
     payload_keys = {"langfuse.observation.input", "langfuse.observation.output"}
     assert (attributes.keys() & payload_keys) == set()

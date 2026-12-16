@@ -14,7 +14,7 @@ from hiremate_ai.agents.intake.types import FormSpec, IntakeAnswer, IntakeOp, In
 
 PERIOD = re.compile(r"^(19|20)\d{2}\.(0[1-9]|1[0-2])$")
 MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "activities": 20, "certificates": 30, "languages": 10}
-MAX_LINES = 20
+MAX_LINES = 40
 MAX_LINE = 300
 MAX_SKILLS = 20
 MAX_SKILL = 50

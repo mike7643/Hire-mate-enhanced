@@ -152,3 +152,35 @@ describe('원본 파일이 없는 서류', () => {
     }
   })
 })
+
+describe('그림 설명과 경험기술서', () => {
+  it('경험기술서를 낸 지원자에게만 탭을 두고, 그림이 있는 쪽을 원본 PDF에서 연다', () => {
+    const { rerender } = render(
+      <DocumentViewer stageId="stage-1" recruitmentId="recruitment-1" detail={detail} />,
+    )
+    expect(screen.queryByRole('tab', { name: '경험기술서' })).not.toBeInTheDocument()
+
+    const withExperience = {
+      ...detail,
+      documents: [
+        ...detail.documents,
+        {
+          type: 'EXPERIENCE',
+          fileId: 'file-3',
+          fileName: 'experience.pdf',
+          text: '[경험기술서 2쪽 그림 설명] 흐름도.\n[경험기술서 2쪽 그림 설명] 이어진 설명.',
+        },
+      ],
+    } as unknown as CandidateDetail
+    rerender(
+      <DocumentViewer stageId="stage-1" recruitmentId="recruitment-1" detail={withExperience} />,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: '경험기술서' }))
+
+    expect(screen.getByText(/AI가 그림을 보고 쓰고 지원자가 확인한 글/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '경험기술서 2쪽' })).toHaveAttribute(
+      'href',
+      '/api/recruitments/recruitment-1/applications/app-1/documents/EXPERIENCE#page=2',
+    )
+  })
+})
