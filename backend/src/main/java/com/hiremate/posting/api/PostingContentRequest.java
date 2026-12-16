@@ -1,7 +1,10 @@
 package com.hiremate.posting.api;
 
+import com.hiremate.company.AreaWeights;
+import com.hiremate.company.ImportanceMarks;
 import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.PostingContent;
+import com.hiremate.posting.PostingEvaluation;
 import com.hiremate.posting.PostingRole;
 import com.hiremate.posting.RequiredCriteria;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -42,7 +45,30 @@ public record PostingContentRequest(
         @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         @Size(max = 30) List<@NotNull @Size(max = 300) String> requiredPreferred,
         @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) Boolean blind,
-        @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) ApplicationFormSpec applicationForm) {
+        @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) ApplicationFormSpec applicationForm,
+        @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @Valid EvaluationRequest evaluation) {
+
+    /**
+     * 서류 평가 비중과 중요도. areas를 빼면 회사 설정을 따르고, 중요도를 빼면 모든 줄이 보통이다.
+     * 비중의 범위와 합계는 AreaWeights#checked가 검사한다.
+     */
+    public record EvaluationRequest(
+            @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) AreaWeights areas,
+            @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+            @Valid MarksRequest qualifications,
+            @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+            @Valid MarksRequest preferred) {
+    }
+
+    /** 높음과 낮음으로 정한 줄의 글. */
+    public record MarksRequest(@NotNull @Size(max = 30) List<@NotNull @Size(max = 300) String> high,
+            @NotNull @Size(max = 30) List<@NotNull @Size(max = 300) String> low) {
+
+        ImportanceMarks toMarks() {
+            return new ImportanceMarks(clean(high), clean(low));
+        }
+    }
 
     /** 고를 수 있는 고용 형태. frontend EMPLOYMENT_TYPES, ai reviser와 같다. */
     static final String EMPLOYMENT_TYPES = "^(|정규직|계약직|인턴|파견직)$";
@@ -57,6 +83,13 @@ public record PostingContentRequest(
         }
         return new RequiredCriteria(clean(requiredQualifications == null ? List.of() : requiredQualifications),
                 clean(requiredPreferred == null ? List.of() : requiredPreferred));
+    }
+
+    /** 빼고 보내면 null이라 저장된 값을 그대로 둔다. */
+    PostingEvaluation evaluationWeights() {
+        return evaluation == null ? null : new PostingEvaluation(evaluation.areas(),
+                evaluation.qualifications() == null ? null : evaluation.qualifications().toMarks(),
+                evaluation.preferred() == null ? null : evaluation.preferred().toMarks(), null);
     }
 
     PostingContent toContent() {

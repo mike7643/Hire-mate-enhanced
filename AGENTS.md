@@ -85,6 +85,11 @@ src/main/java/com/hiremate/
   `/api/interviewer/**`, 배정된 지원자의 지원 자료 읽기 경로(`INTERVIEWER_READS`)와 배정된 전형의 자기 Chat 탭
   경로(`INTERVIEWER_TABS`)만 쓴다(`InterviewerAccess`). 면접관 Chat은 배정된 지원자만 보고 선택 지원자를 바꾸지 않는다.
   면접관에게 API를 새로 열려면 그 목록과 `InterviewerAccessTests`의 목록을 함께 고친다.
+- 서류 전형의 전체 지원자는 필수 자격요건으로 선 위, 아래를 나눈 뒤 영역 비중(자격요건, 우대사항, 인재상)과 줄 중요도로
+  세운다(`screening/application/WeightedFit`). 비중과 인재상 중요도는 회사 설정에서, 자격요건과 우대사항의 줄 중요도는
+  공고에서 정하고 게시하면 모두 고정한다. 값이 없는 예전 게시 공고는 충족 개수 순이다. 저장된 판정으로 순서만 계산하며
+  합격, 불합격이나 선 위, 아래를 정하지 않는다. 계산한 값을 API, 화면, AI Chat, 리포트에 점수로 내보내지 않고, 비중과
+  중요도를 `ScreeningRubric`, `CandidateRow`, 지원자용 공고(`PublicPostingView`)에 넣지 않는다.
 - AI Agent 구현은 `ai/infra`에 둔다. stub은 `@ConditionalOnAiMode(agent = ..., mode = AiMode.STUB)`,
   ai 서버를 부르는 구현은 `mode = AiMode.REMOTE`로 달고 `AiServerClient`로만 호출한다.
   연동 방식은 `hiremate.ai.agents.{key}`로 Agent마다 바꾼다(없으면 `hiremate.ai.mode`).

@@ -64,10 +64,12 @@ const FLAGGED = 3
  */
 export function DistributionView({
   stageId,
+  weighted,
   onDeepDive,
   deepPending,
 }: {
   stageId: string
+  weighted: boolean
   onDeepDive: (applicationIds: string[]) => void
   deepPending: boolean
 }) {
@@ -111,6 +113,11 @@ export function DistributionView({
           ))}
         </div>
         {query.isFetching && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+        {weighted && (
+          <p className="w-full text-xs text-muted-foreground">
+            충족 개수 기준이라 전체 지원자 순서와 다를 수 있어요.
+          </p>
+        )}
       </div>
 
       <Insights data={data} note={note.data?.lines} noteLoading={note.isLoading} />

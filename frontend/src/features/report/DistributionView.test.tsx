@@ -80,7 +80,9 @@ vi.mock('./api', () => ({
 
 describe('분포 리포트', () => {
   it('숫자 요약 아래 AI 해설을 따로 보여 준다', () => {
-    render(<DistributionView stageId="s" onDeepDive={() => {}} deepPending={false} />)
+    render(
+      <DistributionView stageId="s" weighted={false} onDeepDive={() => {}} deepPending={false} />,
+    )
 
     expect(screen.getByText('◇ AI 해설')).toBeInTheDocument()
     expect(
@@ -92,14 +94,27 @@ describe('분포 리포트', () => {
   })
 
   it('목표 인원에서 개수가 같은 구간을 글로 알려 준다', () => {
-    render(<DistributionView stageId="s" onDeepDive={() => {}} deepPending={false} />)
+    render(
+      <DistributionView stageId="s" weighted={false} onDeepDive={() => {}} deepPending={false} />,
+    )
 
     expect(screen.getByText(/51~80번째 30명이 모두 8개라/)).toBeInTheDocument()
   })
 
+  it('비중으로 세운 공고는 개수 기준이라 목록 순서와 다를 수 있다고 알린다', () => {
+    const notice = '충족 개수 기준이라 전체 지원자 순서와 다를 수 있어요.'
+    const props = { stageId: 's', onDeepDive: () => {}, deepPending: false }
+    const { rerender } = render(<DistributionView {...props} weighted={false} />)
+    expect(screen.queryByText(notice)).not.toBeInTheDocument()
+    rerender(<DistributionView {...props} weighted />)
+    expect(screen.getByText(notice)).toBeInTheDocument()
+  })
+
   it('다시 볼 지원자는 한 번에 5명씩 비교를 요청한다', () => {
     const onDeepDive = vi.fn()
-    render(<DistributionView stageId="s" onDeepDive={onDeepDive} deepPending={false} />)
+    render(
+      <DistributionView stageId="s" weighted={false} onDeepDive={onDeepDive} deepPending={false} />,
+    )
 
     fireEvent.click(screen.getByRole('button', { name: '이 5명 비교' }))
     expect(onDeepDive).toHaveBeenCalledWith(['p0', 'p1', 'p2', 'p3', 'p4'])
@@ -132,7 +147,9 @@ describe('분포 리포트', () => {
   })
 
   it('목표 인원을 바꾸면 그 인원으로 다시 센다', () => {
-    render(<DistributionView stageId="s" onDeepDive={() => {}} deepPending={false} />)
+    render(
+      <DistributionView stageId="s" weighted={false} onDeepDive={() => {}} deepPending={false} />,
+    )
 
     const input = screen.getByRole('textbox', { name: '서류 통과 목표 인원' })
     fireEvent.change(input, { target: { value: '40' } })

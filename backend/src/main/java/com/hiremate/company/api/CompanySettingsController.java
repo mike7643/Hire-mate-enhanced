@@ -4,6 +4,7 @@ import com.hiremate.company.CompanyFileCategory;
 import com.hiremate.company.CompanyFileInfo;
 import com.hiremate.company.CompanyProfile;
 import com.hiremate.company.CompanyService;
+import com.hiremate.company.EvaluationSettings;
 import com.hiremate.company.NoticeTemplateInfo;
 import com.hiremate.company.NoticeTemplateType;
 import com.hiremate.company.PostingSettings;
@@ -63,6 +64,17 @@ public class CompanySettingsController {
     public PostingSettings updatePostingSettings(AuthenticatedMember member,
             @Valid @RequestBody PostingSettingsRequest request) {
         return companies.updatePostingSettings(member.companyId(), request.writingStyle(), request.requiredNotices());
+    }
+
+    @GetMapping("/evaluation-settings")
+    public EvaluationSettings evaluationSettings(AuthenticatedMember member) {
+        return companies.evaluationSettings(member.companyId());
+    }
+
+    @PutMapping("/evaluation-settings")
+    public EvaluationSettings updateEvaluationSettings(AuthenticatedMember member,
+            @Valid @RequestBody EvaluationSettingsRequest request) {
+        return companies.updateEvaluationSettings(member.companyId(), request.areas(), request.importances());
     }
 
     @GetMapping("/notice-templates")

@@ -43,6 +43,12 @@ const posting: Posting = {
   poster: initialPoster(),
   required: { qualifications: [], preferred: [] },
   applicationForm: null,
+  evaluation: {
+    areas: null,
+    companyAreas: { qualification: 50, preference: 20, talent: 30 },
+    qualifications: { high: [], low: [] },
+    preferred: { high: [], low: [] },
+  },
 }
 
 // 2026-11-04 10:00 (로컬 시간)
@@ -58,7 +64,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function publishPage() {
+function publishPage(current: Posting = posting) {
   const sent: { openAt: string; closeAt: string }[] = []
   vi.stubGlobal('fetch', async (input: Request | string) => {
     const url = typeof input === 'string' ? input : input.url
@@ -72,7 +78,7 @@ function publishPage() {
   const query = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   })
-  query.setQueryData(postingKeys.posting(posting.recruitmentId), posting)
+  query.setQueryData(postingKeys.posting(posting.recruitmentId), current)
   const router = createMemoryRouter(
     [
       { path: '/hr/recruitments/:recruitmentId/posting/publish', element: <PostingPublishPage /> },
@@ -126,5 +132,26 @@ describe('접수 기간', () => {
       openAt: later.toISOString(),
       closeAt: new Date(2026, 10, 18, 23, 59).toISOString(),
     })
+  })
+})
+
+describe('게시 확인 창의 서류 평가 기준', () => {
+  it('고정될 비중과 중요도를 보여 주고, 게시하면 바꿀 수 없다고 알린다', () => {
+    publishPage({
+      ...posting,
+      required: { qualifications: ['마케팅 기초 지식'], preferred: ['콘텐츠 제작'] },
+      evaluation: {
+        ...posting.evaluation!,
+        preferred: { high: ['콘텐츠 제작'], low: ['영어 회화'] },
+      },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '글 공고 게시' }))
+
+    // 우대사항의 높음은 필수 표시로도 저장되지만 거르는 조건이 아니라 필수로 세지 않는다
+    expect(screen.getByText(/서류 필수 조건 1개/)).toBeInTheDocument()
+    expect(screen.getByText('자격요건 50%, 우대사항 20%, 인재상 30%')).toBeInTheDocument()
+    expect(screen.getByText('높음: 콘텐츠 제작')).toBeInTheDocument()
+    expect(screen.getByText('낮음: 영어 회화')).toBeInTheDocument()
+    expect(screen.getByText(/게시하면 비중과 중요도를 바꿀 수 없어요/)).toBeInTheDocument()
   })
 })

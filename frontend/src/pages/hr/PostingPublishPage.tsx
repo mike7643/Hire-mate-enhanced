@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCompanyProfile } from '@/features/company/api'
+import { weightsText } from '@/features/company/evaluation'
 import { MailFrame } from '@/features/notice/MailFrame'
 import {
   usePosting,
@@ -284,7 +285,8 @@ function PublishForm({ posting }: { posting: Posting }) {
               value={[...posting.stages.map((stage) => stage.name), '최종 합격'].join(' → ')}
             />
           </dl>
-          <RequiredSummary required={posting.required} />
+          <RequiredSummary lines={posting.required.qualifications} />
+          {posting.evaluation && <EvaluationSummary evaluation={posting.evaluation} />}
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
             <AlertDialogAction
@@ -307,37 +309,47 @@ function PublishForm({ posting }: { posting: Posting }) {
  * 서류 필수 조건. 공고 작성 화면에서 '필수'로 표시한 줄을 보여 주기만 한다(바꾸려면 [이전]으로 돌아가 고친다).
  * 지원자에게는 보이지 않는다
  */
-function RequiredSummary({ required }: { required: Posting['required'] }) {
-  const groups = [
-    { label: '자격 요건', lines: required.qualifications },
-    { label: '우대 사항', lines: required.preferred },
-  ].filter((group) => group.lines.length > 0)
-  const count = required.qualifications.length + required.preferred.length
+function RequiredSummary({ lines }: { lines: string[] }) {
   return (
     <div className="space-y-1.5 rounded-lg bg-muted p-3 text-sm">
       <p className="font-semibold">
-        서류 필수 조건 {count}개
+        서류 필수 조건 {lines.length}개
         <span className="ml-1.5 text-xs font-normal text-muted-foreground">
           지원자에게는 보이지 않아요
         </span>
       </p>
-      {count === 0 ? (
+      {lines.length === 0 ? (
         <p className="text-xs text-muted-foreground">
-          필수로 표시한 줄이 없어요. 공고 작성에서 자격 요건 · 우대 사항 줄 끝의 [필수]로 표시할 수
-          있어요.
+          필수로 표시한 줄이 없어요. 공고 작성에서 자격 요건 줄 끝의 [필수]로 표시할 수 있어요.
         </p>
       ) : (
-        groups.map((group) => (
-          <div key={group.label}>
-            <p className="text-xs text-muted-foreground">{group.label}</p>
-            <ul className="space-y-0.5">
-              {group.lines.map((line) => (
-                <li key={line}>· {line}</li>
-              ))}
-            </ul>
-          </div>
-        ))
+        <ul className="space-y-0.5">
+          {lines.map((line) => (
+            <li key={line}>· {line}</li>
+          ))}
+        </ul>
       )}
+    </div>
+  )
+}
+
+/** 게시하면 고정되는 서류 평가 비중과 중요도 */
+function EvaluationSummary({ evaluation }: { evaluation: NonNullable<Posting['evaluation']> }) {
+  const { areas, companyAreas, qualifications, preferred } = evaluation
+  const groups = [
+    { label: '높음', lines: [...qualifications.high, ...preferred.high] },
+    { label: '낮음', lines: [...qualifications.low, ...preferred.low] },
+  ].filter((group) => group.lines.length > 0)
+  return (
+    <div className="space-y-1.5 rounded-lg bg-muted p-3 text-sm">
+      <p className="font-semibold">서류 평가 비중</p>
+      <p>{weightsText(areas ?? companyAreas)}</p>
+      {groups.map((group) => (
+        <p key={group.label}>{`${group.label}: ${group.lines.join(', ')}`}</p>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        게시하면 비중과 중요도를 바꿀 수 없어요. 그 뒤 회사 설정을 바꿔도 이 공고는 그대로예요.
+      </p>
     </div>
   )
 }

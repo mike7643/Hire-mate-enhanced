@@ -11,6 +11,7 @@ import com.hiremate.company.CompanyService;
 import com.hiremate.company.Talent;
 import com.hiremate.global.ApiException;
 import com.hiremate.posting.BlindMask;
+import com.hiremate.posting.PostingEvaluation;
 import com.hiremate.posting.PostingService;
 import com.hiremate.posting.ScreeningRubric;
 import com.hiremate.recruit.RecruitService;
@@ -18,6 +19,7 @@ import com.hiremate.recruit.RecruitmentInfo;
 import com.hiremate.recruit.StageInfo;
 import com.hiremate.recruit.StageStatus;
 import com.hiremate.recruit.StageType;
+import com.hiremate.screening.application.WeightedFit;
 import com.hiremate.screening.domain.StageCandidate;
 import com.hiremate.screening.domain.StageCandidateRepository;
 import com.hiremate.screening.domain.StageTab;
@@ -126,13 +128,16 @@ public class ScreeningService {
                 postings.view(companyId, recruitment.id()).postingId(),
                 applications.count(companyId, recruitment.id()), steps, counts(current),
                 current.stream().anyMatch(candidate -> candidate.getScore() != null), stage.confirmedAt(),
-                stage.confirmedByName(), current.stream().filter(StageCandidate::isUndecidedAtConfirm).count());
+                stage.confirmedByName(), current.stream().filter(StageCandidate::isUndecidedAtConfirm).count(),
+                stage.type() != StageType.DOCUMENT ? null : postings.evaluation(companyId, recruitment.id())
+                        .map(PostingEvaluation::areas).orElse(null));
     }
 
     /**
-     * 전체 지원자 리스트. 서류 전형은 선 위(필수 자격요건 충족 · ↑로 올림) 지원자를 먼저, 그 안에서 자격요건 + 우대사항
-     * 충족 개수에 상으로 판정한 인재상 개수를 더한 값이 많은 순으로 세우고 같으면 이름 순이다. 분석이 끝나지 않은 지원자는
-     * 선 아래 맨 뒤다. 평가 전형은 점수 높은 순이다. filter에 맞지 않는 지원자는 빠진다.
+     * 전체 지원자 리스트. 서류 전형은 선 위(필수 자격요건 충족 · ↑로 올림) 지원자를 먼저, 그 안에서 공고에 고정한 비중과
+     * 중요도로 센 값(WeightedFit)이 큰 순으로 세우고 같으면 이름 순이다. 비중이 생기기 전에 게시한 공고는 자격요건 + 우대사항
+     * 충족 개수에 상으로 판정한 인재상 개수를 더한 값으로 센다. 분석이 끝나지 않은 지원자는 선 아래 맨 뒤다.
+     * 평가 전형은 점수 높은 순이다. filter에 맞지 않는 지원자는 빠진다.
      */
     @Transactional(readOnly = true)
     public CandidatePage candidates(UUID companyId, UUID stageId, UUID tabId, String query, CandidateFilter filter,
@@ -524,7 +529,7 @@ public class ScreeningService {
             case DOCUMENT -> Comparator.comparing((CandidateRow row) -> suspects.contains(row.applicationId()))
                     .thenComparing(row -> !row.aboveLine())
                     .thenComparing(row -> row.analysisStatus() != AnalysisStatus.DONE)
-                    .thenComparing(row -> row.metCount() + row.talentCount(), Comparator.reverseOrder())
+                    .thenComparing(row -> lines.value(infos.get(row.applicationId())), Comparator.reverseOrder())
                     .thenComparing(CandidateRow::name, NAME_ORDER);
             case ASSESSMENT -> Comparator.comparing(CandidateRow::score, HIGH_FIRST).thenComparing(byName);
             case INTERVIEW -> byName;
@@ -560,17 +565,19 @@ public class ScreeningService {
     /** 필수 조건 · 평가 항목 · 인재상. 서류 전형이 아니면 모두 비어 있다. */
     private Lines lines(StageContext context) {
         if (context.type() != StageType.DOCUMENT) {
-            return new Lines(false, List.of(), List.of(), Set.of(), List.of());
+            return new Lines(false, List.of(), List.of(), Set.of(), List.of(), null);
         }
         List<ScreeningRubric.Criterion> criteria = postings
                 .screeningRubric(context.companyId(), context.recruitmentId()).criteria();
+        List<String> talents = companies.factors(context.companyId()).stream().map(Talent::title).toList();
         return new Lines(true, criteria.stream().map(ScreeningRubric.Criterion::criterionId).toList(),
                 criteria.stream().filter(ScreeningService::required).map(ScreeningRubric.Criterion::criterionId)
                         .toList(),
                 criteria.stream()
                         .filter(criterion -> criterion.criterionType() == ScreeningRubric.CriterionType.CONDITION)
                         .map(ScreeningRubric.Criterion::criterionId).collect(Collectors.toSet()),
-                companies.factors(context.companyId()).stream().map(Talent::title).toList());
+                talents, postings.evaluation(context.companyId(), context.recruitmentId())
+                        .map(evaluation -> WeightedFit.of(evaluation, criteria, talents)).orElse(null));
     }
 
     /** 필수 자격요건: 공고 평가 기준에서 중요 표시한 자격요건. 우대사항은 필수가 아니다. 표 보기 · 거르기의 '필수'와 같다. */
@@ -616,10 +623,15 @@ public class ScreeningService {
 
     /**
      * 서류 전형의 줄 세우기 기준. criteria는 평가 항목 ID, required는 필수 조건 ID, conditions는 조건형(O · X) 항목 ID,
-     * talents는 인재상 제목이다.
+     * talents는 인재상 제목이다. fit은 게시할 때 고정한 비중이고, 비중이 생기기 전에 게시한 공고면 null이다.
      */
     private record Lines(boolean document, List<String> criteria, List<String> required, Set<String> conditions,
-            List<String> talents) {
+            List<String> talents, WeightedFit fit) {
+
+        /** 선 위, 선 아래 안에서 지원자를 세우는 값. 비중이 없는 공고는 충족 개수에 상인 인재상 개수를 더한다. */
+        long value(ApplicantInfo info) {
+            return fit == null ? met(info) + strong(info) : fit.value(info.criterionMarks(), info.highTalents());
+        }
 
         int met(ApplicantInfo info) {
             return (int) criteria.stream().filter(id -> info.criterionMarks().get(id) == CriterionMark.MET).count();

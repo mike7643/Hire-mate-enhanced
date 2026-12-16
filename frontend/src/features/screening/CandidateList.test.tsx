@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -98,7 +98,10 @@ vi.mock('@/features/screening/CandidateItem', () => ({
   RowButton: () => null,
 }))
 
-function renderList(type: StageOverview['type'] = 'INTERVIEW') {
+function renderList(
+  type: StageOverview['type'] = 'INTERVIEW',
+  weights: StageOverview['weights'] = null,
+) {
   vi.stubGlobal(
     'IntersectionObserver',
     class {
@@ -108,7 +111,7 @@ function renderList(type: StageOverview['type'] = 'INTERVIEW') {
   )
   return render(
     <CandidateList
-      overview={{ stageId: 's1', type, counts: { total: 4 } } as StageOverview}
+      overview={{ stageId: 's1', type, counts: { total: 4 }, weights } as StageOverview}
       tabId={null}
       editable={false}
     />,
@@ -162,6 +165,18 @@ describe('면접 전형 지원자 목록', () => {
     expect(screen.queryByLabelText(/면접 상태/)).not.toBeInTheDocument()
     expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0)
     expect(state.live).toHaveBeenCalledWith('s1', false)
+  })
+})
+
+describe('서류 전형의 정렬 기준', () => {
+  it('공고에 고정한 비중을 한 줄로 보이고, 비중이 없는 공고에는 보이지 않는다', () => {
+    renderList('DOCUMENT', { qualification: 50, preference: 20, talent: 30 })
+    expect(
+      screen.getByText('자격요건 50%, 우대사항 20%, 인재상 30% 비중으로 정렬'),
+    ).toBeInTheDocument()
+    cleanup()
+    renderList('DOCUMENT')
+    expect(screen.queryByText(/비중으로 정렬/)).not.toBeInTheDocument()
   })
 })
 

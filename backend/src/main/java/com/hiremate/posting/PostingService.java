@@ -2,6 +2,7 @@ package com.hiremate.posting;
 
 import com.hiremate.company.CompanyProfile;
 import com.hiremate.company.CompanyService;
+import com.hiremate.company.EvaluationSettings;
 import com.hiremate.company.MailStyleService;
 import com.hiremate.company.PosterBrand;
 import com.hiremate.company.ReceiptTemplate;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -144,22 +146,33 @@ public class PostingService {
     }
 
     /**
+     * 게시하며 고정한 서류 평가 비중과 중요도. 작성 중이거나, 중요도가 생기기 전에 게시한 공고면 비어 있다.
+     * 비어 있는 게시 공고는 지원자를 충족 개수 순으로 세운다.
+     */
+    @Transactional(readOnly = true)
+    public Optional<PostingEvaluation> evaluation(UUID companyId, UUID recruitmentId) {
+        JobPosting posting = posting(companyId, recruitmentId);
+        return posting.getPublishedAt() == null ? Optional.empty() : Optional.ofNullable(posting.evaluation());
+    }
+
+    /**
      * 본문과 서류 필수 조건을 함께 저장한다. 게시 전에만 고칠 수 있다(requireDraft). 채용명이 바뀌면 채용 이름도 함께 바꾼다.
      * required가 null이면 표시는 그대로 두고, 본문에서 빠진 줄의 표시만 뺀다.
      */
     @Transactional
     public PostingView updateContent(UUID companyId, UUID recruitmentId, PostingContent content,
             RequiredCriteria required) {
-        return updateContent(companyId, recruitmentId, content, required, null, null);
+        return updateContent(companyId, recruitmentId, content, required, null, null, null);
     }
 
     /**
      * blind가 null이면 블라인드 여부를, form이 null이면 지원서 구성을 그대로 둔다. 블라인드면 학력 칸은 비워 저장하고,
      * 지원서 구성은 바뀐 블라인드 여부로 검사한다 (블라인드 채용은 학력 칸을 켤 수 없다).
+     * evaluation이 null이면 비중과 중요도를 그대로 두고, 본문에서 빠진 줄의 중요도만 뺀다.
      */
     @Transactional
     public PostingView updateContent(UUID companyId, UUID recruitmentId, PostingContent content,
-            RequiredCriteria required, Boolean blind, ApplicationFormSpec form) {
+            RequiredCriteria required, Boolean blind, ApplicationFormSpec form, PostingEvaluation evaluation) {
         JobPosting posting = posting(companyId, recruitmentId);
         requireDraft(recruits.get(companyId, recruitmentId));
         ApplicationFormSpec checked = form == null ? posting.getApplicationForm() : form.normalized();
@@ -175,6 +188,12 @@ public class PostingService {
         posting.update(content);
         if (required != null) {
             posting.markRequired(required);
+        }
+        if (evaluation != null) {
+            if (evaluation.areas() != null) {
+                evaluation.areas().checked();
+            }
+            posting.changeEvaluation(evaluation);
         }
         recruits.rename(companyId, recruitmentId, content.title());
         return view(companyId, recruitmentId);
@@ -363,7 +382,10 @@ public class PostingService {
         return MailPreview.of(receipt.subject(), receipt.content(), receipt.brand());
     }
 
-    /** HR이 접수 기간을 정해 게시한다. AI는 게시하지 않는다. 이미 지난 시작 시간은 게시한 때로 고친다. */
+    /**
+     * HR이 접수 기간을 정해 게시한다. AI는 게시하지 않는다. 이미 지난 시작 시간은 게시한 때로 고친다.
+     * 서류 평가 비중과 중요도는 이때 값으로 고정해, 그 뒤 회사 설정이 바뀌어도 모든 지원자를 같은 기준으로 세운다.
+     */
     @Transactional
     public PostingView publish(UUID companyId, UUID recruitmentId, UUID memberId, Instant openAt, Instant closeAt) {
         Instant now = Instant.now();
@@ -373,6 +395,8 @@ public class PostingService {
         JobPosting posting = lockPosting(companyId, recruitmentId);
         requireBlindConditions(posting);
         recruits.publish(companyId, recruitmentId);
+        EvaluationSettings settings = companies.evaluationSettings(companyId);
+        posting.freezeEvaluation(settings.areas(), settings.talentMarks());
         posting.publish(openAt.isBefore(now) ? now : openAt, closeAt, memberId);
         return view(companyId, recruitmentId);
     }
@@ -558,6 +582,14 @@ public class PostingService {
         return new PostingView(posting.getId(), recruitment.id(), companyName, recruitment.status(),
                 posting.content(), List.copyOf(posting.getNotices()), stages, documents(posting),
                 posting.getOpenAt(), posting.getCloseAt(), posting.getPublishedAt(), posting.getClosedAt(),
-                suggestionView, posting.design(), posting.required(), posting.getApplicationForm());
+                suggestionView, posting.design(), posting.required(), posting.getApplicationForm(),
+                evaluationView(posting));
+    }
+
+    private PostingView.EvaluationView evaluationView(JobPosting posting) {
+        PostingEvaluation evaluation = posting.evaluation();
+        return evaluation == null ? null : new PostingView.EvaluationView(evaluation.areas(),
+                companies.evaluationSettings(posting.getCompanyId()).areas(), evaluation.qualifications(),
+                evaluation.preferred());
     }
 }
