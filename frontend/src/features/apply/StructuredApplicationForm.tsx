@@ -43,6 +43,7 @@ import { PhotoField } from '@/features/apply/PhotoField'
 import {
   emptyValues,
   fileOf,
+  FIGURE_MARK,
   FILES,
   fromContent,
   PASSWORD,
@@ -79,8 +80,6 @@ const STEPS = ['정보 입력과 동의', '지원서 작성', '제출'] as const
 /** 파일마다 값 하나를 둔 객체 */
 const byField = <T,>(value: (file: (typeof FILES)[number]) => T) =>
   Object.fromEntries(FILES.map((file) => [file.field, value(file)])) as Record<FileField, T>
-/** AI가 쓴 그림 설명 줄의 표시 (ai 서버 intake.reading.figure_label) */
-const FIGURE_MARK = '쪽 그림 설명]'
 
 /**
  * 대화를 처음 열 때 입력창에 넣어 볼 수 있는 글. 누르면 입력창에 들어가고 보내지는 않는다.

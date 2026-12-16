@@ -601,6 +601,32 @@ describe('올린 파일 읽기와 확인 대화', () => {
     expect(appended()).toContainEqual(['experience', expect.any(File)])
   })
 
+  it('AI가 쓴 그림 설명 줄만 칠하고, 그 줄을 지우면 표시도 없앤다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const slots = structuredClone(READ.slots)!
+    const figure = '[이력서 1쪽 그림 설명] 흐름도.'
+    slots.careers[0].lines = [
+      { id: 'l1', text: '주문 API를 만들었습니다.' },
+      { id: 'l2', text: figure },
+    ]
+    renderForm(spec(), { reading: [{ ...READ, slots }] })
+    await toWriting()
+    fireEvent.change(screen.getByLabelText('이력서 파일'), { target: { files: [pdf()] } })
+    fireEvent.click(screen.getByRole('button', { name: '파일 읽기' }))
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+
+    const painted = () =>
+      [...document.querySelectorAll('[data-figure-line]')].map((line) => line.textContent)
+    expect(await screen.findByText('AI가 쓴 설명')).toBeInTheDocument()
+    expect(painted()).toEqual([`- ${figure}`])
+
+    fireEvent.change(screen.getByLabelText('경력 1 한 일'), {
+      target: { value: '- 주문 API를 만들었습니다.' },
+    })
+    expect(painted()).toEqual([])
+    expect(screen.queryByText('AI가 쓴 설명')).not.toBeInTheDocument()
+  })
+
   it('읽는 동안 칸과 제출을 잠그고, 끝나면 칸을 채운 뒤 질문을 띄운다', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const { bodies, appended, onSubmitted } = renderForm(spec(), {
