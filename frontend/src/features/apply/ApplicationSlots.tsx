@@ -39,6 +39,8 @@ export function SlotCards({ kind, skills }: { kind: SectionKind; skills: boolean
       return <EducationCards />
     case 'ACTIVITY':
       return <ActivityCards />
+    case 'AWARD':
+      return <AwardCards />
     case 'CERTIFICATE':
       return <CertificateCards />
     case 'LANGUAGE':
@@ -239,6 +241,54 @@ function ActivityCards() {
   )
 }
 
+function AwardCards() {
+  const { control } = useFormContext<StructuredValues>()
+  const cards = useFieldArray({ control, name: 'awards', keyName: 'key' })
+  return (
+    <CardList label="수상" name="awards" onAdd={() => cards.append(newCard('awards'))}>
+      {cards.fields.map((field, index) => {
+        const title = `수상 ${index + 1}`
+        return (
+          <Card
+            key={field.key}
+            id={field.id}
+            source={field.source}
+            title={title}
+            onRemove={() => cards.remove(index)}
+          >
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_140px]">
+              <TextSlot
+                label="상 이름"
+                aria={`${title} 상 이름`}
+                name={`awards.${index}.name`}
+                mark={`${field.id}.name`}
+                max={LIMITS.name}
+                className="col-span-2 sm:col-span-1"
+              />
+              <TextSlot
+                label="기관"
+                aria={`${title} 기관`}
+                name={`awards.${index}.where`}
+                mark={`${field.id}.where`}
+                max={LIMITS.label}
+              />
+              <TextSlot
+                label="수상 시기"
+                hint="YYYY.MM"
+                aria={`${title} 수상 시기`}
+                name={`awards.${index}.date`}
+                mark={`${field.id}.date`}
+                max={7}
+              />
+            </div>
+            <LinesSlot title={title} card={field.id} name={`awards.${index}.lines`} label="내용" />
+          </Card>
+        )
+      })}
+    </CardList>
+  )
+}
+
 function CertificateCards() {
   const { control } = useFormContext<StructuredValues>()
   const cards = useFieldArray({ control, name: 'certificates', keyName: 'key' })
@@ -332,7 +382,8 @@ function CardList({
   children,
 }: {
   label: string
-  name: 'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'languages'
+  name:
+    'careers' | 'projects' | 'education' | 'activities' | 'awards' | 'certificates' | 'languages'
   onAdd: () => void
   children: ReactNode
 }) {
@@ -522,8 +573,12 @@ function LinesSlot({
 }: {
   title: string
   card: string
-  name: `careers.${number}.lines` | `projects.${number}.lines` | `activities.${number}.lines`
-  /** 칸 이름. 교육, 활동은 한 일 대신 내용이다 */
+  name:
+    | `careers.${number}.lines`
+    | `projects.${number}.lines`
+    | `activities.${number}.lines`
+    | `awards.${number}.lines`
+  /** 칸 이름. 교육, 활동과 수상은 한 일 대신 내용이다 */
   label?: string
 }) {
   const { setValue, formState } = useFormContext<StructuredValues>()

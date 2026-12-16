@@ -16,12 +16,21 @@ from hiremate_ai.agents.analysis.application.extract import (
 )
 from hiremate_ai.agents.analysis.application.types import DigestRow, DigestSection, DocumentDigest
 from hiremate_ai.agents.guardrails import education_term
-from hiremate_ai.contract import ApplicantDocument, ApplicationContent, ContentActivity, ContentProject, DocumentType
+from hiremate_ai.contract import (
+    ApplicantDocument,
+    ApplicationContent,
+    ContentActivity,
+    ContentAward,
+    ContentProject,
+    DocumentType,
+)
 
 # 포트폴리오 카드 정리의 칸. 지원자가 쓴 카드 칸을 그대로 옮긴다 (모델이 문제, 해결, 성과로 나누지 않는다)
 CARD_PROJECT_COLUMNS = ["기간", "소속", "내용"]
 ACTIVITY_COLUMNS = ["기간", "기관", "내용"]
 ACTIVITY_SECTION = "교육, 활동"
+AWARD_COLUMNS = ["시기", "기관", "내용"]
+AWARD_SECTION = "수상"
 LANGUAGE_SECTION = "어학"
 
 TITLE_SEPARATOR = " · "
@@ -52,12 +61,26 @@ def activity_title(activity: ContentActivity) -> str:
     return card_title(activity.name, activity.where, activity_period(activity))
 
 
-def drawn_on(project: ContentProject) -> DocumentType:
+def award_title(award: ContentAward) -> str:
+    """backend가 이력서에 그리는 수상 카드 제목 (이름, 기관, 시기)."""
+    return card_title(award.name, award.where, award.date)
+
+
+def has_pages(content: ApplicationContent, document_type: DocumentType) -> bool:
+    """그 서류를 카드가 아니라 쪽 문서로 냈는가. backend `ApplicationContent.document`와 같다."""
+    return any(
+        document.type == document_type and any(page.text.strip() for page in document.pages)
+        for document in content.documents
+    )
+
+
+def drawn_on(project: ContentProject, content: ApplicationContent) -> DocumentType:
     """프로젝트 카드가 그려지는 서류. 이력서와 경험기술서에서 읽은 카드는 그 서류, 그 밖(출처 없음 포함)은
-    포트폴리오다."""
+    포트폴리오다. 그 서류를 쪽 문서로 냈으면 카드는 이력서에 그린다."""
+    kind = DocumentType.PORTFOLIO
     if project.source is not None and project.source.kind in ("RESUME", "EXPERIENCE"):
-        return DocumentType(project.source.kind)
-    return DocumentType.PORTFOLIO
+        kind = DocumentType(project.source.kind)
+    return DocumentType.RESUME if has_pages(content, kind) else kind
 
 
 def card_facts(content: ApplicationContent, document_type: DocumentType) -> ExtractedFacts:
@@ -66,7 +89,7 @@ def card_facts(content: ApplicationContent, document_type: DocumentType) -> Extr
     카드 줄 하나가 사실 하나이고 근거 문장은 그 줄이다. 경력 줄은 회사, 프로젝트 줄은 프로젝트에 속한다.
     프로젝트 기술은 기술 줄을 근거로 한 기술 사실이 된다. 기간은 카드 제목(이름, 기간)을 근거로 한다.
     한 일의 종류와 업무 분야는 비운다. 자격, 어학 카드는 서류에 그려지지 않아 사실로 만들지 않는다.
-    교육, 활동 카드는 이력서에 그려지지만 사실과 기간(경력 연수)에는 쓰지 않는다.
+    교육, 활동과 수상 카드는 이력서에 그려지지만 사실과 기간(경력 연수)에는 쓰지 않는다.
     문항 답(자기소개서)은 카드가 아니라 글이라 여기서 다루지 않는다.
     """
     facts: list[ExtractedFact] = []
@@ -77,7 +100,7 @@ def card_facts(content: ApplicationContent, document_type: DocumentType) -> Extr
             facts += _line_facts(career.lines, "EXPERIENCE", career.company, [])
             kind = _career_kind(career.role, career.company)
             periods += _period(career.company, career.role or "", kind, career.start, career.end, title)
-    projects = [project for project in content.projects if drawn_on(project) == document_type]
+    projects = [project for project in content.projects if drawn_on(project, content) == document_type]
     for project in projects:
         title = card_title(project.name, card_period(project.start, project.end, "진행 중"))
         facts += _line_facts(project.lines, "PROJECT", project.name, project.skills)
@@ -140,7 +163,7 @@ def card_digest(
     블라인드 채용(blind)이면 모델 정리(digest.py)처럼 학력이 드러나는 행과 자격, 어학은 뺀다. backend는 학교 이름과
     학점만 가리고 학위 같은 낱말은 남기기 때문이다. 그릴 카드가 없으면 None이다.
     """
-    projects = [project for project in content.projects if drawn_on(project) == document.type]
+    projects = [project for project in content.projects if drawn_on(project, content) == document.type]
     sections: list[DigestSection] = []
     if document.type in (DocumentType.PORTFOLIO, DocumentType.EXPERIENCE):
         rows = [
@@ -229,6 +252,22 @@ def card_digest(
             sections.append(DigestSection(title="주요 경험", columns=EXPERIENCE_COLUMNS, rows=experiences))
         if activities:
             sections.append(DigestSection(title=ACTIVITY_SECTION, columns=ACTIVITY_COLUMNS, rows=activities))
+        awards = [
+            row
+            for award in content.awards
+            if (
+                row := _card_row(
+                    document,
+                    award.name,
+                    [award.date or "", award.where or "", "\n".join(award.lines)],
+                    award.lines,
+                    award_title(award),
+                    blind=blind,
+                )
+            )
+        ]
+        if awards:
+            sections.append(DigestSection(title=AWARD_SECTION, columns=AWARD_COLUMNS, rows=awards))
         if skills or certificates:
             sections.append(DigestSection(title="기술 · 자격", tags=skills, items=list(dict.fromkeys(certificates))))
         if languages:

@@ -6,6 +6,7 @@ from hiremate_ai.agents.intake import read_application_files, reading
 from hiremate_ai.agents.intake.pages import PageBlock, PageRead, PageReader
 from hiremate_ai.agents.intake.reading import (
     ActivityFill,
+    AwardFill,
     Block,
     CareerFill,
     CertificateFill,
@@ -26,13 +27,27 @@ from hiremate_ai.agents.intake.types import (
     FormSpec,
     IntakeFile,
     IntakeReadRequest,
+    IntakeSlots,
 )
-from hiremate_ai.contract import ApplicantDetail, DocumentNormalizationRequest, NormalizedDocument, PdfPage
+from hiremate_ai.contract import (
+    ApplicantDetail,
+    ContentDocument,
+    ContentPage,
+    DocumentNormalizationRequest,
+    NormalizedDocument,
+    PdfPage,
+)
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 
 
 def form(
-    *, skills: bool = True, project: bool = True, activity: bool = True, certificate: bool = True, language: bool = True
+    *,
+    skills: bool = True,
+    project: bool = True,
+    activity: bool = True,
+    certificate: bool = True,
+    language: bool = True,
+    award: bool = False,
 ) -> FormSpec:
     return FormSpec(
         sections=[
@@ -40,6 +55,7 @@ def form(
             FormSection(kind="PROJECT", enabled=project, required=False, skills=skills),
             FormSection(kind="EDUCATION", enabled=False, required=False, skills=False),
             FormSection(kind="ACTIVITY", enabled=activity, required=False, skills=False),
+            FormSection(kind="AWARD", enabled=award, required=False, skills=False),
             FormSection(kind="CERTIFICATE", enabled=certificate, required=False, skills=False),
             FormSection(kind="LANGUAGE", enabled=language, required=False, skills=False),
         ],
@@ -122,30 +138,6 @@ async def test_card_values_come_from_the_document_text(yumin: IntakeFile) -> Non
     assert read.slots.projects[0].skills == ["MySQL"]
     assert "[3] 한빛카드 결제플랫폼팀 2022.03 ~ 현재" in llm.calls[0].user
     assert llm.calls[0].agent == "intake.read"
-
-
-async def test_resume_and_portfolio_cards_are_never_merged(yumin: IntakeFile) -> None:
-    llm = FakeLlm(
-        Fill(
-            projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.03 ~ 2022.09", lines=[LineFill(blocks=[5])])]
-        ),
-        Fill(
-            projects=[ProjectFill(name="승인 서버 응답 개선", period="2022.06 ~ 2022.12", lines=[LineFill(blocks=[4])])]
-        ),
-    )
-    yumin = IntakeFile(
-        type="RESUME", pages=[PdfPage(number=1, text=yumin.pages[0].text + "\n승인 서버 응답 개선 2022.03 ~ 2022.09")]
-    )
-
-    reading = await read_application_files(llm, request(yumin, PORTFOLIO))
-
-    resume, portfolio = reading.slots.projects
-    assert resume.source is not None and resume.source.kind == "RESUME"
-    assert portfolio.source is not None and (portfolio.source.kind, portfolio.source.pages) == ("PORTFOLIO", [2])
-    assert (portfolio.start, portfolio.end, portfolio.team) == ("2022.06", "2022.12", None)
-    assert [line.text for line in portfolio.lines] == ["승인 서버 응답 시간을 180ms에서 90ms로 줄였습니다."]
-    assert [doubt.kind for doubt in reading.doubts] == ["PERIOD_CONFLICT"]
-    assert [document.read for document in reading.documents] == [True, True]
 
 
 async def test_current_needs_a_marker_in_the_document() -> None:
@@ -259,7 +251,7 @@ def test_intake_file_reads_base64_content() -> None:
 
 
 def fixed_blocks(
-    monkeypatch: pytest.MonkeyPatch, *blocks: tuple[str, int | None], kind: FileType = "PORTFOLIO"
+    monkeypatch: pytest.MonkeyPatch, *blocks: tuple[str, int | None], kind: FileType = "RESUME"
 ) -> IntakeFile:
     """정제나 마크다운 없이 블록을 고정한다. 블록은 (글, 제목 단계)이고 모두 1쪽이다."""
     numbered = [Block(number, text, (1,), heading) for number, (text, heading) in enumerate(blocks, start=1)]
@@ -336,39 +328,6 @@ async def project_names(file: IntakeFile, *fills: ProjectFill) -> list[str]:
     return [project.name for project in read.slots.projects]
 
 
-async def test_project_name_comes_from_top_heading(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, *TOPICS)
-    fill = ProjectFill(name="Project - 1", blocks=[2], lines=[LineFill(blocks=[4])])
-    assert await project_names(file, fill) == ["별빛"]
-
-
-async def test_each_topic_is_its_own_card(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, *TOPICS)
-    assert await project_names(
-        file,
-        ProjectFill(name="Project - 1", topic_block=3, lines=[LineFill(blocks=[4])]),
-        ProjectFill(name="Project - 1", topic_block=5, lines=[LineFill(blocks=[6])]),
-    ) == ["별빛 / 캐시 도입으로 조회 지연 해결", "별빛 / 인증 흐름 정리"]
-
-
-async def test_topic_must_be_another_heading(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, *TOPICS)
-    assert await project_names(file, ProjectFill(name="별빛", topic_block=4, lines=[LineFill(blocks=[6])])) == ["별빛"]
-    assert await project_names(file, ProjectFill(name="별빛", topic_block=1, lines=[LineFill(blocks=[6])])) == ["별빛"]
-
-
-async def test_without_headings_model_name_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, ("별빛 서비스", None), ("작업 글 줄", None))
-    assert await project_names(file, ProjectFill(name="별빛 서비스", lines=[LineFill(blocks=[2])])) == ["별빛 서비스"]
-    assert await project_names(file, ProjectFill(name="없는 이름", lines=[LineFill(blocks=[2])])) == []
-
-
-async def test_long_topic_is_trimmed_to_name_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, ("별빛", 1), ("가" * 150, 2), ("작업 글 줄", None))
-    (name,) = await project_names(file, ProjectFill(name="별빛", topic_block=2, lines=[LineFill(blocks=[3])]))
-    assert len(name) == 100 and name.startswith("별빛 / 가")
-
-
 async def test_prompt_marks_headings(monkeypatch: pytest.MonkeyPatch) -> None:
     file = fixed_blocks(monkeypatch, *TOPICS)
 
@@ -385,7 +344,7 @@ async def no_normalize(document: DocumentNormalizationRequest) -> NormalizedDocu
 
 
 async def test_markdown_reader_replaces_normalization() -> None:
-    file = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="별빛\n작업 글")], content=b"%PDF-")
+    file = IntakeFile(type="RESUME", pages=[PdfPage(number=1, text="별빛\n작업 글")], content=b"%PDF-")
 
     async def markdown(content: bytes) -> list[tuple[int, str]]:
         assert content == b"%PDF-"
@@ -399,7 +358,7 @@ async def test_markdown_reader_replaces_normalization() -> None:
 
 
 async def test_markdown_failure_falls_back_to_page_lines() -> None:
-    file = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="별빛\n작업 글")], content=b"%PDF-")
+    file = IntakeFile(type="RESUME", pages=[PdfPage(number=1, text="별빛\n작업 글")], content=b"%PDF-")
 
     async def broken(content: bytes) -> list[tuple[int, str]]:
         raise RuntimeError("변환 실패")
@@ -416,7 +375,7 @@ async def test_markdown_failure_falls_back_to_page_lines() -> None:
 
 
 async def test_without_content_markdown_is_not_used() -> None:
-    file = IntakeFile(type="PORTFOLIO", pages=[PdfPage(number=1, text="별빛")])
+    file = IntakeFile(type="RESUME", pages=[PdfPage(number=1, text="별빛")])
 
     async def markdown(content: bytes) -> list[tuple[int, str]]:
         raise AssertionError("PDF 원본이 없으면 부르지 않는다")
@@ -440,26 +399,6 @@ async def test_resume_projects_keep_model_names(monkeypatch: pytest.MonkeyPatch)
         ProjectFill(name="결제 서버 개선", blocks=[3], lines=[LineFill(blocks=[4])]),
         ProjectFill(name="정산 배치 개선", blocks=[5], lines=[LineFill(blocks=[6])]),
     ) == ["결제 서버 개선", "정산 배치 개선"]
-
-
-async def test_two_projects_on_one_page_take_the_heading_above_them(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, ("별빛", 1), ("작업 글 줄", None), ("달빛", 1), ("다른 작업 줄", None))
-    assert await project_names(
-        file,
-        ProjectFill(name="별빛", lines=[LineFill(blocks=[2])]),
-        ProjectFill(name="달빛", lines=[LineFill(blocks=[4])]),
-    ) == ["별빛", "달빛"]
-
-
-async def test_project_title_is_found_across_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
-    file = fixed_blocks(monkeypatch, ("별빛", 1), ("캐시 도입 주제", 2), ("배경 글 줄을 길게 적음", None))
-    monkeypatch.setattr(reading, "CHUNK_CHARS", 20)
-    llm = FakeLlm(Fill(), Fill(projects=[ProjectFill(name="배경", lines=[LineFill(blocks=[3])])]))
-
-    read = await read_files(llm, request(file))
-
-    assert len(llm.calls) == 2
-    assert [project.name for project in read.slots.projects] == ["별빛"]
 
 
 async def test_claimed_part_of_a_joined_line_is_split_and_asked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -603,7 +542,7 @@ async def test_system_prompt_names_activities_by_content(monkeypatch: pytest.Mon
     system = llm.calls[0].system
     assert "항목 내용으로 고른다" in system
     assert "activities:" in system
-    assert "careers, projects, activities, certificates, languages" in system
+    assert "careers, projects, activities, certificates, languages, awards" in system
 
 
 LANGUAGE_BLOCKS = (
@@ -702,7 +641,7 @@ async def test_reading_keeps_the_page_texts_but_not_the_pdf() -> None:
         update={"pages": [*PORTFOLIO.pages, PdfPage(number=3, text="  ")], "content": b"%PDF-1.7"}
     )
 
-    reading = await read_application_files(FakeLlm(Fill()), request(portfolio), markdown=None)
+    reading = await read_application_files(FakeLlm(), request(portfolio), markdown=None)
 
     assert reading.texts == [
         FileText(
@@ -724,9 +663,9 @@ def pages_reader(**found: PageRead) -> PageReader:
     return read
 
 
-def upload(*texts: str) -> IntakeFile:
+def upload(*texts: str, kind: FileType = "RESUME") -> IntakeFile:
     pages = [PdfPage(number=number, text=text) for number, text in enumerate(texts, start=1)]
-    return IntakeFile(type="PORTFOLIO", pages=pages, content=b"%PDF-")
+    return IntakeFile(type=kind, pages=pages, content=b"%PDF-")
 
 
 async def test_figures_join_the_card_of_the_nearest_line() -> None:
@@ -757,10 +696,10 @@ async def test_figures_join_the_card_of_the_nearest_line() -> None:
     assert [[line.text for line in project.lines] for project in read.slots.projects] == [
         [
             "키를 만들어 중복 알림을 막았습니다.",
-            "[포트폴리오 1쪽 그림 설명] 서버가 저장소로 이어지는 흐름도.",
+            "[이력서 1쪽 그림 설명] 서버가 저장소로 이어지는 흐름도.",
             "재시도 간격을 늘렸습니다.",
         ],
-        ["[포트폴리오 2쪽 그림 설명] 요청이 캐시로 가는 도식.", "색인을 나눠 검색을 빠르게 했습니다."],
+        ["[이력서 2쪽 그림 설명] 요청이 캐시로 가는 도식.", "색인을 나눠 검색을 빠르게 했습니다."],
     ]
     # 그림 설명은 카드를 묻는 모델에게 보이지 않는다
     assert "흐름도" not in llm.calls[0].user
@@ -775,7 +714,7 @@ async def test_long_figures_are_split_with_a_label_and_personal_facts_are_droppe
 
     lines = [line.text for line in read.slots.projects[0].lines][1:]
     assert len(lines) > 1
-    assert all(line.startswith("[포트폴리오 1쪽 그림 설명] ") and len(line) <= 300 for line in lines)
+    assert all(line.startswith("[이력서 1쪽 그림 설명] ") and len(line) <= 300 for line in lines)
 
 
 async def test_pages_the_model_cannot_read_use_the_text_of_the_file() -> None:
@@ -798,7 +737,7 @@ async def test_scanned_pages_are_read_and_kept_for_the_file_search() -> None:
     reading_result = await read_application_files(FakeLlm(Fill()), request(upload("")), page_reader=reader)
 
     assert reading_result.documents[0].read
-    assert reading_result.texts == [FileText(type="PORTFOLIO", pages=[FilePage(number=1, text="스캔한 이력서 글")])]
+    assert reading_result.texts == [FileText(type="RESUME", pages=[FilePage(number=1, text="스캔한 이력서 글")])]
 
 
 async def test_page_lines_stay_as_written_and_a_left_out_line_comes_back() -> None:
@@ -841,3 +780,69 @@ async def test_page_lines_stay_as_written_and_a_left_out_line_comes_back() -> No
         ],
         ["화면을 고쳤습니다."],
     ]
+
+
+async def test_portfolio_and_experience_become_page_documents_without_asking_for_cards() -> None:
+    reader = pages_reader(
+        p1=seen(
+            PageBlock("중복 주문 해결", 1),
+            PageBlock("키 설계", kind="bullet"),
+            PageBlock("주문 번호로 만듦", kind="sub_bullet"),
+            PageBlock("서버가 저장소로 이어지는 흐름도.", figure=True),
+        ),
+        p2=seen(PageBlock("옮기다 만 글"), complete=False),
+    )
+    portfolio, experience = upload("글", "  ", kind="PORTFOLIO"), upload("글", "둘째 쪽", kind="EXPERIENCE")
+
+    read = await read_files(FakeLlm(), request(portfolio, experience), page_reader=reader)
+
+    first = "## 중복 주문 해결\n\n- 키 설계\n    - 주문 번호로 만듦\n\n"
+    first += "> **그림 설명**\n>\n> 서버가 저장소로 이어지는 흐름도."
+    assert read.slots.documents == [
+        ContentDocument(type="PORTFOLIO", pages=[ContentPage(number=1, text=first), ContentPage(number=2, text="")]),
+        ContentDocument(
+            type="EXPERIENCE", pages=[ContentPage(number=1, text=first), ContentPage(number=2, text="둘째 쪽")]
+        ),
+    ]
+    assert read.slots.projects == []
+    assert [document.read for document in read.documents] == [True, True]
+
+
+async def test_a_file_read_first_is_shown_while_the_next_is_read() -> None:
+    shown: list[int] = []
+
+    async def on_file(documents: object, slots: IntakeSlots) -> None:
+        shown.append(len(slots.documents))
+
+    await read_files(FakeLlm(Fill()), request(upload("글", kind="PORTFOLIO"), upload("글")), on_file=on_file)
+
+    assert shown == [1]
+
+
+AWARD_BLOCKS = (("가상 해커톤 대상", None), ("가상 협회 2024.05", None), ("주문 챗봇을 만들어 1위", None))
+AWARD = AwardFill(
+    name="가상 해커톤 대상", where="가상 협회", date="2024.05", blocks=[1, 2], lines=[LineFill(blocks=[3])]
+)
+
+
+async def test_award_keeps_the_month_the_organization_and_the_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *AWARD_BLOCKS)
+
+    read = await read_files(FakeLlm(Fill(awards=[AWARD])), request(file, spec=form(award=True)))
+
+    (card,) = read.slots.awards
+    assert (card.name, card.where, card.date) == ("가상 해커톤 대상", "가상 협회", "2024.05")
+    assert [line.text for line in card.lines] == ["주문 챗봇을 만들어 1위"]
+    assert read.slots.activities == []
+
+
+async def test_award_goes_to_activities_when_the_posting_has_no_award_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *AWARD_BLOCKS)
+
+    read = await read_files(FakeLlm(Fill(awards=[AWARD])), request(file))
+    off = await read_files(FakeLlm(Fill(awards=[AWARD])), request(file, spec=form(activity=False)))
+
+    (card,) = read.slots.activities
+    assert (card.name, card.start, card.end) == ("가상 해커톤 대상", "2024.05", "2024.05")
+    assert read.slots.awards == []
+    assert off.slots.activities == [] and off.slots.awards == []

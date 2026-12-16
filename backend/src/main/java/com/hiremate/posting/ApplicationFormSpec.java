@@ -9,11 +9,11 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 
 /**
- * 공고마다 HR이 정하는 지원서 구성. 공통 칸(경력 · 프로젝트 · 학력 · 자격)을 켜고 끄고 필수와 순서를 정하고,
+ * 공고마다 HR이 정하는 지원서 구성. 공통 칸(경력, 프로젝트, 학력, 교육과 활동, 수상, 자격, 어학)을 켜고 끄고 필수와 순서를 정하고,
  * 이력서 · 포트폴리오 파일을 받을지와 회사 문항을 정한다. 칸 목록 순서가 지원 화면 순서다.
  * 공통 칸은 모든 기업이 같아 분석과 비교가 한 모양을 유지한다. 그 밖에 물을 것은 회사 문항으로 넣는다.
  *
- * @param sections 네 종류 칸이 한 번씩 모두 들어 있다
+ * @param sections 모든 종류의 칸이 한 번씩 들어 있다
  * @param questions 회사 문항. 지원자는 모두 답한다
  */
 public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, List<CompanyQuestion> questions) {
@@ -38,6 +38,7 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
         PROJECT("프로젝트"),
         EDUCATION("학력"),
         ACTIVITY("교육, 활동"),
+        AWARD("수상"),
         CERTIFICATE("자격"),
         LANGUAGE("어학");
 
@@ -75,6 +76,7 @@ public record ApplicationFormSpec(List<FormSection> sections, FilePolicy files, 
                 new FormSection(SectionKind.PROJECT, true, false, true),
                 new FormSection(SectionKind.EDUCATION, false, false, false),
                 new FormSection(SectionKind.ACTIVITY, true, false, false),
+                new FormSection(SectionKind.AWARD, true, false, false),
                 new FormSection(SectionKind.CERTIFICATE, true, false, false),
                 new FormSection(SectionKind.LANGUAGE, true, false, false)),
                 FilePolicy.OPTIONAL,

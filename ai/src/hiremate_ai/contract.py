@@ -229,12 +229,22 @@ class ContentEducation(ContractModel):
 
 
 class ContentActivity(ContractModel):
-    """교육 과정, 부트캠프, 동아리, 대외활동, 수상. 분석의 사실과 경력에는 쓰지 않고 서류에 그리기만 한다."""
+    """교육 과정, 부트캠프, 동아리, 대외활동. 분석의 사실과 경력에는 쓰지 않고 서류에 그리기만 한다."""
 
     name: str
     where: str | None = None
     start: str | None = None
     end: str | None = None
+    lines: list[str] = Field(default_factory=list)
+    source: CardSource | None = None
+
+
+class ContentAward(ContractModel):
+    """수상. where는 준 기관이다. 교육, 활동처럼 서류에 그리기만 한다."""
+
+    name: str
+    where: str | None = None
+    date: str | None = None
     lines: list[str] = Field(default_factory=list)
     source: CardSource | None = None
 
@@ -260,19 +270,36 @@ class ContentAnswer(ContractModel):
     text: str
 
 
+class ContentPage(ContractModel):
+    """쪽 하나의 마크다운 글. 쓰는 문법은 backend PageMarkdown에 있다."""
+
+    number: int = Field(ge=1)
+    text: str
+
+
+class ContentDocument(ContractModel):
+    """쪽마다 문서로 옮긴 포트폴리오나 경험기술서. 지원자가 확인하고 고친 글이다."""
+
+    type: Literal["PORTFOLIO", "EXPERIENCE"]
+    pages: list[ContentPage] = Field(default_factory=list)
+
+
 class ApplicationContent(ContractModel):
     """지원자가 검토하고 고쳐서 제출한 공통 칸 지원서 (apply.ApplicationContent). 지원서의 원본이다.
 
-    backend가 이 카드로 이력서, 포트폴리오, 자기소개서 서류를 그린다. 문항 답은 자기소개서 서류로 읽는다.
+    backend가 이 카드로 이력서와 자기소개서 서류를 그리고, documents로 포트폴리오와 경험기술서를 그린다. 문항 답은
+    자기소개서 서류로 읽는다. documents가 생기기 전에 낸 지원서의 포트폴리오와 경험기술서는 프로젝트 카드로 그린다.
     """
 
     careers: list[ContentCareer] = Field(default_factory=list)
     projects: list[ContentProject] = Field(default_factory=list)
     education: list[ContentEducation] = Field(default_factory=list)
     activities: list[ContentActivity] = Field(default_factory=list)
+    awards: list[ContentAward] = Field(default_factory=list)
     certificates: list[ContentCertificate] = Field(default_factory=list)
     languages: list[ContentLanguage] = Field(default_factory=list)
     answers: list[ContentAnswer] = Field(default_factory=list)
+    documents: list[ContentDocument] = Field(default_factory=list)
 
 
 class ApplicantDetail(ContractModel):

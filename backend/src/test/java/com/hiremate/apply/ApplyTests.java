@@ -414,17 +414,20 @@ class ApplyTests extends IntegrationTest {
         TestApi hr = newHr();
         Posting optional = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("ACTIVITY", false, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false),
                 section("LANGUAGE", false, false, false)), "OPTIONAL",
                 question("q1", "지원 동기", 500)), false);
         Posting none = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("ACTIVITY", false, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false),
                 section("LANGUAGE", false, false, false)), "NONE",
                 question("q1", "지원 동기", 500)), false);
         Posting required = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, true, false),
                 section("PROJECT", true, false, false), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("ACTIVITY", false, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false),
                 section("LANGUAGE", false, false, false)), "REQUIRED",
                 question("q1", "지원 동기", 500)), false);
         Map<String, Object> project = Map.of("name", "결제 API 개편", "where", "", "start", "2022.09", "end", "2023.06",
@@ -622,7 +625,8 @@ class ApplyTests extends IntegrationTest {
         Posting on = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
         Posting off = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
                 section("PROJECT", true, false, true), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("ACTIVITY", false, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false),
                 section("LANGUAGE", false, false, false)), "OPTIONAL",
                 question("q1", "지원 동기", 500)), false);
         Map<String, Object> activity = activity("가상 백엔드 과정", "가상 교육원", "2025.01");
@@ -650,7 +654,8 @@ class ApplyTests extends IntegrationTest {
         Posting on = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
         Posting off = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
                 section("PROJECT", true, false, true), section("EDUCATION", false, false, false),
-                section("ACTIVITY", false, false, false), section("CERTIFICATE", true, false, false),
+                section("ACTIVITY", false, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false),
                 section("LANGUAGE", false, false, false)), "OPTIONAL", question("q1", "지원 동기", 500)), false);
         Map<String, Object> toeic = language("TOEIC", "900", "2025.03");
 
@@ -668,6 +673,73 @@ class ApplyTests extends IntegrationTest {
                 new ApplicationContent.Language("TOEIC", "900", "2025.03", null),
                 new ApplicationContent.Language("OPIc", null, null, null));
         assertThat(detail.certificates()).isEqualTo("정보처리기사 (2020.11)\nTOEIC 900 (2025.03)\nOPIc");
+    }
+
+    @Test
+    @DisplayName("수상 카드는 켠 칸에서만 받고, 이름, 기관, 시기, 개수 상한을 지키며, 이력서 서류에 그린다")
+    void checksAndDrawsAwards() throws Exception {
+        TestApi hr = newHr();
+        Posting on = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Posting off = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
+                section("PROJECT", true, false, true), section("EDUCATION", false, false, false),
+                section("ACTIVITY", true, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false), section("LANGUAGE", false, false, false)), "OPTIONAL",
+                question("q1", "지원 동기", 500)), false);
+        Map<String, Object> award = award("가상 해커톤 대상", "가상 협회", "2024.05");
+
+        rejected(off, with(content(), "awards", List.of(award)));
+        rejected(on, with(content(), "awards", List.of(award("", "가상 협회", "2024.05"))));
+        rejected(on, with(content(), "awards", List.of(award("가상 해커톤 대상", "가".repeat(51), "2024.05"))));
+        rejected(on, with(content(), "awards", List.of(award("가상 해커톤 대상", "", "2024.13"))));
+        rejected(on, with(content(), "awards", java.util.Collections.nCopies(21, award)));
+        expect(anonymous().multipart(on.applyPath(), structuredForm("award@example.com",
+                with(content(), "awards", List.of(award)))), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, on));
+        assertThat(detail.content().awards()).containsExactly(new ApplicationContent.Award("가상 해커톤 대상", "가상 협회",
+                "2024.05", List.of("주문 챗봇을 만들었습니다."), null));
+        assertThat(detail.documents().getFirst().text())
+                .contains("수상\n가상 해커톤 대상 · 가상 협회 · 2024.05\n- 주문 챗봇을 만들었습니다.");
+    }
+
+    @Test
+    @DisplayName("쪽 문서는 함께 올린 파일의 쪽만 받아 그 서류로 그리고, 필수인 프로젝트 칸을 대신한다")
+    void takesPageDocumentsOfUploadedFiles() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm(List.of(section("CAREER", true, false, false),
+                section("PROJECT", true, true, true), section("EDUCATION", false, false, false),
+                section("ACTIVITY", false, false, false), section("AWARD", false, false, false),
+                section("CERTIFICATE", true, false, false), section("LANGUAGE", false, false, false)), "OPTIONAL",
+                question("q1", "지원 동기", 500)), false);
+        FilePart file = new TestApi.FilePart("포트폴리오.pdf", "application/pdf", pdf("Portfolio"));
+        Map<String, Object> none = with(content(), "projects", List.of());
+
+        rejected(posting, none);
+        rejected(posting, with(none, "documents", List.of(pages("PORTFOLIO", 1, "## 정산 배치"))));
+        for (Map<String, Object> document : List.of(pages("PORTFOLIO", 2, "## 정산 배치"),
+                pages("EXPERIENCE", 1, "## 정산 배치"), pages("RESUME", 1, "## 정산 배치"),
+                pages("PORTFOLIO", 1, "가".repeat(10_001)), pages("PORTFOLIO", 1, "  "))) {
+            Map<String, Object> input = structuredForm("pages" + UUID.randomUUID() + "@example.com",
+                    with(none, "documents", List.of(document)));
+            input.put("portfolio", file);
+            expect(anonymous().multipart(posting.applyPath(), input), 400);
+        }
+        Map<String, Object> input = structuredForm("pages@example.com",
+                with(none, "documents", List.of(pages("PORTFOLIO", 1, "## 정산 배치\n\n- 처리 시간을 줄였습니다."))));
+        input.put("portfolio", file);
+        expect(anonymous().multipart(posting.applyPath(), input), 201);
+
+        ApplicantDetail detail = applications.detail(hr.companyId(), onlyApplication(hr, posting));
+        assertThat(detail.documents()).filteredOn(document -> document.type() == DocumentType.PORTFOLIO)
+                .extracting(ApplicantDocument::text).containsExactly("포트폴리오\n정산 배치\n- 처리 시간을 줄였습니다.");
+    }
+
+    private static Map<String, Object> pages(String type, int number, String text) {
+        return Map.of("type", type, "pages", List.of(Map.of("number", number, "text", text)));
+    }
+
+    private static Map<String, Object> award(String name, String where, String date) {
+        return Map.of("name", name, "where", where, "date", date, "lines", List.of("주문 챗봇을 만들었습니다."));
     }
 
     private static Map<String, Object> language(String name, String score, String date) {

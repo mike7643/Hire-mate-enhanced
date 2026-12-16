@@ -13,7 +13,15 @@ from typing import Any
 from hiremate_ai.agents.intake.types import FormSpec, IntakeAnswer, IntakeOp, IntakeSlots
 
 PERIOD = re.compile(r"^(19|20)\d{2}\.(0[1-9]|1[0-2])$")
-MAX_CARDS = {"careers": 20, "projects": 30, "education": 10, "activities": 20, "certificates": 30, "languages": 10}
+MAX_CARDS = {
+    "careers": 20,
+    "projects": 30,
+    "education": 10,
+    "activities": 20,
+    "awards": 20,
+    "certificates": 30,
+    "languages": 10,
+}
 MAX_LINES = 40
 MAX_LINE = 300
 MAX_SKILLS = 20
@@ -27,6 +35,7 @@ SECTION_KEYS = {
     "PROJECT": "projects",
     "EDUCATION": "education",
     "ACTIVITY": "activities",
+    "AWARD": "awards",
     "CERTIFICATE": "certificates",
     "LANGUAGE": "languages",
 }
@@ -36,19 +45,21 @@ NAME_FIELDS = {
     "projects": "name",
     "education": "school",
     "activities": "name",
+    "awards": "name",
     "certificates": "name",
     "languages": "name",
 }
 # 한 일(내용) 줄을 가진 칸
-LINE_KEYS = ("careers", "projects", "activities")
-# 기간 대신 취득 시기(date) 하나만 가진 칸
-DATE_KEYS = ("certificates", "languages")
+LINE_KEYS = ("careers", "projects", "activities", "awards")
+# 기간 대신 취득, 수상 시기(date) 하나만 가진 칸
+DATE_KEYS = ("awards", "certificates", "languages")
 # 칸마다 글 칸과 길이 상한. None은 기간(YYYY.MM)이다.
 FIELDS: dict[str, dict[str, int | None]] = {
     "careers": {"company": MAX_NAME, "role": MAX_LABEL, "start": None, "end": None},
     "projects": {"name": MAX_NAME, "where": MAX_LABEL, "team": MAX_TEAM, "start": None, "end": None},
     "education": {"school": MAX_NAME, "major": MAX_NAME, "degree": MAX_LABEL, "start": None, "end": None},
     "activities": {"name": MAX_NAME, "where": MAX_LABEL, "start": None, "end": None},
+    "awards": {"name": MAX_NAME, "where": MAX_LABEL, "date": None},
     "certificates": {"name": MAX_NAME, "date": None},
     "languages": {"name": MAX_NAME, "score": MAX_LABEL, "date": None},
 }
@@ -57,6 +68,7 @@ _OP_CARDS = {
     "project": "projects",
     "education": "education",
     "activity": "activities",
+    "award": "awards",
     "certificate": "certificates",
     "language": "languages",
 }

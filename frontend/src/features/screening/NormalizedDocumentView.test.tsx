@@ -185,3 +185,40 @@ describe('정제 문서(서류 원문) 보기', () => {
     expect(unmatched).toEqual(['지원자가 쓰지 않은 문장입니다'])
   })
 })
+
+describe('쪽 문서로 낸 서류', () => {
+  const figure = '[포트폴리오 1쪽 그림 설명] 서버가 저장소로 이어지는 흐름도.'
+  const pages: NormalizedDocument = {
+    schemaVersion: '1.0',
+    document: { id: 'doc', type: 'portfolio', title: '포트폴리오', pageCount: 1 },
+    blocks: [
+      { id: 'b1', type: 'paragraph', pages: [1], text: figure },
+      {
+        id: 'b2',
+        type: 'list',
+        pages: [1],
+        items: [
+          { id: 'i1', text: '1. 키 확인', pages: [1], items: [] },
+          { id: 'i2', text: '키 설계', pages: [1], items: [] },
+        ],
+      },
+    ],
+  }
+
+  it('그림 설명을 상자로 보이고, 근거 밑줄은 설명 글에만 긋는다', () => {
+    const { container } = render(
+      <NormalizedDocumentView document={pages} spans={matchEvidence(pages, [figure]).spans} />,
+    )
+
+    const box = screen.getByRole('figure', { name: '그림 설명' })
+    expect(box).toHaveTextContent('포트폴리오 1쪽 그림 설명 (AI가 쓴 글)')
+    expect(container.querySelector('mark')).toHaveTextContent(/^서버가 저장소로 이어지는 흐름도$/)
+  })
+
+  it('번호가 글에 있는 항목에는 글머리표를 붙이지 않는다', () => {
+    render(<NormalizedDocumentView document={pages} />)
+
+    expect(screen.getByText('1. 키 확인')).toHaveClass('list-none')
+    expect(screen.getByText('키 설계')).not.toHaveClass('list-none')
+  })
+})

@@ -832,8 +832,9 @@ class PostingTests extends IntegrationTest {
 
         JsonNode form = json(expect(hr.get(base), 200)).path("applicationForm");
         assertThat(form.path("sections").valueStream().map(section -> section.path("kind").asString()).toList())
-                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE");
-        assertThat(form.path("sections").get(3).path("enabled").asBoolean()).isFalse();
+                .containsExactly("CAREER", "PROJECT", "EDUCATION", "AWARD", "ACTIVITY", "CERTIFICATE",
+                        "LANGUAGE");
+        assertThat(form.path("sections").get(4).path("enabled").asBoolean()).isFalse();
         content.put("applicationForm", form);
         expect(hr.put(base, content), 200);
     }
@@ -861,8 +862,39 @@ class PostingTests extends IntegrationTest {
 
         JsonNode form = json(expect(hr.get(base), 200)).path("applicationForm");
         assertThat(form.path("sections").valueStream().map(section -> section.path("kind").asString()).toList())
-                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE");
-        assertThat(form.path("sections").get(5).path("enabled").asBoolean()).isFalse();
+                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "AWARD", "CERTIFICATE",
+                        "LANGUAGE");
+        assertThat(form.path("sections").get(6).path("enabled").asBoolean()).isFalse();
+        content.put("applicationForm", form);
+        expect(hr.put(base, content), 200);
+    }
+
+    @Test
+    @DisplayName("수상 칸이 생기기 전에 저장한 구성은 리비전이 그 칸을 꺼서 교육, 활동 칸 뒤에 넣고, 다시 돌려도 한 번만 넣는다")
+    void migrationAddsAwardSectionToSavedForms() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        String recruitmentId = draft.path("recruitmentId").asString();
+        String base = "/api/recruitments/" + recruitmentId + "/posting";
+        Map<String, Object> content = postingBody();
+        content.put("applicationForm", form(false, "OPTIONAL", question("q1", "지원 동기", 500)));
+        expect(hr.put(base, content), 200);
+        jdbc.update("""
+                update job_postings set application_form = jsonb_set(application_form, '{sections}',
+                  (select jsonb_agg(s) from jsonb_array_elements(application_form->'sections') s
+                   where s->>'kind' <> 'AWARD'))
+                where recruitment_id = ?::uuid""", recruitmentId);
+        String migration = new String(getClass().getResourceAsStream(
+                "/db/migration/V74__application_form_award.sql").readAllBytes(), StandardCharsets.UTF_8);
+
+        jdbc.execute(migration);
+        jdbc.execute(migration);
+
+        JsonNode form = json(expect(hr.get(base), 200)).path("applicationForm");
+        assertThat(form.path("sections").valueStream().map(section -> section.path("kind").asString()).toList())
+                .containsExactly("CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "AWARD", "CERTIFICATE",
+                        "LANGUAGE");
+        assertThat(form.path("sections").get(4).path("enabled").asBoolean()).isFalse();
         content.put("applicationForm", form);
         expect(hr.put(base, content), 200);
     }
@@ -949,9 +981,9 @@ class PostingTests extends IntegrationTest {
         JsonNode applied = json(expect(hr.post(base + "/suggestion/apply", null), 200));
         JsonNode form = applied.path("applicationForm");
         assertThat(form.path("files").asString()).isEqualTo("REQUIRED");
-        assertThat(form.path("sections").get(4).path("kind").asString()).isEqualTo("CERTIFICATE");
-        assertThat(form.path("sections").get(4).path("enabled").asBoolean()).isTrue();
-        assertThat(form.path("sections").get(4).path("required").asBoolean()).isTrue();
+        assertThat(form.path("sections").get(5).path("kind").asString()).isEqualTo("CERTIFICATE");
+        assertThat(form.path("sections").get(5).path("enabled").asBoolean()).isTrue();
+        assertThat(form.path("sections").get(5).path("required").asBoolean()).isTrue();
         assertThat(documentRows(applied.path("documents")))
                 .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true",
                         "경험기술서|PDF|false");
@@ -998,6 +1030,7 @@ class PostingTests extends IntegrationTest {
                 Map.of("kind", "PROJECT", "enabled", true, "required", false, "skills", true),
                 Map.of("kind", "EDUCATION", "enabled", education, "required", false, "skills", false),
                 Map.of("kind", "ACTIVITY", "enabled", true, "required", false, "skills", false),
+                Map.of("kind", "AWARD", "enabled", true, "required", false, "skills", false),
                 Map.of("kind", "CERTIFICATE", "enabled", true, "required", false, "skills", false),
                 Map.of("kind", "LANGUAGE", "enabled", true, "required", false, "skills", false)),
                 "files", files, "questions", List.of(questions));

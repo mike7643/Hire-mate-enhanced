@@ -8,7 +8,7 @@ import com.hiremate.apply.IntakeSlots;
  *
  * <p>op마다 쓰는 필드:
  * set(card, field, value: null이면 비움), setCurrent(card, current),
- * addCard(career, project, education, activity, certificate, language 중 하나), removeCard(card),
+ * addCard(career, project, education, activity, award, certificate, language 중 하나), removeCard(card),
  * setLine(card, line, text),
  * addLine(card, line: 새 줄 ID, text), removeLine(card, line),
  * moveLine(card: 지금 카드, line, to: 옮길 카드), addSkill, removeSkill(card, skill),
@@ -19,5 +19,5 @@ import com.hiremate.apply.IntakeSlots;
 public record IntakeOp(String op, String card, String field, String value, Boolean current, String line,
         String text, String to, String skill, String questionId, Integer index, IntakeSlots.Career career,
         IntakeSlots.Project project, IntakeSlots.Education education, IntakeSlots.Activity activity,
-        IntakeSlots.Certificate certificate, IntakeSlots.Language language) {
+        IntakeSlots.Award award, IntakeSlots.Certificate certificate, IntakeSlots.Language language) {
 }

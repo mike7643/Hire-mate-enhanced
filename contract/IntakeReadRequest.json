@@ -30,6 +30,12 @@
         "skills": false
       },
       {
+        "kind": "AWARD",
+        "enabled": true,
+        "required": false,
+        "skills": false
+      },
+      {
         "kind": "CERTIFICATE",
         "enabled": false,
         "required": false,

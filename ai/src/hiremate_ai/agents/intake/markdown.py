@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from hiremate_ai.agents.intake.pages import BlockKind
+
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _BULLET = re.compile(r"^(?:[•\-*]|\d{1,2}[.)])\s+")
 _IMAGE = "[Image]"
@@ -18,6 +20,7 @@ class MarkdownBlock:
     page: int
     heading: int | None
     """제목 단계(# 개수). 제목이 아니면 None."""
+    kind: BlockKind = "paragraph"
 
 
 def markdown_blocks(pages: list[tuple[int, str]]) -> list[MarkdownBlock]:
@@ -30,40 +33,44 @@ def markdown_blocks(pages: list[tuple[int, str]]) -> list[MarkdownBlock]:
     for page, text in pages:
         for paragraph in re.split(r"\n\s*\n", text):
             current: list[str] = []
+            kind: BlockKind = "paragraph"
             for raw in paragraph.splitlines():
                 line = raw.strip()
                 if not line or line == _IMAGE:
                     continue
                 if line.startswith("|"):
                     # 표는 줄마다 한 블록. 칸은 ' | '로 잇고 구분선 줄은 버린다
-                    _close(blocks, current, page)
+                    _close(blocks, current, page, kind)
+                    kind = "paragraph"
                     if not _TABLE_RULE.match(line):
                         cells = [_plain(cell) for cell in line.strip().strip("|").split("|")]
                         row = " | ".join(cell for cell in cells if cell)
                         if row:
-                            blocks.append(MarkdownBlock(row, page, None))
+                            blocks.append(MarkdownBlock(row, page, None, "table_row"))
                     continue
                 heading = _HEADING.match(line)
                 if heading:
-                    _close(blocks, current, page)
+                    _close(blocks, current, page, kind)
+                    kind = "paragraph"
                     title = _plain(heading.group(2))
                     if title:
                         blocks.append(MarkdownBlock(title, page, len(heading.group(1))))
                     continue
                 bullet = _BULLET.match(line)
                 if bullet:
-                    _close(blocks, current, page)
+                    _close(blocks, current, page, kind)
+                    kind = "bullet"
                     line = line[bullet.end() :]
                 current.append(_plain(line))
-            _close(blocks, current, page)
+            _close(blocks, current, page, kind)
     return blocks
 
 
-def _close(blocks: list[MarkdownBlock], current: list[str], page: int) -> None:
+def _close(blocks: list[MarkdownBlock], current: list[str], page: int, kind: BlockKind) -> None:
     """모은 줄을 한 블록으로 잇고 비운다."""
     joined = " ".join(" ".join(current).split())
     if joined:
-        blocks.append(MarkdownBlock(joined, page, None))
+        blocks.append(MarkdownBlock(joined, page, None, kind))
     current.clear()
 
 

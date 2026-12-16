@@ -103,7 +103,12 @@ HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 �
 짧은 ID(c1)와 출처(`source`: 파일과 쪽, 대화면 `CHAT`)가 붙고, 한 일 줄도 ID(l1)를 가진다. backend는 `doubts`를
 그대로 보관했다가 대화를 열 때(`IntakeTurnRequest.input`의 START) 넘긴다.
 요청의 문서마다 `content`는 PDF 원본(표준 base64)이다. ai 워커가 쪽 이미지를 만들어 읽을 때 쓰고, 없으면 `pages` 글로 읽는다.
-그림 설명은 카드의 줄(`lines`)에 `[포트폴리오 3쪽 그림 설명]`을 앞에 붙여 들어간다. 화면은 이 표시로 그림 설명을 알아본다.
+이력서는 공통 칸의 카드로 나눠 넣고, 포트폴리오와 경험기술서는 `slots.documents`에 쪽마다 문서로 옮긴다(`type`, `pages`: 쪽마다
+`number`와 `text`). `text`는 마크다운이고 `##` 제목, `###` 소제목, `- ` 목록(4칸 들여쓰면 아래 항목), `1. ` 번호 항목, `|` 표,
+`> **그림 설명**` 인용 글만 쓴다. ai `intake/documents.py`가 쓰고 backend `PageMarkdown`과 화면 `pageMarkdown.ts`가 읽으니
+문법을 바꾸면 셋을 함께 고친다. 지원자가 고친 문서는 `ApplicationContent.documents`로 제출한다. 확인 대화에는 보내지 않는다.
+이력서의 그림 설명은 카드의 줄(`lines`)에 `[이력서 1쪽 그림 설명]`을 앞에 붙여 들어간다. 화면은 이 표시로 그림 설명을 알아본다.
+수상(`awards`)은 이름, 기관(`where`), 시기(`date`), 내용(`lines`)이다.
 `IntakeTurnRequest` · `IntakeTurnResult`는 확인 대화 한 번(`POST /agents/intake/turn`, SSE `done`)의 요청 · 응답이다.
 칸 값은 지원자 브라우저가 들고 매번 보내며, 응답은 칸 변경 명령(`ops`)과 지금 묻는 질문 카드다.
 `sessionLost`가 `true`면 ai 서버가 대화를 잃은 것이고, 화면은 `resolved`에 모은 질문을 빼고 START부터 다시 한다.

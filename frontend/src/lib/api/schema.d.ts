@@ -2478,7 +2478,7 @@ export interface components {
         };
         FormSection: {
             /** @enum {string} */
-            kind: "CAREER" | "PROJECT" | "EDUCATION" | "ACTIVITY" | "CERTIFICATE" | "LANGUAGE";
+            kind: "CAREER" | "PROJECT" | "EDUCATION" | "ACTIVITY" | "AWARD" | "CERTIFICATE" | "LANGUAGE";
             enabled: boolean;
             required: boolean;
             skills: boolean;
@@ -3194,6 +3194,14 @@ export interface components {
             lines: components["schemas"]["Line"][];
             source: components["schemas"]["CardSource"];
         };
+        Award: {
+            id: string;
+            name: string;
+            where: string;
+            date: string;
+            lines: components["schemas"]["Line"][];
+            source: components["schemas"]["CardSource"];
+        };
         CardSource: {
             /** @enum {string} */
             kind: "RESUME" | "PORTFOLIO" | "EXPERIENCE" | "CHAT";
@@ -3241,8 +3249,10 @@ export interface components {
             projects: components["schemas"]["Project"][];
             education: components["schemas"]["Education"][];
             activities: components["schemas"]["Activity"][];
+            awards: components["schemas"]["Award"][];
             certificates: components["schemas"]["Certificate"][];
             languages: components["schemas"]["Language"][];
+            documents: components["schemas"]["PageDocument"][];
         };
         IntakeTurnRequest: {
             session: string;
@@ -3262,6 +3272,16 @@ export interface components {
         Line: {
             id: string;
             text: string;
+        };
+        Page: {
+            /** Format: int32 */
+            number: number;
+            text: string;
+        };
+        PageDocument: {
+            /** @enum {string} */
+            type: "RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE";
+            pages: components["schemas"]["Page"][];
         };
         Project: {
             id: string;
@@ -3299,6 +3319,7 @@ export interface components {
             project: components["schemas"]["Project"];
             education: components["schemas"]["Education"];
             activity: components["schemas"]["Activity"];
+            award: components["schemas"]["Award"];
             certificate: components["schemas"]["Certificate"];
             language: components["schemas"]["Language"];
         };
@@ -3354,9 +3375,11 @@ export interface components {
             projects: components["schemas"]["Project"][];
             education: components["schemas"]["Education"][];
             activities: components["schemas"]["Activity"][];
+            awards: components["schemas"]["Award"][];
             certificates: components["schemas"]["Certificate"][];
             languages: components["schemas"]["Language"][];
             answers: components["schemas"]["Answer"][];
+            documents: components["schemas"]["PageDocument"][];
         };
         MyApplication: {
             /** Format: int32 */
@@ -3828,6 +3851,7 @@ export interface components {
             schoolCleared: boolean;
             originalsWithName: ("RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE")[];
             normalized: components["schemas"]["NormalizedDocumentView"][];
+            pageDocuments: ("RESUME" | "COVER_LETTER" | "PORTFOLIO" | "EXPERIENCE" | "CERTIFICATE")[];
         };
         ListItem: {
             id: string;
@@ -4178,9 +4202,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            token: string;
             parameterName: string;
             headerName: string;
+            token: string;
         };
         CsrfResponse: {
             token: string;

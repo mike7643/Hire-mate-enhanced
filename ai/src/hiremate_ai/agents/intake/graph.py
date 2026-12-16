@@ -154,6 +154,7 @@ _EDITS_SYSTEM = f"""너는 오타 수정안 목록을 보고 지원자가 글로
 {UNTRUSTED_RULE}"""
 
 
+DOCUMENTS_INTRO = "{files} 내용은 쪽마다 문서로 옮겼어요. 그림 설명은 AI가 썼으니 원본 쪽과 견줘 꼭 확인해 주세요. "
 FIGURES_INTRO = "그림과 차트는 AI가 글로 설명했어요. '그림 설명'이라고 적힌 줄이 맞는지 꼭 확인해 주세요. "
 
 
@@ -167,7 +168,10 @@ def intro(context: TurnContext, count: int) -> str:
             if count
             else "왼쪽 내용은 눌러서 바로 고치거나 여기에 적어 주세요."
         )
-        figures = FIGURES_INTRO if FIGURE_MARK in context.sheet.slots.model_dump_json() else ""
+        drawn = [FILE_LABELS[document.type] for document in read if document.type != "RESUME"]
+        figures = DOCUMENTS_INTRO.format(files="와 ".join(drawn)) if drawn else ""
+        if not drawn and FIGURE_MARK in context.sheet.slots.model_dump_json():
+            figures = FIGURES_INTRO
         return f"{files}을 읽고 왼쪽처럼 정리했어요. {figures}{follow}"
     form = context.posting.form
     if form.enabled("CAREER"):

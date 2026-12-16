@@ -43,6 +43,7 @@ class ApplicationContentTests {
     }
 
     private static ApplicationContent content(List<Certificate> certificates, List<Language> languages) {
-        return new ApplicationContent(List.of(), List.of(), List.of(), List.of(), certificates, languages, List.of());
+        return new ApplicationContent(List.of(), List.of(), List.of(), List.of(), List.of(), certificates,
+                languages, List.of(), List.of());
     }
 }

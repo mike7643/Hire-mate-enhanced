@@ -58,8 +58,10 @@ export function DocumentViewer({
   detail: CandidateDetail
 }) {
   const [tab, setTab] = useState<Tab>('PROFILE')
-  // 서류 요약을 먼저 보여 주고, 원문은 눌러서 본다
-  const [fullText, setFullText] = useState(false)
+  // 서류 요약을 먼저 보여 주고, 원문은 눌러서 본다. 지원자가 확인한 쪽 문서는 문서를 먼저 보이고 정리를 눌러서 본다
+  const [switched, setSwitched] = useState(false)
+  const paged = (detail.pageDocuments ?? []).some((type) => type === tab)
+  const fullText = paged !== switched
   const analysis = useCandidateAnalysis(
     stageId,
     detail.row.applicationId,
@@ -94,7 +96,7 @@ export function DocumentViewer({
             aria-selected={tab === item.key}
             onClick={() => {
               setTab(item.key)
-              setFullText(false)
+              setSwitched(false)
             }}
             className={cn(
               '-mb-px border-b-2 pb-2',
@@ -137,7 +139,7 @@ export function DocumentViewer({
                 {(hasDigest || sections.length > 0) && (
                   <button
                     type="button"
-                    onClick={() => setFullText((value) => !value)}
+                    onClick={() => setSwitched((value) => !value)}
                     className="mr-3 ml-auto hover:text-foreground"
                   >
                     {fullText ? (hasDigest ? '정리 보기' : '문항별 요약 보기') : '원문 보기'}

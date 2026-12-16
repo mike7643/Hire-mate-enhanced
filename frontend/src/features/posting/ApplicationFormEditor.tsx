@@ -24,6 +24,7 @@ const SECTION_SLOTS: Record<SectionKind, string> = {
   PROJECT: '이름 · 기간 · 소속 · 인원 · 한 일',
   EDUCATION: '학교 · 전공 · 기간',
   ACTIVITY: '이름, 기관, 기간, 내용',
+  AWARD: '상 이름, 기관, 수상 시기, 내용',
   CERTIFICATE: '자격 이름 · 취득 시기',
   LANGUAGE: '시험 이름, 점수나 등급, 취득 시기',
 }
@@ -216,7 +217,7 @@ export function ApplicationFormEditor({
           <p className="text-xs text-muted-foreground">{files.description}</p>
           {form.files !== 'NONE' && (
             <p className="text-xs text-muted-foreground">
-              올린 파일은 원본으로 보관하고, 서류 분석은 지원서 칸에 적은 글로 해요
+              올린 파일은 원본으로 보관하고, 서류 분석은 지원자가 확인한 지원서 글로 해요
             </p>
           )}
         </div>

@@ -62,6 +62,7 @@ describe('ApplicationFormEditor', () => {
       'CAREER',
       'EDUCATION',
       'ACTIVITY',
+      'AWARD',
       'CERTIFICATE',
       'LANGUAGE',
     ])
@@ -105,7 +106,7 @@ describe('ApplicationFormEditor', () => {
 
   it('파일을 받으면 원본으로만 보관한다고 알리고, 받지 않으면 알리지 않는다', () => {
     render(<Harness onChange={vi.fn()} />)
-    const note = '올린 파일은 원본으로 보관하고, 서류 분석은 지원서 칸에 적은 글로 해요'
+    const note = '올린 파일은 원본으로 보관하고, 서류 분석은 지원자가 확인한 지원서 글로 해요'
     expect(screen.getByText(note)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '받지 않음' }))

@@ -16,6 +16,16 @@ export const fileOf = (kind: string) => FILES.find((file) => file.kind === kind)
 
 export type CardSource = { kind: FileKind | 'CHAT'; pages: number[] }
 
+/** 쪽마다 문서로 옮긴 파일. 글은 마크다운이고(PageMarkdownView) 지원자가 원본과 견줘 고친다 */
+export type PageDocument = {
+  type: 'PORTFOLIO' | 'EXPERIENCE'
+  pages: { number: number; text: string }[]
+}
+
+/** 글이 있는 쪽이 하나라도 있는지. 이런 문서가 있으면 필수인 프로젝트 칸을 비워도 된다 */
+export const hasPages = (documents: { pages?: { text?: string }[] }[]) =>
+  documents.some((document) => document.pages?.some((page) => page.text?.trim()))
+
 /** 공통 칸 지원서(backend ApplicationContent) 요청 JSON. 문항 글은 서버가 공고 구성에서 채운다 */
 export type ApplicationContent = {
   careers: {
@@ -44,12 +54,20 @@ export type ApplicationContent = {
     end: string | null
     source: CardSource | null
   }[]
-  /** 교육 과정, 부트캠프, 동아리, 대외활동, 수상. 예전에 낸 지원서에는 없을 수 있다 */
+  /** 교육 과정, 부트캠프, 동아리, 대외활동. 예전에 낸 지원서에는 없을 수 있다 */
   activities?: {
     name: string
     where: string | null
     start: string | null
     end: string | null
+    lines: string[]
+    source: CardSource | null
+  }[]
+  /** 수상. 예전에 낸 지원서에는 없을 수 있다 */
+  awards?: {
+    name: string
+    where: string | null
+    date: string | null
     lines: string[]
     source: CardSource | null
   }[]
@@ -62,6 +80,8 @@ export type ApplicationContent = {
     source: CardSource | null
   }[]
   answers: { questionId: string; text: string }[]
+  /** 쪽마다 문서로 옮긴 포트폴리오, 경험기술서. 예전에 낸 지원서에는 없을 수 있다 */
+  documents?: PageDocument[]
 }
 
 /**
@@ -111,6 +131,14 @@ export type IntakeSlots = {
     lines: { id: string; text: string }[]
     source: CardSource | null
   }[]
+  awards: {
+    id: string
+    name: string
+    where: string | null
+    date: string | null
+    lines: { id: string; text: string }[]
+    source: CardSource | null
+  }[]
   certificates: { id: string; name: string; date: string | null; source: CardSource | null }[]
   languages: {
     id: string
@@ -119,6 +147,8 @@ export type IntakeSlots = {
     date: string | null
     source: CardSource | null
   }[]
+  /** 파일 읽기 결과에만 있다. 확인 대화에는 보내지 않는다 */
+  documents?: PageDocument[]
 }
 
 /** 칸 종류마다 폼 값의 이름. backend ApplicationContent의 필드 이름과 같다 */
@@ -127,6 +157,7 @@ export const SLOT_KEYS = {
   PROJECT: 'projects',
   EDUCATION: 'education',
   ACTIVITY: 'activities',
+  AWARD: 'awards',
   CERTIFICATE: 'certificates',
   LANGUAGE: 'languages',
 } as const satisfies Record<SectionKind, string>
@@ -142,6 +173,7 @@ export const LIMITS = {
   line: 300,
   skills: 20,
   skill: 50,
+  page: 10_000,
 }
 
 export const REQUIRED = '필수 항목이에요.'
@@ -193,9 +225,24 @@ const shape = z.object({
   activities: z.array(
     z.object({ ...card, name: z.string(), where: z.string(), ...period, lines: z.array(line) }),
   ),
+  awards: z.array(
+    z.object({
+      ...card,
+      name: z.string(),
+      where: z.string(),
+      date: z.string(),
+      lines: z.array(line),
+    }),
+  ),
   certificates: z.array(z.object({ ...card, name: z.string(), date: z.string() })),
   languages: z.array(z.object({ ...card, name: z.string(), score: z.string(), date: z.string() })),
   answers: z.array(z.object({ questionId: z.string(), text: z.string() })),
+  documents: z.array(
+    z.object({
+      type: z.enum(['PORTFOLIO', 'EXPERIENCE']),
+      pages: z.array(z.object({ number: z.number(), text: z.string() })),
+    }),
+  ),
   resume: file,
   portfolio: file,
   experience: file,
@@ -248,7 +295,8 @@ export function structuredSchema(form: ApplicationFormSpec, originals?: Original
 
     for (const section of form.sections) {
       const key = SLOT_KEYS[section.kind]
-      if (section.enabled && section.required && values[key].length === 0) {
+      const written = section.kind === 'PROJECT' && hasPages(values.documents)
+      if (section.enabled && section.required && values[key].length === 0 && !written) {
         issue([key, 'root'], REQUIRED)
       }
     }
@@ -276,6 +324,13 @@ export function structuredSchema(form: ApplicationFormSpec, originals?: Original
       dates(['activities', i], activity, null, false)
       lines(['activities', i, 'lines'], activity.lines)
     })
+    values.awards.forEach((award, i) => {
+      text(['awards', i, 'name'], award.name, LIMITS.name, true)
+      text(['awards', i, 'where'], award.where, LIMITS.label)
+      const date = award.date.trim()
+      if (date && !PERIOD.test(date)) issue(['awards', i, 'date'], PERIOD_FORMAT)
+      lines(['awards', i, 'lines'], award.lines)
+    })
     values.certificates.forEach((certificate, i) => {
       text(['certificates', i, 'name'], certificate.name, LIMITS.name, true)
       const date = certificate.date.trim()
@@ -289,6 +344,11 @@ export function structuredSchema(form: ApplicationFormSpec, originals?: Original
     })
     values.answers.forEach((answer, i) =>
       text(['answers', i, 'text'], answer.text, maxLength.get(answer.questionId) ?? 0, true),
+    )
+    values.documents.forEach((document, i) =>
+      document.pages.forEach((page, j) =>
+        text(['documents', i, 'pages', j, 'text'], page.text, LIMITS.page),
+      ),
     )
     const hasFile = values.resume || values.portfolio || originals?.resume || originals?.portfolio
     if (form.files === 'REQUIRED' && !hasFile) issue(['resume'], FILE_REQUIRED)
@@ -314,8 +374,10 @@ export function emptyValues(form: ApplicationFormSpec): StructuredValues {
     projects: [],
     education: [],
     activities: [],
+    awards: [],
     certificates: [],
     languages: [],
+    documents: [],
     answers: form.questions.map((question) => ({ questionId: question.id, text: '' })),
     resume: null,
     portfolio: null,
@@ -337,7 +399,7 @@ export function localId(prefix: 'c' | 'l') {
 
 type Slots = Pick<StructuredValues, SlotKey>
 export type SlotKey =
-  'careers' | 'projects' | 'education' | 'activities' | 'certificates' | 'languages'
+  'careers' | 'projects' | 'education' | 'activities' | 'awards' | 'certificates' | 'languages'
 
 /** 직접 추가하는 빈 카드. 출처가 없다 */
 export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
@@ -367,6 +429,14 @@ export function newCard<K extends SlotKey>(key: K): Slots[K][number] {
       name: '',
       where: '',
       ...period,
+      lines: [{ id: localId('l'), value: '' }],
+    },
+    awards: {
+      id: localId('c'),
+      source: null,
+      name: '',
+      where: '',
+      date: '',
       lines: [{ id: localId('l'), value: '' }],
     },
     certificates: { id: localId('c'), source: null, name: '', date: '' },
@@ -441,6 +511,15 @@ export function toContent(
           lines: kept(activity.lines),
           source: source(activity.source),
         })),
+    awards: !enabled('AWARD')
+      ? []
+      : values.awards.map((award) => ({
+          name: award.name.trim(),
+          where: optional(award.where),
+          date: optional(award.date),
+          lines: kept(award.lines),
+          source: source(award.source),
+        })),
     certificates: !enabled('CERTIFICATE')
       ? []
       : values.certificates.map((certificate) => ({
@@ -460,6 +539,11 @@ export function toContent(
       questionId: answer.questionId,
       text: answer.text.trim(),
     })),
+    // 빈 쪽과, 함께 올리지 않은 파일의 문서는 뺀다
+    documents: values.documents
+      .filter(({ type }) => values[fileOf(type).field] || originals?.[fileOf(type).field])
+      .map(({ type, pages }) => ({ type, pages: pages.filter((page) => page.text.trim()) }))
+      .filter(({ pages }) => pages.length > 0),
   }
 }
 
@@ -513,6 +597,14 @@ export function toSlots(values: Slots): IntakeSlots {
       current: activity.current,
       lines: lines(activity.lines),
       source: activity.source,
+    })),
+    awards: values.awards.map((award) => ({
+      id: award.id,
+      name: award.name.trim(),
+      where: optional(award.where),
+      date: optional(award.date),
+      lines: lines(award.lines),
+      source: award.source,
     })),
     certificates: values.certificates.map((certificate) => ({
       id: certificate.id,
@@ -578,6 +670,13 @@ export function fromSlot<K extends SlotKey>(key: K, card: SlotCard<K>): Slots[K]
       current: false,
       lines: lines(activity.lines),
     }),
+    awards: (award) => ({
+      ...base,
+      name: award.name,
+      where: text(award.where),
+      date: text(award.date),
+      lines: lines(award.lines),
+    }),
     certificates: (certificate) => ({
       ...base,
       name: certificate.name,
@@ -600,6 +699,7 @@ export function fromSlots(slots: IntakeSlots): Slots {
     projects: slots.projects.map((card) => fromSlot('projects', card)),
     education: slots.education.map((card) => fromSlot('education', card)),
     activities: (slots.activities ?? []).map((card) => fromSlot('activities', card)),
+    awards: (slots.awards ?? []).map((card) => fromSlot('awards', card)),
     certificates: slots.certificates.map((card) => fromSlot('certificates', card)),
     languages: (slots.languages ?? []).map((card) => fromSlot('languages', card)),
   }
@@ -665,6 +765,14 @@ export function fromContent(
       current: false,
       lines: lines(activity.lines),
     })),
+    awards: (content.awards ?? []).map((award) => ({
+      id: localId('c'),
+      source: award.source ?? null,
+      name: award.name,
+      where: text(award.where),
+      date: text(award.date),
+      lines: lines(award.lines),
+    })),
     certificates: content.certificates.map((certificate) => ({
       id: localId('c'),
       source: certificate.source ?? null,
@@ -682,5 +790,6 @@ export function fromContent(
       questionId: question.id,
       text: answers.get(question.id) ?? '',
     })),
+    documents: content.documents ?? [],
   }
 }

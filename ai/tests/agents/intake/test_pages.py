@@ -45,6 +45,8 @@ async def test_reader_sends_the_page_image_and_keeps_headings_and_figures() -> N
                 PageItem(type="title", text="알림 중복 제거"),
                 PageItem(type="heading", text="가" * 61),
                 PageItem(type="bullet", text="▪"),
+                PageItem(type="bullet", text="키 설계"),
+                PageItem(type="sub_bullet", text="주문 번호로 만듦"),
                 PageItem(type="table_row", text="| 지표 | 전 | 후 |"),
                 PageItem(type="figure", text="A에서 B로 이어지는 흐름도."),
             ]
@@ -58,7 +60,9 @@ async def test_reader_sends_the_page_image_and_keeps_headings_and_figures() -> N
     assert read.blocks == [
         PageBlock("알림 중복 제거", 1),
         PageBlock("가" * 61),
-        PageBlock("지표 | 전 | 후"),
+        PageBlock("키 설계", kind="bullet"),
+        PageBlock("주문 번호로 만듦", kind="sub_bullet"),
+        PageBlock("지표 | 전 | 후", kind="table_row"),
         PageBlock("A에서 B로 이어지는 흐름도.", figure=True),
     ]
 

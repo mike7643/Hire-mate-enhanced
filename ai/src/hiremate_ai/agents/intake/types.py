@@ -9,9 +9,9 @@ from uuid import UUID
 
 from pydantic import BeforeValidator, Field, PlainSerializer
 
-from hiremate_ai.contract import ContractModel, PdfPage
+from hiremate_ai.contract import ContentDocument, ContractModel, PdfPage
 
-SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "CERTIFICATE", "LANGUAGE"]
+SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "AWARD", "CERTIFICATE", "LANGUAGE"]
 FileType = Literal["RESUME", "PORTFOLIO", "EXPERIENCE"]
 
 SECTION_LABELS: dict[str, str] = {
@@ -19,6 +19,7 @@ SECTION_LABELS: dict[str, str] = {
     "PROJECT": "프로젝트",
     "EDUCATION": "학력",
     "ACTIVITY": "교육, 활동",
+    "AWARD": "수상",
     "CERTIFICATE": "자격",
     "LANGUAGE": "어학",
 }
@@ -115,6 +116,15 @@ class Activity(ContractModel):
     source: CardSource | None = None
 
 
+class Award(ContractModel):
+    id: str
+    name: str
+    where: str | None = None
+    date: str | None = None
+    lines: list[Line] = Field(default_factory=list)
+    source: CardSource | None = None
+
+
 class Certificate(ContractModel):
     id: str
     name: str
@@ -131,14 +141,19 @@ class Language(ContractModel):
 
 
 class IntakeSlots(ContractModel):
-    """지원서를 쓰는 동안의 공통 칸 (apply.IntakeSlots). 끝이 비고 current가 아니면 끝을 아직 모르는 것이다."""
+    """지원서를 쓰는 동안의 공통 칸 (apply.IntakeSlots). 끝이 비고 current가 아니면 끝을 아직 모르는 것이다.
+
+    documents는 쪽마다 문서로 옮긴 포트폴리오, 경험기술서다. 지원자가 화면에서 고치고 확인 대화에는 보내지 않는다.
+    """
 
     careers: list[Career] = Field(default_factory=list)
     projects: list[Project] = Field(default_factory=list)
     education: list[Education] = Field(default_factory=list)
     activities: list[Activity] = Field(default_factory=list)
+    awards: list[Award] = Field(default_factory=list)
     certificates: list[Certificate] = Field(default_factory=list)
     languages: list[Language] = Field(default_factory=list)
+    documents: list[ContentDocument] = Field(default_factory=list)
 
 
 class IntakeAnswer(ContractModel):
@@ -180,6 +195,7 @@ class IntakeOp(ContractModel):
     project: Project | None = None
     education: Education | None = None
     activity: Activity | None = None
+    award: Award | None = None
     certificate: Certificate | None = None
     language: Language | None = None
 

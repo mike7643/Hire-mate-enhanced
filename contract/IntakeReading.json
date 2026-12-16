@@ -110,6 +110,26 @@
         }
       }
     ],
+    "awards": [
+      {
+        "id": "c90",
+        "name": "가상 해커톤 대상",
+        "where": "가상 협회",
+        "date": "2024.05",
+        "lines": [
+          {
+            "id": "l90",
+            "text": "주문 챗봇을 만들었습니다."
+          }
+        ],
+        "source": {
+          "kind": "RESUME",
+          "pages": [
+            1
+          ]
+        }
+      }
+    ],
     "certificates": [],
     "languages": [
       {
@@ -123,6 +143,17 @@
             1
           ]
         }
+      }
+    ],
+    "documents": [
+      {
+        "type": "PORTFOLIO",
+        "pages": [
+          {
+            "number": 1,
+            "text": "## 정산 배치 개편\n\n### 작업 내용\n\n- 정산 배치를 Kafka 이벤트로 나눔\n    - 처리 시간을 40분에서 12분으로 줄임\n\n> **그림 설명**\n>\n> 배치가 이벤트를 나눠 처리하는 흐름도."
+          }
+        ]
       }
     ]
   },
@@ -162,6 +193,7 @@
               "project": null,
               "education": null,
               "activity": null,
+              "award": null,
               "certificate": null,
               "language": null
             },
@@ -181,6 +213,7 @@
               "project": null,
               "education": null,
               "activity": null,
+              "award": null,
               "certificate": null,
               "language": null
             }
