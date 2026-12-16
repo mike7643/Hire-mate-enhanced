@@ -1,5 +1,7 @@
 package com.hiremate.posting;
 
+import com.hiremate.company.AreaWeights;
+import com.hiremate.company.ImportanceMarks;
 import com.hiremate.recruit.RecruitmentStatus;
 import com.hiremate.recruit.StageIcon;
 import com.hiremate.recruit.StageStatus;
@@ -16,7 +18,17 @@ public record PostingView(UUID postingId, UUID recruitmentId, String companyName
         @Schema(nullable = true) Instant publishedAt, @Schema(nullable = true) Instant closedAt,
         @Schema(nullable = true) PostingSuggestionView suggestion,
         @Schema(nullable = true) PosterDesign poster, RequiredCriteria required,
-        @Schema(nullable = true) ApplicationFormSpec applicationForm) {
+        @Schema(nullable = true) ApplicationFormSpec applicationForm,
+        @Schema(nullable = true) EvaluationView evaluation) {
+
+    /**
+     * 서류 평가 비중과 중요도. 중요도가 생기기 전에 게시한 공고면 evaluation 자체가 null이다.
+     *
+     * @param areas 이 공고의 영역 비중. null이면 회사 설정(companyAreas)을 따르는 작성 중 공고다
+     */
+    public record EvaluationView(@Schema(nullable = true) AreaWeights areas, AreaWeights companyAreas,
+            ImportanceMarks qualifications, ImportanceMarks preferred) {
+    }
 
     /** status는 전형 진행 상태다. 수정안의 단계는 아직 전형이 없어 null이다. */
     public record PostingStage(UUID id, String name, StageType type, @Schema(nullable = true) StageStatus status,

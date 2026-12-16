@@ -9,6 +9,7 @@ import com.hiremate.IntegrationTest;
 import com.hiremate.TestApi;
 import com.hiremate.TestFixtures;
 import com.hiremate.TestMailConfiguration;
+import com.hiremate.company.AreaWeights;
 import com.hiremate.recruit.StageDraft;
 import com.hiremate.recruit.StageType;
 import java.nio.charset.StandardCharsets;
@@ -351,6 +352,166 @@ class PostingTests extends IntegrationTest {
         assertThat(careers.path("content").has("requiredQualifications")).isFalse();
         assertThat(json(expect(hr.get(base), 200)).path("required").path("qualifications"))
                 .extracting(JsonNode::asString).containsExactly("학사 이상");
+    }
+
+    @Test
+    @DisplayName("줄 중요도는 공고에 있는 줄에만 남고, 필수 자격요건에는 두지 않으며, 우대사항 높음은 필수 표시로도 저장한다")
+    void importanceFollowsLines() throws Exception {
+        TestApi hr = newHr();
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        UUID id = UUID.fromString(draft.path("recruitmentId").asString());
+        String base = "/api/recruitments/" + id + "/posting";
+        Map<String, Object> content = weighted(List.of("Java 3년 이상", "대용량 처리", "SQL"),
+                List.of("Kafka 운영", "오픈소스 기여"));
+        content.put("requiredQualifications", List.of("Java 3년 이상"));
+        content.put("evaluation", Map.of(
+                "qualifications", marks(List.of(" 대용량 처리 ", "Java 3년 이상", "공고에 없는 줄"), List.of("SQL")),
+                "preferred", marks(List.of("Kafka 운영"), List.of("오픈소스 기여"))));
+
+        JsonNode saved = json(expect(hr.put(base, content), 200));
+        assertMarks(saved.path("evaluation").path("qualifications"), List.of("대용량 처리"), List.of("SQL"));
+        assertMarks(saved.path("evaluation").path("preferred"), List.of("Kafka 운영"), List.of("오픈소스 기여"));
+        assertThat(saved.path("required").path("preferred")).extracting(JsonNode::asString)
+                .containsExactly("Kafka 운영");
+
+        // 빼고 보내면 그대로 두고, 본문에서 빠진 줄의 중요도만 뺀다
+        content.remove("evaluation");
+        content.remove("requiredQualifications");
+        content.put("preferred", List.of("오픈소스 기여"));
+        saved = json(expect(hr.put(base, content), 200));
+        assertMarks(saved.path("evaluation").path("qualifications"), List.of("대용량 처리"), List.of("SQL"));
+        assertMarks(saved.path("evaluation").path("preferred"), List.of(), List.of("오픈소스 기여"));
+        assertThat(saved.path("required").path("preferred")).isEmpty();
+
+        // 필수로 켠 줄의 중요도는 지운다. 우대사항 필수만 보내는 요청은 높음으로 읽는다
+        content.put("requiredQualifications", List.of("Java 3년 이상", "대용량 처리"));
+        content.put("requiredPreferred", List.of("오픈소스 기여"));
+        saved = json(expect(hr.put(base, content), 200));
+        assertMarks(saved.path("evaluation").path("qualifications"), List.of(), List.of("SQL"));
+        assertMarks(saved.path("evaluation").path("preferred"), List.of("오픈소스 기여"), List.of());
+
+        // AI 수정안으로 바뀐 줄은 보통으로 돌아간다
+        PostingContent current = postings.draftContext(hr.companyId(), id).content();
+        PostingContent suggested = new PostingContent(current.title(), current.jobCategory(),
+                current.employmentType(), current.career(), current.location(), current.intro(), current.duties(),
+                List.of("Java 3년 이상", "대용량 처리", "SQL 튜닝"), current.preferred(), current.benefits(),
+                current.headcount(), current.position(), current.education(), current.workHours(), current.salary());
+        postings.suggest(hr.companyId(), id, new PostingSuggestion(suggested, null, null, List.of("qualifications")));
+        saved = json(expect(hr.post(base + "/suggestion/apply", null), 200));
+        assertMarks(saved.path("evaluation").path("qualifications"), List.of(), List.of());
+    }
+
+    @Test
+    @DisplayName("비중을 정하지 않은 초안은 회사 설정을 따르고, 게시하면 비중과 인재상 중요도까지 고정되어 지원자에게는 보내지 않는다")
+    void publishFreezesEvaluation() throws Exception {
+        TestApi hr = newHr();
+        String settings = "/api/companies/me/evaluation-settings";
+        expect(hr.put("/api/companies/me/profile", Map.of("intro", "", "culture", "", "talents",
+                List.of(Map.of("title", "협업", "description", "")), "benefits", List.of())), 200);
+        expect(hr.put(settings, Map.of("areas", areas(40, 30, 30), "talents",
+                List.of(Map.of("title", "협업", "importance", "HIGH")))), 200);
+        JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
+        UUID id = UUID.fromString(draft.path("recruitmentId").asString());
+        String base = "/api/recruitments/" + id + "/posting";
+        assertThat(draft.path("evaluation").path("areas").isNull()).isTrue();
+        assertAreas(draft.path("evaluation").path("companyAreas"), 40, 30, 30);
+        assertThat(postings.evaluation(hr.companyId(), id)).isEmpty();
+
+        Map<String, Object> content = weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"));
+        content.put("evaluation", Map.of("areas", areas(50, 20, 20)));
+        assertThat(json(expect(hr.put(base, content), 400)).path("code").asString()).isEqualTo("INVALID_WEIGHTS");
+        content.put("evaluation", Map.of("areas", areas(70, 20, 10)));
+        assertAreas(json(expect(hr.put(base, content), 200)).path("evaluation").path("areas"), 70, 20, 10);
+        // 비중을 빼고 보내면 회사 설정을 다시 따른다
+        content.put("evaluation", Map.of("preferred", marks(List.of("Kafka 운영"), List.of())));
+        assertThat(json(expect(hr.put(base, content), 200)).path("evaluation").path("areas").isNull()).isTrue();
+
+        publish(hr, base);
+        expect(hr.put(settings, Map.of("areas", areas(0, 0, 100), "talents",
+                List.of(Map.of("title", "협업", "importance", "LOW")))), 200);
+
+        assertAreas(json(expect(hr.get(base), 200)).path("evaluation").path("areas"), 40, 30, 30);
+        PostingEvaluation frozen = postings.evaluation(hr.companyId(), id).orElseThrow();
+        assertThat(frozen.areas()).isEqualTo(new AreaWeights(40, 30, 30));
+        assertThat(frozen.preferred().high()).containsExactly("Kafka 운영");
+        assertThat(frozen.talents().high()).containsExactly("협업");
+        expect(hr.put(base, content), 409);
+        JsonNode careers = json(expect(anonymous().get("/api/public/postings/" + draft.path("postingId").asString()),
+                200));
+        assertThat(careers.toString()).doesNotContain("evaluation", "companyAreas", "\"high\"");
+    }
+
+    @Test
+    @DisplayName("중요도가 생기기 전에 우대사항을 필수로 표시한 초안은 높음으로 읽고, 그때 게시한 공고에는 값이 없다")
+    void oldRequiredPreferredReadsAsHigh() throws Exception {
+        TestApi hr = newHr();
+        String id = json(expect(hr.post("/api/recruitments", null), 201)).path("recruitmentId").asString();
+        String base = "/api/recruitments/" + id + "/posting";
+        Map<String, Object> content = weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"));
+        content.put("requiredPreferred", List.of("Kafka 운영"));
+        expect(hr.put(base, content), 200);
+        clearEvaluation(id);
+
+        assertMarks(json(expect(hr.get(base), 200)).path("evaluation").path("preferred"), List.of("Kafka 운영"),
+                List.of());
+        publish(hr, base);
+        assertThat(postings.evaluation(hr.companyId(), UUID.fromString(id)).orElseThrow().preferred().high())
+                .containsExactly("Kafka 운영");
+
+        clearEvaluation(id);
+        assertThat(json(expect(hr.get(base), 200)).path("evaluation").isNull()).isTrue();
+        assertThat(postings.evaluation(hr.companyId(), UUID.fromString(id))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("비중과 자격요건 중요도가 달라도 평가 기준 버전은 같아 분석을 다시 하지 않는다")
+    void rubricVersionIgnoresWeights() throws Exception {
+        TestApi hr = newHr();
+        UUID id = UUID.fromString(json(expect(hr.post("/api/recruitments", null), 201)).path("recruitmentId")
+                .asString());
+        String base = "/api/recruitments/" + id + "/posting";
+        Map<String, Object> content = weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"));
+        expect(hr.put(base, content), 200);
+        String before = postings.screeningRubric(hr.companyId(), id).criteriaVersion();
+        content.put("evaluation", Map.of("areas", areas(10, 80, 10), "qualifications",
+                marks(List.of("Java 3년 이상"), List.of()), "preferred", marks(List.of(), List.of("Kafka 운영"))));
+        expect(hr.put(base, content), 200);
+        assertThat(postings.screeningRubric(hr.companyId(), id).criteriaVersion()).isEqualTo(before);
+    }
+
+    private void clearEvaluation(String recruitmentId) {
+        jdbc.update("update job_postings set evaluation_weights = null where recruitment_id = ?",
+                UUID.fromString(recruitmentId));
+    }
+
+    private static Map<String, Object> weighted(List<String> qualifications, List<String> preferred) {
+        return new HashMap<>(Map.of("title", "결제 백엔드 개발자", "jobCategory", "", "employmentType", "", "career", "",
+                "location", "", "intro", "", "duties", List.of("결제 개발"), "qualifications", qualifications,
+                "preferred", preferred, "benefits", List.of()));
+    }
+
+    private static Map<String, Object> areas(int qualification, int preference, int talent) {
+        return Map.of("qualification", qualification, "preference", preference, "talent", talent);
+    }
+
+    private static Map<String, Object> marks(List<String> high, List<String> low) {
+        return Map.of("high", high, "low", low);
+    }
+
+    private static void publish(TestApi hr, String base) throws Exception {
+        Instant now = Instant.now();
+        expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
+                "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
+    }
+
+    private static void assertMarks(JsonNode marks, List<String> high, List<String> low) {
+        assertThat(marks.path("high")).extracting(JsonNode::asString).containsExactlyElementsOf(high);
+        assertThat(marks.path("low")).extracting(JsonNode::asString).containsExactlyElementsOf(low);
+    }
+
+    private static void assertAreas(JsonNode areas, int qualification, int preference, int talent) {
+        assertThat(List.of(areas.path("qualification").asInt(), areas.path("preference").asInt(),
+                areas.path("talent").asInt())).containsExactly(qualification, preference, talent);
     }
 
     @Test

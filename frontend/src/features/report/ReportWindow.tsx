@@ -26,11 +26,14 @@ export function ReportWindow({
   stageId,
   initialTab,
   initialReportId,
+  weighted,
   onClose,
 }: {
   stageId: string
   initialTab: ReportTab
   initialReportId: string | null
+  /** 전체 지원자를 비중과 중요도로 세우는 공고인가. 분포는 개수로 세므로 순서가 다를 수 있다고 알린다 */
+  weighted: boolean
   onClose: () => void
 }) {
   const [tab, setTab] = useState<ReportTab>(initialTab)
@@ -92,6 +95,7 @@ export function ReportWindow({
           {tab === 'distribution' ? (
             <DistributionView
               stageId={stageId}
+              weighted={weighted}
               onDeepDive={deepDive}
               deepPending={request.isPending}
             />

@@ -15,6 +15,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @DynamicUpdate
@@ -68,6 +70,11 @@ public class Company {
     @Column(nullable = false)
     private String cultureFactorsSource = "";
 
+    /** 서류 평가 기준. 정한 적이 없으면 null이다. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private CompanyEvaluation evaluationWeights;
+
     public void changePosterBrand(String value) {
         this.posterBrand = value;
     }
@@ -100,6 +107,15 @@ public class Company {
         this.cultureFactors = new ArrayList<>(factors);
         this.cultureFactorsSource = source;
         return true;
+    }
+
+    /** 정한 적이 없으면 처음 값이다. */
+    public CompanyEvaluation evaluation() {
+        return evaluationWeights == null ? CompanyEvaluation.DEFAULT : evaluationWeights;
+    }
+
+    public void changeEvaluation(CompanyEvaluation evaluation) {
+        this.evaluationWeights = evaluation;
     }
 
     public void updatePostingSettings(String writingStyle, List<String> requiredNotices) {

@@ -340,6 +340,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/companies/me/evaluation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["evaluationSettings"];
+        put: operations["updateEvaluationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stages/{stageId}/tabs": {
         parameters: {
             query?: never;
@@ -2441,11 +2457,24 @@ export interface components {
             files: "NONE" | "OPTIONAL" | "REQUIRED";
             questions: components["schemas"]["CompanyQuestion"][];
         };
+        AreaWeights: {
+            /** Format: int32 */
+            qualification: number;
+            /** Format: int32 */
+            preference: number;
+            /** Format: int32 */
+            talent: number;
+        };
         CompanyQuestion: {
             id: string;
             text: string;
             /** Format: int32 */
             maxLength: number;
+        };
+        EvaluationRequest: {
+            areas: components["schemas"]["AreaWeights"] | null;
+            qualifications: components["schemas"]["MarksRequest"] | null;
+            preferred: components["schemas"]["MarksRequest"] | null;
         };
         FormSection: {
             /** @enum {string} */
@@ -2453,6 +2482,10 @@ export interface components {
             enabled: boolean;
             required: boolean;
             skills: boolean;
+        };
+        MarksRequest: {
+            high: string[];
+            low: string[];
         };
         PostingContentRequest: {
             title: string;
@@ -2476,6 +2509,7 @@ export interface components {
             requiredPreferred: string[] | null;
             blind: boolean | null;
             applicationForm: components["schemas"]["ApplicationFormSpec"] | null;
+            evaluation: components["schemas"]["EvaluationRequest"] | null;
         };
         PostingRole: {
             name: string;
@@ -2483,6 +2517,16 @@ export interface components {
             duties: string[];
             qualifications: string[];
             preferred: string[];
+        };
+        EvaluationView: {
+            areas: components["schemas"]["AreaWeights"] | null;
+            companyAreas: components["schemas"]["AreaWeights"];
+            qualifications: components["schemas"]["ImportanceMarks"];
+            preferred: components["schemas"]["ImportanceMarks"];
+        };
+        ImportanceMarks: {
+            high: string[];
+            low: string[];
         };
         PosterDesign: {
             /** @enum {string} */
@@ -2568,6 +2612,7 @@ export interface components {
             poster: components["schemas"]["PosterDesign"] | null;
             required: components["schemas"]["RequiredCriteria"];
             applicationForm: components["schemas"]["ApplicationFormSpec"] | null;
+            evaluation: components["schemas"]["EvaluationView"] | null;
         };
         RequiredCriteria: {
             qualifications: string[];
@@ -2779,6 +2824,25 @@ export interface components {
             box: "FILL" | "OUTLINE" | "ROWS";
             hasLogo: boolean;
             hasBanner: boolean;
+        };
+        EvaluationSettingsRequest: {
+            areas: components["schemas"]["AreaWeights"];
+            talents: components["schemas"]["TalentImportanceItem"][];
+        };
+        TalentImportanceItem: {
+            title: string;
+            /** @enum {string} */
+            importance: "LOW" | "NORMAL" | "HIGH";
+        };
+        EvaluationSettings: {
+            areas: components["schemas"]["AreaWeights"];
+            talents: components["schemas"]["TalentImportance"][];
+        };
+        TalentImportance: {
+            title: string;
+            /** @enum {string} */
+            importance: "LOW" | "NORMAL" | "HIGH";
+            fromCompanyText: boolean;
         };
         StageTabView: {
             /** Format: uuid */
@@ -3449,6 +3513,7 @@ export interface components {
             confirmedByName: string | null;
             /** Format: int64 */
             undecidedAtConfirm: number;
+            weights: components["schemas"]["AreaWeights"] | null;
         };
         StageStep: {
             /** Format: uuid */
@@ -3534,15 +3599,14 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
+            valueNode: boolean;
             container: boolean;
             missingNode: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
-            valueNode: boolean;
             pojo: boolean;
-            number: boolean;
             floatingPointNumber: boolean;
             short: boolean;
             int: boolean;
@@ -3554,6 +3618,7 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
+            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -4858,6 +4923,50 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["MailStyle"];
+                };
+            };
+        };
+    };
+    evaluationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["EvaluationSettings"];
+                };
+            };
+        };
+    };
+    updateEvaluationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["EvaluationSettings"];
                 };
             };
         };

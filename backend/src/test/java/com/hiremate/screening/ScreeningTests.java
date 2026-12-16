@@ -37,6 +37,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 class ScreeningTests extends IntegrationTest {
@@ -52,6 +53,9 @@ class ScreeningTests extends IntegrationTest {
 
     @Autowired
     private TestMailConfiguration.RecordingMailClient mail;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     @DisplayName("마감하면 지원자 전원이 첫 전형 대상이 되고, 필수 조건을 채운 지원자만 선 위에 충족 개수 순으로 선다")
@@ -75,9 +79,13 @@ class ScreeningTests extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("필수 자격요건을 못 채우면 개수가 많아도 맨 아래이고, 충족 개수에 상인 인재상 개수를 더해 세우며 같으면 이름 순이다")
+    @DisplayName("비중이 생기기 전에 게시한 공고는 필수 자격요건, 충족 개수에 상인 인재상 개수를 더한 값, 이름 순으로 세운다")
     void documentStageSortsByCountThenName() throws Exception {
         Stage stage = startDocumentStage(5);
+        UUID recruitmentId = UUID.fromString(json(expect(stage.hr().get(stage.path()), 200))
+                .path("recruitmentId").asString());
+        jdbc.update("update job_postings set evaluation_weights = null where recruitment_id = ?", recruitmentId);
+        assertThat(json(expect(stage.hr().get(stage.path()), 200)).path("weights").isNull()).isTrue();
         expect(stage.hr().put("/api/companies/me/profile", Map.of("intro", "", "culture", "",
                 "talents", List.of(Map.of("title", "협업", "description", ""), Map.of("title", "끈기", "description", "")),
                 "benefits", List.of())), 200);
@@ -102,6 +110,48 @@ class ScreeningTests extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("게시할 때 고정한 비중과 중요도로 세운다: 필수 미충족은 맨 아래이고, 그 뒤 회사 설정을 바꿔도 순서는 그대로다")
+    void documentStageSortsByFrozenWeights() throws Exception {
+        TestApi hr = newHr();
+        expect(hr.put("/api/companies/me/profile", Map.of("intro", "", "culture", "",
+                "talents", List.of(Map.of("title", "협업", "description", "")), "benefits", List.of())), 200);
+        Map<String, Object> evaluation = Map.of(
+                "areas", Map.of("qualification", 20, "preference", 50, "talent", 30),
+                "preferred", Map.of("high", TestFixtures.RUBRIC_PREFERRED.subList(0, 1),
+                        "low", TestFixtures.RUBRIC_PREFERRED.subList(3, 5)));
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithRubricLines(hr, null,
+                Map.of("evaluation", evaluation)), 5);
+        record(stage, Map.of(
+                // 자격요건 5개 모두: 20
+                1, met("Q-01", "Q-02", "Q-03", "Q-04", "Q-05"),
+                // 자격요건 2 / 5와 높음 우대사항 하나 3 / 9: 8 + 16.7
+                2, met("Q-01", "Q-02", "P-01"),
+                // 자격요건 2 / 5와 낮음 우대사항 둘 2 / 9: 8 + 11.1
+                3, met("Q-01", "Q-02", "P-04", "P-05"),
+                // 자격요건 2 / 5와 인재상: 8 + 30
+                4, met("Q-01", "Q-02"),
+                // 모두 충족했지만 필수 Q-01이 빠졌다
+                5, met("Q-02", "Q-03", "Q-04", "Q-05", "P-01", "P-02", "P-03", "P-04", "P-05")));
+        applications.recordTalents(UUID.fromString(idsByName(stage).get("지원자4")), List.of("협업"), List.of());
+        List<String> expected = List.of("지원자4", "지원자2", "지원자1", "지원자3", "지원자5");
+        assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
+        JsonNode weights = json(expect(hr.get(stage.path()), 200)).path("weights");
+        assertThat(List.of(weights.path("qualification").asInt(), weights.path("preference").asInt(),
+                weights.path("talent").asInt())).containsExactly(20, 50, 30);
+
+        expect(hr.put("/api/companies/me/evaluation-settings", Map.of(
+                "areas", Map.of("qualification", 100, "preference", 0, "talent", 0),
+                "talents", List.of(Map.of("title", "협업", "importance", "LOW")))), 200);
+        assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
+
+        // 인재상이 모두 없어지면 그 영역만 0이 되고, 나머지 순서는 유지된다. 같은 값이면 이름 순이다
+        expect(hr.put("/api/companies/me/profile", Map.of("intro", "", "culture", "", "talents", List.of(),
+                "benefits", List.of())), 200);
+        record(stage, Map.of(3, met("Q-01", "Q-02")));
+        assertThat(filtered(stage, "")).containsExactly("지원자2", "지원자1", "지원자3", "지원자4", "지원자5");
+    }
+
+    @Test
     @DisplayName("거르기는 결정 상태가 하나라도 맞으면, 평가 항목과 인재상은 모두 O 또는 중 이상이어야 남긴다")
     void filtersByDecisionCriteriaAndTalents() throws Exception {
         Stage stage = startDocumentStage(3);
@@ -119,7 +169,8 @@ class ScreeningTests extends IntegrationTest {
                 Map.of("applicationIds", List.of(ids.get("지원자1")), "decision", "PASS")), 204);
 
         assertThat(filtered(stage, "decision=PENDING&decision=FAIL")).containsExactly("지원자2", "지원자3");
-        assertThat(filtered(stage, "criterion=Q-04")).containsExactly("지원자1", "지원자2");
+        // 자격요건은 같게 채웠고, 지원자2의 인재상이 지원자1의 우대사항 두 줄보다 크다 (처음 비중 50, 20, 30)
+        assertThat(filtered(stage, "criterion=Q-04")).containsExactly("지원자2", "지원자1");
         // 지원자3은 P-03을 부분 충족(중)했다
         assertThat(filtered(stage, "criterion=P-03")).containsExactly("지원자1", "지원자3");
         assertThat(filtered(stage, "criterion=Q-04&criterion=P-03")).containsExactly("지원자1");
@@ -970,7 +1021,10 @@ class ScreeningTests extends IntegrationTest {
     private Stage startDocumentStage(int applicants, String stagePlan) throws Exception {
         TestApi hr = newHr();
         // 평가 항목 10개, 필수는 Q-01 · Q-02 (공고 작성 화면의 '필수' 표시)
-        TestFixtures.Posting posting = TestFixtures.publishWithRubricLines(hr, stagePlan);
+        return startDocumentStage(hr, TestFixtures.publishWithRubricLines(hr, stagePlan), applicants);
+    }
+
+    private Stage startDocumentStage(TestApi hr, TestFixtures.Posting posting, int applicants) throws Exception {
         for (int i = 1; i <= applicants; i++) {
             Map<String, Object> form = TestFixtures.form("applicant" + i + "@example.com", false);
             form.put("name", "지원자" + i);
@@ -1024,6 +1078,13 @@ class ScreeningTests extends IntegrationTest {
             marks.put("Q-01", CriterionMark.UNKNOWN);
         }
         return new ApplicationAnalysis(3, "OO카드", null, required ? List.of() : List.of("경력 확인 필요"), marks);
+    }
+
+    /** 적은 항목만 충족하고 나머지는 미충족인 분석 결과. */
+    private static ApplicationAnalysis met(String... criterionIds) {
+        Map<String, CriterionMark> marks = new LinkedHashMap<>(marked(0, true).criterionMarks());
+        List.of(criterionIds).forEach(id -> marks.put(id, CriterionMark.MET));
+        return new ApplicationAnalysis(3, "OO카드", null, List.of(), marks);
     }
 
     /** 판정 하나를 부분 충족으로 바꾼다. */

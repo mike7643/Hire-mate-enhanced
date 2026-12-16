@@ -11,6 +11,7 @@ import {
   useStageInterviewProgress,
   type SessionProgress,
 } from '@/features/interview/live'
+import { weightsText } from '@/features/company/evaluation'
 import { useStageSchedules } from '@/features/interview/api'
 import { INTERVIEW_STATUS_LABELS, INTERVIEW_STATUS_STYLES } from '@/features/interview/sessions'
 import { interviewSlots, slotStatus, type InterviewSlot } from '@/features/interview/slots'
@@ -41,7 +42,7 @@ const DECISION_LABELS: Record<Decision, string> = {
 }
 
 // 왼쪽 전체 지원자. 한 줄에 카드 3장이다. 서류 전형은 공고의 필수 자격요건을 모두 채운 지원자가
-// 자격요건 + 우대사항 충족 개수에 상인 인재상 개수를 더한 순으로 먼저 서고, 필수 자격요건을 못 채운 지원자는
+// 공고에 고정한 비중과 중요도 순(예전 공고는 충족 개수 순)으로 먼저 서고, 필수 자격요건을 못 채운 지원자는
 // 회색으로 맨 아래에 모인다. 점수는 보여 주지 않는다
 export function CandidateList({
   overview,
@@ -180,6 +181,11 @@ export function CandidateList({
           onApply={setFilter}
         />
       </div>
+      {overview.weights && (
+        <p className="px-4 pb-2 text-xs break-keep text-muted-foreground">
+          {weightsText(overview.weights)} 비중으로 정렬
+        </p>
+      )}
       <div className="px-4 pb-3">
         <label className="flex h-10 items-center gap-2 rounded-lg border px-3 text-sm">
           <Search className="size-4 text-muted-foreground" />

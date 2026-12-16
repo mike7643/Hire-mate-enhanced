@@ -5,6 +5,7 @@ import { api, unwrap, type Schemas } from '@/lib/api/client'
 
 export type CompanyProfile = Schemas['CompanyProfile']
 export type PostingSettings = Schemas['PostingSettings']
+export type EvaluationSettings = Schemas['EvaluationSettings']
 export type NoticeTemplate = Schemas['NoticeTemplateInfo']
 export type NoticeTemplateType = NoticeTemplate['type']
 export type CompanyFile = Schemas['CompanyFileInfo']
@@ -18,6 +19,7 @@ export type InterviewerAccount = Schemas['InterviewerAccount']
 export const companyKeys = {
   profile: ['company', 'profile'] as const,
   postingSettings: ['company', 'posting-settings'] as const,
+  evaluationSettings: ['company', 'evaluation-settings'] as const,
   noticeTemplates: ['company', 'notice-templates'] as const,
   files: (category: FileCategory) => ['company', 'files', category] as const,
   mailStyle: ['company', 'mail-style'] as const,
@@ -54,7 +56,33 @@ export function useSaveCompanyProfile() {
   return useMutation({
     mutationFn: (body: Schemas['ProfileRequest']) =>
       unwrap(api.PUT('/api/companies/me/profile', { body })),
-    onSuccess: (profile) => queryClient.setQueryData(companyKeys.profile, profile),
+    onSuccess: (profile) => {
+      queryClient.setQueryData(companyKeys.profile, profile)
+      // 인재상이 바뀌면 평가 기준의 인재상 목록도 바뀐다
+      void queryClient.invalidateQueries({ queryKey: companyKeys.evaluationSettings })
+    },
+  })
+}
+
+/** 서류 평가 비중과 인재상 중요도. 회사 글에서 AI가 인재상을 새로 찾을 수 있어 열 때마다 다시 받는다 */
+export function useEvaluationSettings() {
+  return useQuery({
+    queryKey: companyKeys.evaluationSettings,
+    queryFn: () => unwrap(api.GET('/api/companies/me/evaluation-settings')),
+    refetchOnMount: 'always',
+  })
+}
+
+export function useSaveEvaluationSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['EvaluationSettingsRequest']) =>
+      unwrap(api.PUT('/api/companies/me/evaluation-settings', { body })),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(companyKeys.evaluationSettings, settings)
+      // 비중을 따로 정하지 않은 작성 중 공고는 회사 설정을 따른다
+      void queryClient.invalidateQueries({ queryKey: ['posting'] })
+    },
   })
 }
 

@@ -13,7 +13,7 @@ export type PostingFocus = Schemas['PostingFocus']
 export type NcsSource = Schemas['NcsSource']
 export type PublicPosting = Schemas['PublicPostingView']
 export type RequiredDocument = Schemas['RequiredDocument']
-/** 서류 필수 조건. HR이 공고 작성 화면에서 '필수'로 표시한 줄이다. 지원자에게는 보내지 않는다 */
+/** 서류 필수 조건. HR이 공고 작성 화면에서 '필수'로 표시한 줄이다. 우대사항은 중요도 높음인 줄이다. 지원자에게는 보내지 않는다 */
 export type RequiredCriteria = Schemas['RequiredCriteria']
 
 export const postingKeys = {
@@ -65,11 +65,14 @@ export function useSavePosting(recruitmentId: string) {
       content,
       required,
       applicationForm = null,
+      evaluation = null,
     }: {
       content: PostingContent
       required: RequiredCriteria | null
       /** null이면 저장된 지원서 구성을 그대로 둔다 */
       applicationForm?: ApplicationFormSpec | null
+      /** null이면 저장된 서류 평가 비중과 중요도를 그대로 둔다 */
+      evaluation?: Schemas['EvaluationRequest'] | null
     }) =>
       unwrap(
         api.PUT('/api/recruitments/{recruitmentId}/posting', {
@@ -79,6 +82,7 @@ export function useSavePosting(recruitmentId: string) {
             requiredQualifications: required?.qualifications ?? null,
             requiredPreferred: required?.preferred ?? null,
             applicationForm,
+            evaluation,
           },
         }),
       ),

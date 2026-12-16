@@ -1,5 +1,5 @@
 import { ArrowRight, FileText, Lock, Settings, X } from 'lucide-react'
-import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { Fragment, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { weightProblem, type Importance } from '@/features/company/evaluation'
 import { AiRequestPanel, type AiMessage } from '@/features/posting/AiRequestPanel'
 import { ApplicationFormEditor } from '@/features/posting/ApplicationFormEditor'
 import { DEFAULT_APPLICATION_FORM, formWithDocuments } from '@/features/posting/applicationForm'
@@ -29,7 +30,15 @@ import {
 } from '@/features/posting/api'
 import { blindLineNumbers } from '@/features/posting/blind'
 import { BulletListField, LineBullet } from '@/features/posting/BulletListField'
+import { EvaluationWeightsBox } from '@/features/posting/EvaluationWeightsBox'
 import { focusLabel, hasLine, toServerFocus, type LineFocus } from '@/features/posting/focus'
+import {
+  droppedMarks,
+  followMarks,
+  importanceOf,
+  toEvaluationDraft,
+  withImportance,
+} from '@/features/posting/importance'
 import { StageEditor } from '@/features/posting/StageEditor'
 import { StageFlow } from '@/features/posting/StageFlow'
 import { PostingStepHeader } from '@/features/posting/PostingStepHeader'
@@ -140,10 +149,17 @@ export function PostingEditor({
   // 서류 필수 조건. 지원자에게 보이지 않는 표시라 본문과 따로 들고, 저장할 때 함께 보낸다
   const requiredRecovery = usePostingRecovery(
     `${id}:required`,
-    posting.required,
+    posting.required.qualifications,
     posting.status === 'DRAFT',
   )
   const { value: required, setValue: setRequired, dirty: requiredDirty } = requiredRecovery
+  // 서류 평가 비중과 줄 중요도. 필수 표시처럼 지원자에게 보이지 않아 본문과 따로 든다
+  const evaluationRecovery = usePostingRecovery(
+    `${id}:evaluation`,
+    toEvaluationDraft(posting.evaluation),
+    posting.status === 'DRAFT',
+  )
+  const { value: evaluation, setValue: setEvaluation, dirty: evaluationDirty } = evaluationRecovery
   // 지원서 구성. 구성이 없는 초안은 기본 구성(받아 둔 필수 서류를 옮긴 것)으로 열고,
   // 처음 저장할 때 함께 저장한다. 그때부터 공통 칸 지원서를 받는다
   const formRecovery = usePostingRecovery(
@@ -152,7 +168,7 @@ export function PostingEditor({
     posting.status === 'DRAFT',
   )
   const { value: applicationForm, setValue: setApplicationForm, dirty: formDirty } = formRecovery
-  const anyDirty = dirty || stagesDirty || requiredDirty || formDirty
+  const anyDirty = dirty || stagesDirty || requiredDirty || evaluationDirty || formDirty
   // 고치지 않았어도 구성이 없는 초안은 AI 요청이나 게시 전에 저장해야 공통 칸 지원서로 게시된다
   const formMissing = posting.status === 'DRAFT' && !posting.applicationForm
   const [stagesError, setStagesError] = useState<string | null>(null)
@@ -200,25 +216,32 @@ export function PostingEditor({
   /** 고른 칸에서 줄을 더하거나 지우면 줄 순서가 바뀌어 고르기를 푼다 */
   const changeList = (key: ListKey, items: string[]) => {
     if (focus?.field === key && items.length !== draft[key].length) setFocus(null)
-    if (key === 'qualifications' || key === 'preferred') {
-      setRequired((current) => ({
+    if (key === 'qualifications') {
+      setRequired((current) => followLines(current, draft.qualifications, items))
+    }
+    if (isRequiredKey(key)) {
+      setEvaluation((current) => ({
         ...current,
-        [key]: followLines(current[key], draft[key], items),
+        [key]: followMarks(current[key], draft[key], items),
       }))
     }
     update({ [key]: items })
   }
 
-  /** 줄 끝의 [필수]를 누르면 그 줄을 서류 필수 조건으로 켜거나 끈다 */
-  const toggleRequired = (key: RequiredKey, index: number) => {
-    const line = draft[key][index]
-    setRequired((current) => ({
-      ...current,
-      [key]: current[key].includes(line)
-        ? current[key].filter((item) => item !== line)
-        : [...current[key], line],
-    }))
+  /** 자격 요건 줄 끝의 [필수]를 누르면 그 줄을 서류 필수 조건으로 켜거나 끈다. 필수는 거르는 기준이라 중요도를 지운다 */
+  const toggleRequired = (index: number) => {
+    const line = draft.qualifications[index]
+    setRequired((current) =>
+      current.includes(line) ? current.filter((item) => item !== line) : [...current, line],
+    )
+    changeImportance('qualifications', index, 'NORMAL')
   }
+
+  const changeImportance = (key: RequiredKey, index: number, importance: Importance) =>
+    setEvaluation((current) => ({
+      ...current,
+      [key]: withImportance(current[key], draft[key][index], importance),
+    }))
 
   const changeStages = (next: StageForm[]) => {
     setStages(next)
@@ -237,6 +260,11 @@ export function PostingEditor({
       toast.error(stageProblem)
       return false
     }
+    const problem = evaluationDirty && evaluation.custom ? weightProblem(evaluation.areas) : null
+    if (problem) {
+      toast.error(`서류 평가 비중을 확인해 주세요. ${problem}`)
+      return false
+    }
     try {
       // 본문을 저장하면 편집 화면을 새로 열어, 전형 절차를 먼저 저장한다
       if (stagesDirty) {
@@ -249,10 +277,16 @@ export function PostingEditor({
         )
         setStages(toStageForms(saved.stages))
       }
-      if (dirty || requiredDirty || formDirty || formMissing) {
+      if (dirty || requiredDirty || evaluationDirty || formDirty || formMissing) {
         await save.mutateAsync({
           content: { ...draft, title: draft.title.trim() },
-          required,
+          // 우대 사항의 높음은 면접 질문을 정리할 때 참고하는 표시로도 저장한다
+          required: { qualifications: required, preferred: evaluation.preferred.high },
+          evaluation: {
+            areas: evaluation.custom ? evaluation.areas : null,
+            qualifications: evaluation.qualifications,
+            preferred: evaluation.preferred,
+          },
           // 구성이 없던 초안은 첫 구성도 함께 저장한다
           applicationForm: formDirty || formMissing ? applicationForm : null,
         })
@@ -319,21 +353,31 @@ export function PostingEditor({
         } else if (accept && targets.has('career') && writtenFor === null) {
           setWrittenFor(careerLevel(draft.career))
         }
-        // AI가 새로 쓴 줄은 필수 표시가 빠진다. 꺼진 표시가 있으면 다시 켤 수 있게 알린다
-        const lists = REQUIRED_KEYS.filter((key) => targets.has(key))
-        const dropped = lists.reduce(
-          (count, key) =>
-            count + required[key].filter((line) => !updated.required[key].includes(line)).length,
-          0,
-        )
-        if (lists.length) {
-          setRequired({
-            ...required,
-            ...Object.fromEntries(lists.map((key) => [key, updated.required[key]])),
-          })
+        // AI가 새로 쓴 줄은 필수 표시와 중요도가 빠진다. 빠진 것이 있으면 다시 정할 수 있게 알린다
+        if (targets.has('qualifications')) {
+          const kept = updated.required.qualifications
+          const dropped = required.filter((line) => !kept.includes(line)).length
+          setRequired(kept)
+          if (accept && dropped) {
+            toast.info(`AI가 바꾼 줄의 필수 표시 ${dropped}개가 꺼졌어요. 필요하면 다시 켜 주세요.`)
+          }
         }
-        if (accept && dropped) {
-          toast.info(`AI가 바꾼 줄의 필수 표시 ${dropped}개가 꺼졌어요. 필요하면 다시 켜 주세요.`)
+        const lists = REQUIRED_KEYS.filter((key) => targets.has(key))
+        if (lists.length) {
+          const saved = toEvaluationDraft(updated.evaluation)
+          const lowered = lists.reduce(
+            (count, key) => count + droppedMarks(evaluation[key], saved[key]),
+            0,
+          )
+          setEvaluation({
+            ...evaluation,
+            ...Object.fromEntries(lists.map((key) => [key, saved[key]])),
+          })
+          if (accept && lowered) {
+            toast.info(
+              `AI가 바꾼 줄의 중요도 ${lowered}개가 보통으로 돌아갔어요. 필요하면 다시 골라 주세요.`,
+            )
+          }
         }
         if (accept && targets.has('stages')) {
           setStages(toStageForms(updated.stages))
@@ -430,7 +474,10 @@ export function PostingEditor({
       </PostingStepHeader>
       {editable && anyDirty && (
         <p role="status" className="border-b bg-muted px-6 py-2 text-xs text-muted-foreground">
-          {contentRecovery.restored || stageRecovery.restored || formRecovery.restored
+          {contentRecovery.restored ||
+          stageRecovery.restored ||
+          evaluationRecovery.restored ||
+          formRecovery.restored
             ? '저장하지 않은 편집을 복구했어요. '
             : ''}
           변경 내용은 이 탭에 임시 보관돼요. 공고에 반영하려면 임시 저장을 눌러 주세요.
@@ -635,39 +682,62 @@ export function PostingEditor({
               </div>
             </Section>
             {LISTS.map((list) => (
-              <Section key={list.key} title={list.label} highlighted={changed.has(list.key)}>
-                {list.key === 'qualifications' && careerNudge && (
-                  <CareerNudge
-                    disabled={ai.isPending || saving}
-                    onRewrite={() => {
-                      setWrittenFor(null)
-                      void sendRequest(REWRITE_REQUEST)
-                    }}
-                    onClose={() => setWrittenFor(null)}
+              <Fragment key={list.key}>
+                {list.key === 'qualifications' && posting.evaluation && (
+                  <EvaluationWeightsBox
+                    areas={evaluation.custom ? evaluation.areas : null}
+                    companyAreas={posting.evaluation.companyAreas}
+                    published={!isDraft}
+                    onChange={(areas) =>
+                      setEvaluation((current) => ({
+                        ...current,
+                        custom: areas !== null,
+                        areas: areas ?? toEvaluationDraft(null).areas,
+                      }))
+                    }
                   />
                 )}
-                <BulletListField
-                  label={list.label}
-                  items={shown[list.key]}
-                  disabled={locked(list.key)}
-                  highlight={
-                    changed.has(list.key) ? newLines(shown[list.key], draft[list.key]) : undefined
-                  }
-                  onChange={(items) => changeList(list.key, items)}
-                  selected={picked?.field === list.key ? picked.index : undefined}
-                  onSelect={(index) => toggleFocus({ field: list.key, index })}
-                  marked={isRequiredKey(list.key) ? new Set(required[list.key]) : undefined}
-                  onMark={
-                    isRequiredKey(list.key) && editable
-                      ? (index) => toggleRequired(list.key as RequiredKey, index)
-                      : undefined
-                  }
-                />
-                {blind && isRequiredKey(list.key) && (
-                  <BlindWarning lines={blindLineNumbers(shown[list.key])} />
-                )}
-                {actions(list.key)}
-              </Section>
+                <Section title={list.label} highlighted={changed.has(list.key)}>
+                  {list.key === 'qualifications' && careerNudge && (
+                    <CareerNudge
+                      disabled={ai.isPending || saving}
+                      onRewrite={() => {
+                        setWrittenFor(null)
+                        void sendRequest(REWRITE_REQUEST)
+                      }}
+                      onClose={() => setWrittenFor(null)}
+                    />
+                  )}
+                  <BulletListField
+                    label={list.label}
+                    items={shown[list.key]}
+                    disabled={locked(list.key)}
+                    highlight={
+                      changed.has(list.key) ? newLines(shown[list.key], draft[list.key]) : undefined
+                    }
+                    onChange={(items) => changeList(list.key, items)}
+                    selected={picked?.field === list.key ? picked.index : undefined}
+                    onSelect={(index) => toggleFocus({ field: list.key, index })}
+                    marked={list.key === 'qualifications' ? new Set(required) : undefined}
+                    onMark={list.key === 'qualifications' && editable ? toggleRequired : undefined}
+                    importance={
+                      isRequiredKey(list.key) && posting.evaluation
+                        ? (line) => importanceOf(evaluation[list.key as RequiredKey], line)
+                        : undefined
+                    }
+                    onImportance={
+                      editable
+                        ? (index, importance) =>
+                            changeImportance(list.key as RequiredKey, index, importance)
+                        : undefined
+                    }
+                  />
+                  {blind && isRequiredKey(list.key) && (
+                    <BlindWarning lines={blindLineNumbers(shown[list.key])} />
+                  )}
+                  {actions(list.key)}
+                </Section>
+              </Fragment>
             ))}
             <Section title="전형 절차" highlighted={changed.has('stages')}>
               {changed.has('stages') && suggestion?.stages ? (

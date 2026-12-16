@@ -45,6 +45,12 @@ const posting: Posting = {
   poster: initialPoster(),
   required: { qualifications: [], preferred: [] },
   applicationForm: null,
+  evaluation: {
+    areas: null,
+    companyAreas: { qualification: 50, preference: 20, talent: 30 },
+    qualifications: { high: [], low: [] },
+    preferred: { high: [], low: [] },
+  },
 }
 
 const encoder = new TextEncoder()

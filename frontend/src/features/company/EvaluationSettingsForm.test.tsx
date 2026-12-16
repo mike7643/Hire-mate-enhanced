@@ -1,0 +1,101 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { resetCsrf } from '@/lib/api/client'
+import { chooseImportance } from '@/test/importance'
+
+import type { EvaluationSettings } from './api'
+import { EvaluationSettingsForm } from './EvaluationSettingsForm'
+
+const settings: EvaluationSettings = {
+  areas: { qualification: 50, preference: 20, talent: 30 },
+  talents: [
+    { title: '고객 신뢰', importance: 'LOW', fromCompanyText: false },
+    { title: '협업', importance: 'NORMAL', fromCompanyText: true },
+  ],
+}
+
+beforeEach(() => {
+  resetCsrf()
+  Element.prototype.scrollIntoView = vi.fn()
+})
+afterEach(() => vi.unstubAllGlobals())
+
+function renderForm(current: EvaluationSettings = settings) {
+  const puts: unknown[] = []
+  vi.stubGlobal('fetch', async (input: Request | string) => {
+    const url = typeof input === 'string' ? input : input.url
+    if (url.endsWith('/csrf')) return Response.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })
+    if (input instanceof Request && input.method === 'PUT') {
+      const body = (await input.json()) as Pick<EvaluationSettings, 'areas'>
+      puts.push(body)
+      return Response.json({ ...current, areas: body.areas })
+    }
+    return Response.json(current)
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <EvaluationSettingsForm />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return puts
+}
+
+const weight = (name: string, value: string) =>
+  fireEvent.change(screen.getByRole('spinbutton', { name }), { target: { value } })
+
+describe('평가 기준 설정', () => {
+  it('합계가 100%가 아니면 얼마가 남았는지 알리고 저장하지 않는다', async () => {
+    const puts = renderForm()
+    expect(await screen.findByText('합계 100%')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '저장' })).toBeEnabled()
+
+    weight('인재상 비중', '20')
+
+    expect(screen.getByText('합계 90%')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('10%가 남았어요')
+    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
+    expect(puts).toHaveLength(0)
+  })
+
+  it('비중과 인재상 중요도를 함께 저장한다', async () => {
+    const puts = renderForm()
+    await screen.findByText('합계 100%')
+    weight('자격요건 비중', '40')
+    weight('인재상 비중', '40')
+    chooseImportance('협업 중요도', '높음')
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+
+    await waitFor(() =>
+      expect(puts).toEqual([
+        {
+          areas: { qualification: 40, preference: 20, talent: 40 },
+          talents: [
+            { title: '고객 신뢰', importance: 'LOW' },
+            { title: '협업', importance: 'HIGH' },
+          ],
+        },
+      ]),
+    )
+  })
+
+  it('회사 글에서 뽑은 인재상을 구분하고, 게시한 공고에는 적용되지 않는다고 알린다', async () => {
+    renderForm()
+    const found = (await screen.findByText('협업')).closest('li')!
+    expect(within(found).getByText('회사 글에서 찾음')).toBeInTheDocument()
+    expect(screen.getAllByText('회사 글에서 찾음')).toHaveLength(1)
+    expect(screen.getByText(/이미 게시한 공고에는 적용되지 않아요/)).toBeInTheDocument()
+  })
+
+  it('인재상이 없으면 회사 소개에서 적도록 안내한다', async () => {
+    renderForm({ ...settings, talents: [] })
+    expect(await screen.findByRole('link', { name: '회사 소개' })).toHaveAttribute(
+      'href',
+      '/hr/settings',
+    )
+  })
+})

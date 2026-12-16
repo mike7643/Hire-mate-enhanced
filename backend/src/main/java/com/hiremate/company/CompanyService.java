@@ -2,6 +2,7 @@ package com.hiremate.company;
 
 import com.hiremate.company.application.DefaultNoticeTemplates;
 import com.hiremate.company.domain.Company;
+import com.hiremate.company.domain.CompanyEvaluation;
 import com.hiremate.company.domain.CompanyFile;
 import com.hiremate.company.domain.CompanyFileRepository;
 import com.hiremate.company.domain.CompanyRepository;
@@ -16,9 +17,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -107,6 +110,41 @@ public class CompanyService {
     public PostingSettings updatePostingSettings(UUID companyId, String writingStyle, List<String> requiredNotices) {
         company(companyId).updatePostingSettings(writingStyle, requiredNotices);
         return postingSettings(companyId);
+    }
+
+    /** 서류 평가 기준. 인재상은 지원자 순서에 쓰는 것(factors)을 모두 보여 준다. 정한 적이 없으면 처음 값이다. */
+    @Transactional(readOnly = true)
+    public EvaluationSettings evaluationSettings(UUID companyId) {
+        Company company = company(companyId);
+        CompanyEvaluation saved = company.evaluation();
+        Set<String> written = company.getTalents().stream().map(Talent::title).collect(Collectors.toSet());
+        return new EvaluationSettings(saved.areas(), factors(companyId).stream().map(Talent::title).distinct()
+                .map(title -> new EvaluationSettings.TalentImportance(title, saved.talents().of(title),
+                        !written.contains(title)))
+                .toList());
+    }
+
+    /**
+     * 영역 비중과 인재상 중요도를 저장한다. 지금 인재상에 없는 제목은 저장하지 않는다. 보내지 않은 인재상의 중요도는 그대로 둔다
+     * (회사 글을 고치면 AI가 다시 뽑을 때까지 그 요소가 잠깐 빠진다). 이미 게시한 공고에는 적용되지 않는다.
+     */
+    @Transactional
+    public EvaluationSettings updateEvaluationSettings(UUID companyId, AreaWeights areas,
+            Map<String, Importance> talents) {
+        Company company = company(companyId);
+        Set<String> known = factors(companyId).stream().map(Talent::title).collect(Collectors.toSet());
+        Map<String, Importance> changed = talents.entrySet().stream().filter(entry -> known.contains(entry.getKey()))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        ImportanceMarks before = company.evaluation().talents();
+        company.changeEvaluation(new CompanyEvaluation(areas.checked(), new ImportanceMarks(
+                marked(before.high(), changed, Importance.HIGH), marked(before.low(), changed, Importance.LOW))));
+        return evaluationSettings(companyId);
+    }
+
+    private static List<String> marked(List<String> before, Map<String, Importance> changed, Importance importance) {
+        return Stream.concat(before.stream().filter(title -> !changed.containsKey(title)),
+                changed.entrySet().stream().filter(entry -> entry.getValue() == importance).map(Map.Entry::getKey)
+                        .sorted()).toList();
     }
 
     @Transactional(readOnly = true)

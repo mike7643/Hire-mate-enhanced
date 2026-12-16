@@ -1,10 +1,13 @@
 package com.hiremate.posting.domain;
 
+import com.hiremate.company.AreaWeights;
+import com.hiremate.company.ImportanceMarks;
 import com.hiremate.global.JsonText;
 import com.hiremate.global.StringListConverter;
 import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.PosterDesign;
 import com.hiremate.posting.PostingContent;
+import com.hiremate.posting.PostingEvaluation;
 import com.hiremate.posting.PostingRole;
 import com.hiremate.posting.RequiredCriteria;
 import jakarta.persistence.Column;
@@ -120,6 +123,11 @@ public class JobPosting {
     @Column(columnDefinition = "jsonb")
     private ApplicationFormSpec applicationForm;
 
+    /** 서류 평가 비중과 중요도. 정한 적이 없으면 null이다 (evaluation 참고). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private PostingEvaluation evaluationWeights;
+
     /** 적용 전 AI 수정안 (JSON). */
     private String pendingSuggestion;
 
@@ -218,7 +226,33 @@ public class JobPosting {
         RequiredCriteria kept = required.within(content());
         this.requiredQualifications = new ArrayList<>(kept.qualifications());
         this.requiredPreferred = new ArrayList<>(kept.preferred());
+        if (evaluationWeights != null) {
+            this.evaluationWeights = evaluationWeights.within(content(), kept);
+        }
         this.updatedAt = Instant.now();
+    }
+
+    /**
+     * 서류 평가 비중과 중요도. 정한 적이 없는 초안은 우대사항의 필수 표시를 높음으로 읽는다. 이 값이 생기기 전에 게시한 공고면
+     * null이다 (충족 개수 순서를 그대로 쓴다).
+     */
+    public PostingEvaluation evaluation() {
+        if (evaluationWeights != null || publishedAt != null) {
+            return evaluationWeights;
+        }
+        return new PostingEvaluation(null, ImportanceMarks.NONE, new ImportanceMarks(requiredPreferred, List.of()),
+                null);
+    }
+
+    /** 공고에 있는 줄의 중요도만 남긴다. 우대사항 높음은 필수 표시로도 남긴다. */
+    public void changeEvaluation(PostingEvaluation evaluation) {
+        this.evaluationWeights = evaluation;
+        markRequired(new RequiredCriteria(requiredQualifications, evaluation.preferred().high()));
+    }
+
+    /** 게시할 때 회사 설정까지 채워 고정한다. publish보다 먼저 부른다. */
+    public void freezeEvaluation(AreaWeights companyAreas, ImportanceMarks companyTalents) {
+        this.evaluationWeights = evaluation().frozen(companyAreas, companyTalents);
     }
 
     public void changeRequiredExtras(List<String> extras) {

@@ -80,8 +80,16 @@ public final class TestFixtures {
      * 기준선은 공고의 필수 표시로 가른다.
      */
     public static Posting publishWithRubricLines(TestApi hr, String stagePlan) throws Exception {
-        return publish(hr, false, stagePlan, false, Map.of("qualifications", RUBRIC_QUALIFICATIONS,
+        return publishWithRubricLines(hr, stagePlan, Map.of());
+    }
+
+    /** extra는 PUT 공고에 더 보낼 값이다 (예: 서류 평가 비중과 중요도인 evaluation). */
+    public static Posting publishWithRubricLines(TestApi hr, String stagePlan, Map<String, Object> extra)
+            throws Exception {
+        Map<String, Object> lines = new HashMap<>(Map.of("qualifications", RUBRIC_QUALIFICATIONS,
                 "preferred", RUBRIC_PREFERRED, "requiredQualifications", RUBRIC_QUALIFICATIONS.subList(0, 2)));
+        lines.putAll(extra);
+        return publish(hr, false, stagePlan, false, lines);
     }
 
     /** 지원서 구성을 정한 공고. 구성 모양은 PUT 공고의 applicationForm이다 (applicationForm, section, question). */

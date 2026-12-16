@@ -1,5 +1,7 @@
 import { useRef } from 'react'
 
+import { IMPORTANCES, type Importance } from '@/features/company/evaluation'
+import { ImportanceSelect } from '@/features/company/ImportanceSelect'
 import { cn } from '@/lib/utils'
 
 /**
@@ -7,6 +9,7 @@ import { cn } from '@/lib/utils'
  * highlight에 있는 줄은 AI 수정안으로 바뀐 줄로 표시한다.
  * onSelect가 있으면 줄 앞의 ·을 눌러 AI에게 맡길 줄을 고른다. 빈 줄은 고를 수 없다.
  * onMark가 있으면 줄 끝의 [필수]로 서류 필수 조건을 켜고 끈다. marked에 있는 줄이 켜진 줄이다.
+ * importance가 있으면 줄 끝에 중요도를 보이고, onImportance로 바꾼다. 필수인 줄은 거르는 기준이라 중요도를 두지 않는다.
  */
 export function BulletListField({
   label,
@@ -19,6 +22,8 @@ export function BulletListField({
   onSelect,
   marked,
   onMark,
+  importance,
+  onImportance,
 }: {
   label: string
   items: string[]
@@ -30,6 +35,8 @@ export function BulletListField({
   onSelect?: (index: number) => void
   marked?: Set<string>
   onMark?: (index: number) => void
+  importance?: (line: string) => Importance
+  onImportance?: (index: number, importance: Importance) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
   const rows = items.length === 0 ? [''] : items
@@ -87,6 +94,14 @@ export function BulletListField({
               onToggle={() => onMark(index)}
             />
           )}
+          {importance && row.trim() && !marked?.has(row) && (
+            <LineImportance
+              label={`${label} ${index + 1}번 중요도`}
+              value={importance(row)}
+              disabled={disabled}
+              onChange={onImportance && ((value) => onImportance(index, value))}
+            />
+          )}
         </div>
       ))}
     </div>
@@ -118,6 +133,29 @@ export function LineBullet({
     >
       ·
     </button>
+  )
+}
+
+/** 줄 끝의 중요도. 바꿀 수 없는 공고에서는 보통이 아닌 줄의 중요도만 글로 보인다 */
+function LineImportance({
+  label,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string
+  value: Importance
+  disabled?: boolean
+  onChange?: (value: Importance) => void
+}) {
+  if (onChange) {
+    return <ImportanceSelect label={label} value={value} disabled={disabled} onChange={onChange} />
+  }
+  if (value === 'NORMAL') return null
+  return (
+    <span aria-label={label} className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+      {IMPORTANCES.find((option) => option.value === value)?.label}
+    </span>
   )
 }
 

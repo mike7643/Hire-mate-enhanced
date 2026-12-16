@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.hiremate.IntegrationTest;
 import com.hiremate.TestApi;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -19,6 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 class CompanySettingsTests extends IntegrationTest {
+
+    private static final String EVALUATION = "/api/companies/me/evaluation-settings";
 
     @Autowired
     private CompanyService companies;
@@ -86,6 +89,81 @@ class CompanySettingsTests extends IntegrationTest {
         JsonNode settings = json(expect(hr.get("/api/companies/me/posting-settings"), 200));
         assertThat(settings.path("writingStyle").asString()).isEqualTo("짧고 친근한 존댓말");
         assertThat(settings.path("requiredNotices").get(0).asString()).isEqualTo("채용 일정은 바뀔 수 있어요.");
+    }
+
+    @Test
+    @DisplayName("평가 기준은 50, 20, 30과 보통에서 시작하고, 회사 글에서 뽑은 인재상까지 중요도를 정한다")
+    void savesEvaluationSettings() throws Exception {
+        TestApi hr = newHr();
+        profile(hr, "", "협업");
+        assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of(new Talent("끈기", "")))).isTrue();
+        JsonNode first = json(expect(hr.get(EVALUATION), 200));
+        assertAreas(first, 50, 20, 30);
+        assertThat(first.path("talents")).extracting(talent -> talent.path("title").asString())
+                .containsExactly("협업", "끈기");
+        assertThat(first.path("talents")).extracting(talent -> talent.path("importance").asString())
+                .containsOnly("NORMAL");
+        assertThat(first.path("talents")).extracting(talent -> talent.path("fromCompanyText").asBoolean())
+                .containsExactly(false, true);
+
+        expect(hr.put(EVALUATION, evaluation(40, 20, 40, Map.of("협업", "HIGH", "끈기", "LOW", "없는 인재상", "HIGH"))), 200);
+
+        JsonNode saved = json(expect(hr.get(EVALUATION), 200));
+        assertAreas(saved, 40, 20, 40);
+        assertThat(saved.path("talents")).extracting(talent -> talent.path("importance").asString())
+                .containsExactly("HIGH", "LOW");
+        // 지금 없는 인재상의 중요도는 저장하지 않아, 나중에 같은 이름이 생겨도 보통이다
+        profile(hr, "", "협업", "없는 인재상");
+        assertThat(json(expect(hr.get(EVALUATION), 200)).path("talents").get(1).path("importance").asString())
+                .isEqualTo("NORMAL");
+        assertAreas(json(expect(newHr().get(EVALUATION), 200)), 50, 20, 30);
+    }
+
+    @Test
+    @DisplayName("영역 비중은 0에서 100 사이의 5 단위이고 합계가 100이어야 한다")
+    void rejectsInvalidAreaWeights() throws Exception {
+        TestApi hr = newHr();
+        for (List<Integer> areas : List.of(List.of(50, 20, 20), List.of(47, 23, 30), List.of(120, -20, 0))) {
+            assertThat(json(expect(hr.put(EVALUATION, evaluation(areas.get(0), areas.get(1), areas.get(2), Map.of())),
+                    400)).path("code").asString()).isEqualTo("INVALID_WEIGHTS");
+        }
+        assertAreas(json(expect(hr.get(EVALUATION), 200)), 50, 20, 30);
+        expect(hr.put(EVALUATION, evaluation(100, 0, 0, Map.of())), 200);
+    }
+
+    @Test
+    @DisplayName("회사 글에서 뽑은 인재상이 잠깐 빠진 사이에 저장해도 그 인재상의 중요도는 남는다")
+    void keepsMarksOfTalentsMissingForNow() throws Exception {
+        TestApi hr = newHr();
+        assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of(new Talent("끈기", "")))).isTrue();
+        expect(hr.put(EVALUATION, evaluation(50, 20, 30, Map.of("끈기", "HIGH"))), 200);
+        assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of())).isTrue();
+        expect(hr.put(EVALUATION, evaluation(60, 20, 20, Map.of())), 200);
+
+        assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of(new Talent("끈기", "")))).isTrue();
+
+        JsonNode settings = json(expect(hr.get(EVALUATION), 200));
+        assertAreas(settings, 60, 20, 20);
+        assertThat(settings.path("talents").get(0).path("importance").asString()).isEqualTo("HIGH");
+    }
+
+    private static void profile(TestApi hr, String intro, String... talents) throws Exception {
+        expect(hr.put("/api/companies/me/profile", Map.of("intro", intro, "culture", "", "talents",
+                Arrays.stream(talents).map(title -> Map.of("title", title, "description", "")).toList(),
+                "benefits", List.of())), 200);
+    }
+
+    private static Map<String, Object> evaluation(int qualification, int preference, int talent,
+            Map<String, String> talents) {
+        return Map.of("areas", Map.of("qualification", qualification, "preference", preference, "talent", talent),
+                "talents", talents.entrySet().stream()
+                        .map(entry -> Map.of("title", entry.getKey(), "importance", entry.getValue())).toList());
+    }
+
+    private static void assertAreas(JsonNode settings, int qualification, int preference, int talent) {
+        JsonNode areas = settings.path("areas");
+        assertThat(List.of(areas.path("qualification").asInt(), areas.path("preference").asInt(),
+                areas.path("talent").asInt())).containsExactly(qualification, preference, talent);
     }
 
     @Test
