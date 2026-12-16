@@ -121,3 +121,18 @@ def test_at_most_five_in_kind_order() -> None:
     assert [doubt.id for doubt in doubts] == ["d1", "d2", "d3", "d4", "d5"]
     assert doubts[0].kind == "LINE_OWNER"
     assert {doubt.kind for doubt in doubts[1:]} == {"PERIOD_MISSING"}
+
+
+def test_period_conflict_is_asked_between_a_portfolio_and_an_experience_statement() -> None:
+    slots: dict[str, object] = {
+        "projects": [
+            {"id": "c1", "name": "별빛", "start": "2024.01", "end": "2024.03"},
+            {"id": "c2", "name": "별빛", "start": "2024.01", "end": "2024.05"},
+        ]
+    }
+
+    doubts = find_doubts(read(slots, [note("c1", document="PORTFOLIO"), note("c2", document="EXPERIENCE")]))
+
+    assert doubts[0].kind == "PERIOD_CONFLICT"
+    assert "포트폴리오와 경험기술서에서" in doubts[0].text
+    assert doubts[0].options[1].label == "경험기술서: 2024.01 ~ 2024.05"

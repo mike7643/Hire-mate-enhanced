@@ -567,6 +567,30 @@ class ApplyTests extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("경험기술서는 선택으로 받고, 거기서 읽은 프로젝트는 경험기술서 서류에 그리고 원본을 열 수 있다")
+    void acceptsAnExperienceStatement() throws Exception {
+        TestApi hr = newHr();
+        Posting posting = publishWithForm(hr, applicationForm("OPTIONAL", question("q1", "지원 동기", 500)), false);
+        Map<String, Object> project = Map.of("name", "주문 서버 이전", "where", "", "start", "2022.01",
+                "end", "2022.06", "team", "",
+                "lines", List.of("[경험기술서 1쪽 그림 설명] 주문이 새 클러스터로 이어지는 흐름도."), "skills", List.of(),
+                "source", Map.of("kind", "EXPERIENCE", "pages", List.of(1)));
+        Map<String, Object> input = structuredForm("experience@example.com",
+                with(content(), "projects", List.of(project)));
+        input.put("experience", new TestApi.FilePart("경험기술서.pdf", "application/pdf", pdf("Experience")));
+
+        expect(anonymous().multipart(posting.applyPath(), input), 201);
+
+        UUID applicationId = onlyApplication(hr, posting);
+        List<ApplicantDocument> documents = applications.detail(hr.companyId(), applicationId).documents();
+        assertThat(documents).extracting(ApplicantDocument::type).containsExactly(DocumentType.RESUME,
+                DocumentType.COVER_LETTER, DocumentType.EXPERIENCE);
+        assertThat(documents.getLast().text()).contains("주문 서버 이전", "1쪽 그림 설명");
+        assertThat(applications.documentContent(hr.companyId(), UUID.fromString(posting.recruitmentId()),
+                applicationId, DocumentType.EXPERIENCE).info().originalName()).isEqualTo("경험기술서.pdf");
+    }
+
+    @Test
     @DisplayName("함께 올리지 않은 파일이나 그 파일에 없는 쪽을 가리키는 출처, 쪽이 있는 대화 출처는 받지 않는다")
     void rejectsInvalidCardSource() throws Exception {
         TestApi hr = newHr();

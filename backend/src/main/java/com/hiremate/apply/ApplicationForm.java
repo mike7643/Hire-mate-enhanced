@@ -10,8 +10,8 @@ import java.util.UUID;
  * password는 지원자가 나중에 지원서를 조회하고 고칠 때 쓴다. 공통 칸 지원서만 받고(8~64자), 해시만 저장한다.
  */
 public record ApplicationForm(String name, String email, String phone, String certificates, boolean consentPrivacy,
-        boolean consentAi, Upload resume, Upload coverLetter, Upload portfolio, Upload photo,
-        ApplicationContent content, UUID readingId, String password) {
+        boolean consentAi, Upload resume, Upload coverLetter, Upload portfolio, Upload experience,
+        Upload photo, ApplicationContent content, UUID readingId, String password) {
 
     public record Upload(String fileName, byte[] content) {
     }

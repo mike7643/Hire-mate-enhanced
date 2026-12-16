@@ -64,7 +64,9 @@ public class ApplyController {
             @RequestParam(required = false) String certificates, @RequestParam boolean consentPrivacy,
             @RequestParam boolean consentAi, @RequestPart(required = false) MultipartFile resume,
             @RequestPart(required = false) MultipartFile coverLetter,
-            @RequestPart(required = false) MultipartFile portfolio, @RequestPart(required = false) MultipartFile photo,
+            @RequestPart(required = false) MultipartFile portfolio,
+            @RequestPart(required = false) MultipartFile experience,
+            @RequestPart(required = false) MultipartFile photo,
             @Parameter(description = "공통 칸 지원서(ApplicationContent) JSON. 지원서 구성이 있는 공고만 받는다")
             @RequestParam(required = false) String content,
             @Parameter(description = "제출 전 파일 읽기 ID. 마감 뒤 늦은 제출을 받을 때 쓴다")
@@ -73,8 +75,8 @@ public class ApplyController {
             @RequestParam(required = false) String password)
             throws IOException {
         return applications.submit(postingId, new ApplicationForm(name, email, phone, certificates, consentPrivacy,
-                consentAi, upload(resume), upload(coverLetter), upload(portfolio), upload(photo), content(content),
-                readingId, password));
+                consentAi, upload(resume), upload(coverLetter), upload(portfolio), upload(experience), upload(photo),
+                content(content), readingId, password));
     }
 
     /**
@@ -109,12 +111,13 @@ public class ApplyController {
             @Parameter(description = "고친 공통 칸 지원서(ApplicationContent) JSON") @RequestParam String content,
             @RequestPart(required = false) MultipartFile resume,
             @RequestPart(required = false) MultipartFile portfolio,
+            @RequestPart(required = false) MultipartFile experience,
             @Parameter(description = "새로 올린 파일을 읽은 기록 ID") @RequestParam(required = false) UUID readingId)
             throws IOException {
         UUID applicationId = signedIn(http, postingId);
         ApplicationContent parsed = content(content);
         return applications.revise(postingId, applicationId,
-                new ApplicationRevision(parsed, upload(resume), upload(portfolio), readingId));
+                new ApplicationRevision(parsed, upload(resume), upload(portfolio), upload(experience), readingId));
     }
 
     /** 다시 연 지원서를 닫는다. 같은 기기를 다른 사람이 쓸 때를 위해 세션에서 지운다. */
@@ -138,9 +141,11 @@ public class ApplyController {
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public SchoolCheck checkSchools(@PathVariable UUID postingId, @RequestPart(required = false) MultipartFile resume,
             @RequestPart(required = false) MultipartFile coverLetter,
-            @RequestPart(required = false) MultipartFile portfolio)
+            @RequestPart(required = false) MultipartFile portfolio,
+            @RequestPart(required = false) MultipartFile experience)
             throws IOException {
-        return applications.checkSchools(postingId, upload(resume), upload(coverLetter), upload(portfolio));
+        return applications.checkSchools(postingId, upload(resume), upload(coverLetter), upload(portfolio),
+                upload(experience));
     }
 
     /** 접수 현황의 지원자 목록 (PST-03). */

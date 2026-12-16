@@ -86,7 +86,7 @@ public class ApplicationService {
     @Transactional
     public SubmittedApplication submit(UUID postingId, ApplicationForm form) {
         ApplicationTarget target = readings.submitTarget(postingId, form.readingId(), form.resume(),
-                form.portfolio());
+                form.portfolio(), form.experience());
         String email = form.email() == null ? "" : form.email().trim().toLowerCase(Locale.ROOT);
         String name = form.name() == null ? "" : form.name().trim();
         String phone = form.phone() == null ? "" : form.phone().trim();
@@ -124,6 +124,8 @@ public class ApplicationService {
                     id -> StructuredDocuments.coverLetter(id, content), target.blind());
             saveStructured(application, DocumentType.PORTFOLIO, form.portfolio(),
                     id -> StructuredDocuments.portfolio(id, content), target.blind());
+            saveStructured(application, DocumentType.EXPERIENCE, form.experience(),
+                    id -> StructuredDocuments.experience(id, content), target.blind());
         } else {
             saveDocument(application, DocumentType.RESUME, form.resume(), target.blind());
             saveDocument(application, DocumentType.COVER_LETTER, form.coverLetter(), target.blind());
@@ -195,13 +197,15 @@ public class ApplicationService {
                 .collect(Collectors.toMap(ApplicationDocument::getType, Function.identity()));
         int resumePages = originalPages(application, existing.get(DocumentType.RESUME), revision.resume());
         int portfolioPages = originalPages(application, existing.get(DocumentType.PORTFOLIO), revision.portfolio());
+        int experiencePages = originalPages(application, existing.get(DocumentType.EXPERIENCE), revision.experience());
         ApplicationFormSpec.FilePolicy policy = target.form().files();
-        boolean uploaded = revision.resume() != null || revision.portfolio() != null;
+        boolean uploaded = revision.resume() != null || revision.portfolio() != null || revision.experience() != null;
         if (revision.content() == null || policy == ApplicationFormSpec.FilePolicy.NONE && uploaded
                 || policy == ApplicationFormSpec.FilePolicy.REQUIRED && resumePages == 0 && portfolioPages == 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
         }
-        ApplicationContent content = revision.content().checked(target.form(), resumePages, portfolioPages);
+        ApplicationContent content = revision.content().checked(target.form(), resumePages, portfolioPages,
+                experiencePages);
         application.revise(content, content.certificateLines());
         reviseStructured(application, DocumentType.RESUME, existing.get(DocumentType.RESUME), revision.resume(),
                 id -> StructuredDocuments.resume(id, content, target.form()), target.blind());
@@ -209,6 +213,8 @@ public class ApplicationService {
                 id -> StructuredDocuments.coverLetter(id, content), target.blind());
         reviseStructured(application, DocumentType.PORTFOLIO, existing.get(DocumentType.PORTFOLIO),
                 revision.portfolio(), id -> StructuredDocuments.portfolio(id, content), target.blind());
+        reviseStructured(application, DocumentType.EXPERIENCE, existing.get(DocumentType.EXPERIENCE),
+                revision.experience(), id -> StructuredDocuments.experience(id, content), target.blind());
         readings.finish(postingId, revision.readingId());
         events.publishEvent(new ApplicationRevised(applicationId, target.recruitmentId(), target.companyId()));
         return mine(postingId, applicationId);
@@ -286,17 +292,18 @@ public class ApplicationService {
 
     /**
      * 공통 칸 지원서가 공고 구성에 맞는지 본 결과. 파일은 구성의 정책(받지 않음 · 선택 · 이력서나 포트폴리오 하나 이상)을 따르고,
-     * 자기소개서는 회사 문항 답이라 PDF를 받지 않는다.
+     * 경험기술서는 늘 선택이다. 자기소개서는 회사 문항 답이라 PDF를 받지 않는다.
      */
     private static ApplicationContent checkedContent(ApplicationTarget target, ApplicationForm form) {
         ApplicationFormSpec.FilePolicy files = target.form().files();
         boolean hasFile = form.resume() != null || form.portfolio() != null;
         if (form.content() == null || form.coverLetter() != null
-                || files == ApplicationFormSpec.FilePolicy.NONE && hasFile
+                || files == ApplicationFormSpec.FilePolicy.NONE && (hasFile || form.experience() != null)
                 || files == ApplicationFormSpec.FilePolicy.REQUIRED && !hasFile) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Fill in the required items.");
         }
-        return form.content().checked(target.form(), pages(form.resume()), pages(form.portfolio()));
+        return form.content().checked(target.form(), pages(form.resume()), pages(form.portfolio()),
+                pages(form.experience()));
     }
 
     private static int pages(ApplicationForm.Upload upload) {
@@ -305,7 +312,8 @@ public class ApplicationService {
 
     /** 구성이 없는 공고의 PDF 지원서에서 빠진 필수 항목이 있는가. 공통 칸 지원서는 받지 않는다. */
     private static boolean missingPdfItems(ApplicationTarget target, ApplicationForm form, String certificates) {
-        return form.content() != null || form.resume() == null || form.coverLetter() == null
+        return form.content() != null || form.experience() != null || form.resume() == null
+                || form.coverLetter() == null
                 || target.requiredExtras().contains(DocumentType.PORTFOLIO) && form.portfolio() == null
                 || target.requiredExtras().contains(DocumentType.CERTIFICATE) && certificates == null
                 || certificates != null && certificates.length() > 1000;
@@ -314,7 +322,7 @@ public class ApplicationService {
     /** 블라인드 채용이면 제출 전에 서류에서 찾은 학교 이름을 알려 준다. 제출을 막지는 않는다. 파일이 없으면 null이다. */
     @Transactional(readOnly = true)
     public SchoolCheck checkSchools(UUID postingId, ApplicationForm.Upload resume, ApplicationForm.Upload coverLetter,
-            ApplicationForm.Upload portfolio) {
+            ApplicationForm.Upload portfolio, ApplicationForm.Upload experience) {
         if (!postings.openTarget(postingId).blind()) {
             return new SchoolCheck(List.of());
         }
@@ -323,6 +331,7 @@ public class ApplicationService {
         uploads.put(DocumentType.RESUME, resume);
         uploads.put(DocumentType.COVER_LETTER, coverLetter);
         uploads.put(DocumentType.PORTFOLIO, portfolio);
+        uploads.put(DocumentType.EXPERIENCE, experience);
         uploads.forEach((type, upload) -> {
             List<String> names = upload == null ? List.of() : BlindMask.schoolNames(PdfText.extract(upload.content()));
             if (!names.isEmpty()) {

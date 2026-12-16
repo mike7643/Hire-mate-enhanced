@@ -25,13 +25,13 @@ async def test_only_local_ollama_weights_are_released(monkeypatch: pytest.Monkey
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         assert request.url == "http://host.docker.internal:11434/api/generate"
-        assert json.loads(request.content) == {"model": "gemma4:e4b", "keep_alive": 0}
+        assert json.loads(request.content) == {"model": "qwen3.5:9b-q8_0", "keep_alive": 0}
         return httpx.Response(200, json={"done": True})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client)
     monkeypatch.setattr(settings, "llm_base_url", "http://host.docker.internal:11434/v1")
-    monkeypatch.setattr(settings, "llm_model", "gemma4:e4b")
+    monkeypatch.setattr(settings, "llm_model", "qwen3.5:9b-q8_0")
     assert await release_local_poster_model()
     monkeypatch.setattr(settings, "llm_base_url", "https://api.openai.com/v1")
     assert not await release_local_poster_model()

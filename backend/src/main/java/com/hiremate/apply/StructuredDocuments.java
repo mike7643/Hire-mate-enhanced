@@ -22,7 +22,7 @@ import java.util.stream.Stream;
 
 /**
  * 공통 칸 지원서를 서류 행에 넣을 정제 문서로 그린다. 경력과 학력은 이력서, 프로젝트는 포트폴리오, 문항 답은 자기소개서다.
- * 이력서 파일에서 읽은 프로젝트(출처 RESUME)는 지원자가 이력서에 쓴 것이라 이력서에 그린다.
+ * 이력서나 경험기술서에서 읽은 프로젝트는 지원자가 그 서류에 쓴 것이라 그 서류에 그린다.
  * 그래서 분석 Agent, AI Chat, 검색, 서류 보기 화면이 PDF 정제 문서와 같은 길로 지원서를 읽는다. 쪽은 모두 1쪽이다.
  * 빈 칸은 그리지 않는다.
  */
@@ -40,7 +40,8 @@ final class StructuredDocuments {
     static Optional<NormalizedDocument> resume(UUID documentId, ApplicationContent content, ApplicationFormSpec form) {
         Ids ids = new Ids();
         List<Block> blocks = new ArrayList<>();
-        List<Project> projects = content.projects().stream().filter(StructuredDocuments::fromResume).toList();
+        List<Project> projects = content.projects().stream()
+                .filter(project -> from(project, CardSource.Kind.RESUME)).toList();
         for (ApplicationFormSpec.FormSection section : form.sections()) {
             if (section.kind() == SectionKind.CAREER && !content.careers().isEmpty()) {
                 blocks.add(new Section(ids.block(), PAGE, SectionKind.CAREER.label(),
@@ -59,16 +60,30 @@ final class StructuredDocuments {
         return document(documentId, "resume", "이력서", blocks);
     }
 
-    /** 이력서에서 읽지 않은 프로젝트. 없으면 empty다. */
+    /** 이력서, 경험기술서에서 읽지 않은 프로젝트. 없으면 empty다. */
     static Optional<NormalizedDocument> portfolio(UUID documentId, ApplicationContent content) {
-        List<Project> drawn = content.projects().stream().filter(project -> !fromResume(project)).toList();
+        return projects(documentId, "portfolio", "포트폴리오", content.projects().stream()
+                .filter(project -> !from(project, CardSource.Kind.RESUME)
+                        && !from(project, CardSource.Kind.EXPERIENCE))
+                .toList());
+    }
+
+    /** 경험기술서에서 읽은 프로젝트. 없으면 empty다. 경험기술서에서 읽은 경력과 활동은 이력서에 그린다. */
+    static Optional<NormalizedDocument> experience(UUID documentId, ApplicationContent content) {
+        return projects(documentId, "experience", "경험기술서", content.projects().stream()
+                .filter(project -> from(project, CardSource.Kind.EXPERIENCE))
+                .toList());
+    }
+
+    private static Optional<NormalizedDocument> projects(UUID documentId, String type, String title,
+            List<Project> drawn) {
         if (drawn.isEmpty()) {
             return Optional.empty();
         }
         Ids ids = new Ids();
         Block projects = new Section(ids.block(), PAGE, SectionKind.PROJECT.label(),
                 drawn.stream().map(project -> project(project, ids)).toList());
-        return document(documentId, "portfolio", "포트폴리오", List.of(projects));
+        return document(documentId, type, title, List.of(projects));
     }
 
     /** 문항마다 섹션(제목은 문항, 문단은 답). 문항이 없으면 empty다. */
@@ -88,8 +103,8 @@ final class StructuredDocuments {
         return Optional.of(new NormalizedDocument("1.0", new Metadata(documentId, type, title, 1), blocks));
     }
 
-    private static boolean fromResume(Project project) {
-        return project.source() != null && project.source().kind() == CardSource.Kind.RESUME;
+    private static boolean from(Project project, CardSource.Kind kind) {
+        return project.source() != null && project.source().kind() == kind;
     }
 
     private static Block career(Career career, Ids ids) {

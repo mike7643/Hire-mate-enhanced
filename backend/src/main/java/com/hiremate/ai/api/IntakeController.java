@@ -61,8 +61,10 @@ public class IntakeController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ReadingStarted startReading(@PathVariable UUID postingId,
             @RequestPart(required = false) MultipartFile resume,
-            @RequestPart(required = false) MultipartFile portfolio) throws IOException {
-        return new ReadingStarted(service.startReading(postingId, upload(resume), upload(portfolio)));
+            @RequestPart(required = false) MultipartFile portfolio,
+            @RequestPart(required = false) MultipartFile experience) throws IOException {
+        return new ReadingStarted(service.startReading(postingId, upload(resume), upload(portfolio),
+                upload(experience)));
     }
 
     @PostMapping("/api/public/postings/{postingId}/intake/turn")

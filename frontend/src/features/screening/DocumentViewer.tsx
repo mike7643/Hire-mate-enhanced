@@ -31,7 +31,7 @@ import { OriginalPdfLink } from '@/features/screening/OriginalPdfLink'
 import { cn } from '@/lib/utils'
 import { AdminRequestButton } from '@/components/AdminRequestButton'
 
-type Tab = 'RESUME' | 'COVER_LETTER' | 'PORTFOLIO' | 'CERTIFICATE' | 'PROFILE'
+type Tab = 'RESUME' | 'COVER_LETTER' | 'PORTFOLIO' | 'EXPERIENCE' | 'CERTIFICATE' | 'PROFILE'
 
 const TABS: { key: Tab; label: string }[] = [
   // 제출 문서가 아니라 AI 분석을 보여 주는 탭. 카드를 열면 먼저 보인다
@@ -39,6 +39,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'RESUME', label: '이력서' },
   { key: 'COVER_LETTER', label: '자기소개서' },
   { key: 'PORTFOLIO', label: '포트폴리오' },
+  { key: 'EXPERIENCE', label: '경험기술서' },
   { key: 'CERTIFICATE', label: '자격, 어학' },
 ]
 
@@ -72,7 +73,7 @@ export function DocumentViewer({
   const highlights = (analysis.data?.highlights ?? [])
     .filter((item) => item.document === tab)
     .map((item) => item.sentence)
-  const hasDigest = tab === 'RESUME' || tab === 'PORTFOLIO'
+  const hasDigest = tab === 'RESUME' || tab === 'PORTFOLIO' || tab === 'EXPERIENCE'
   const digest = (analysis.data?.digests ?? []).find(
     (item) => item.document === tab && item.sections.length > 0,
   )
@@ -81,7 +82,12 @@ export function DocumentViewer({
   return (
     <div className="space-y-4">
       <div role="tablist" className="flex gap-5 border-b text-sm">
-        {TABS.map((item) => (
+        {TABS.filter(
+          // 경험기술서는 선택이라 낸 지원자에게만 탭을 둔다
+          (item) =>
+            item.key !== 'EXPERIENCE' ||
+            detail.documents.some((document) => document.type === 'EXPERIENCE'),
+        ).map((item) => (
           <button
             key={item.key}
             role="tab"
@@ -145,6 +151,14 @@ export function DocumentViewer({
                   />
                 )}
               </div>
+              <FigureNote
+                text={document.text}
+                href={(type, page) =>
+                  detail.documents.some((item) => item.type === type && item.fileId)
+                    ? `/api/recruitments/${recruitmentId}/applications/${detail.row.applicationId}/documents/${type}#page=${page}`
+                    : null
+                }
+              />
               {hasDigest && !fullText ? (
                 digest ? (
                   <DigestView digest={digest} />
@@ -175,6 +189,47 @@ export function DocumentViewer({
         </div>
       )}
     </div>
+  )
+}
+
+const FIGURE_FILES: Record<string, Tab> = {
+  이력서: 'RESUME',
+  포트폴리오: 'PORTFOLIO',
+  경험기술서: 'EXPERIENCE',
+}
+
+/**
+ * 서류 글에 그림 설명이 있으면 누가 쓴 글인지 알리고, 설명한 그림이 있는 쪽을 원본 PDF에서 바로 열게 한다.
+ * 설명 줄은 ai 서버가 '[포트폴리오 1쪽 그림 설명]'으로 시작하게 만든다 (intake.reading.figure_label).
+ */
+function FigureNote({
+  text,
+  href,
+}: {
+  text: string
+  href: (type: Tab, page: number) => string | null
+}) {
+  const marks = [
+    ...new Set([...text.matchAll(/\[(\S+ \d+쪽) 그림 설명\]/g)].map((found) => found[1])),
+  ]
+  if (marks.length === 0) return null
+  return (
+    <p className="mb-3 rounded-md bg-ai-soft px-3 py-2 text-xs text-ai">
+      &apos;그림 설명&apos;은 AI가 그림을 보고 쓰고 지원자가 확인한 글이에요. 원본 그림:{' '}
+      {marks.map((mark) => {
+        const [file, page] = mark.split(' ')
+        const url = FIGURE_FILES[file] && href(FIGURE_FILES[file], parseInt(page))
+        return url ? (
+          <a key={mark} href={url} target="_blank" rel="noreferrer" className="mr-2 underline">
+            {mark}
+          </a>
+        ) : (
+          <span key={mark} className="mr-2">
+            {mark}
+          </span>
+        )
+      })}
+    </p>
   )
 }
 

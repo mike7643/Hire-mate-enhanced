@@ -953,7 +953,8 @@ class PostingTests extends IntegrationTest {
         assertThat(form.path("sections").get(4).path("enabled").asBoolean()).isTrue();
         assertThat(form.path("sections").get(4).path("required").asBoolean()).isTrue();
         assertThat(documentRows(applied.path("documents")))
-                .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true");
+                .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true",
+                        "경험기술서|PDF|false");
     }
 
     @Test
@@ -966,10 +967,12 @@ class PostingTests extends IntegrationTest {
 
         content.put("applicationForm", form(false, "OPTIONAL"));
         assertThat(documentRows(json(expect(hr.put(base, content), 200)).path("documents")))
-                .containsExactly("지원서 직접 작성||true", "이력서 · 포트폴리오|PDF|false");
+                .containsExactly("지원서 직접 작성||true", "이력서 · 포트폴리오|PDF|false",
+                        "경험기술서|PDF|false");
         content.put("applicationForm", form(false, "REQUIRED"));
         assertThat(documentRows(json(expect(hr.put(base, content), 200)).path("documents")))
-                .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true");
+                .containsExactly("지원서 직접 작성||true", "이력서나 포트폴리오|PDF|true",
+                        "경험기술서|PDF|false");
         content.put("applicationForm", form(false, "NONE"));
         assertThat(documentRows(json(expect(hr.put(base, content), 200)).path("documents")))
                 .containsExactly("지원서 직접 작성||true");

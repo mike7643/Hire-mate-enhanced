@@ -75,11 +75,10 @@ def _has_period(card: dict[str, Any]) -> bool:
 
 def _conflicts(data: dict[str, Any], notes: dict[str, Note]) -> Iterator[Doubt]:
     projects = list(_cards(data, "projects"))
-    resume = [card for card in projects if notes[card["id"]].document == "RESUME"]
-    portfolio = [card for card in projects if notes[card["id"]].document == "PORTFOLIO"]
-    for left in resume:
-        for right in portfolio:
-            if compact(left["name"]) != compact(right["name"]):
+    for index, left in enumerate(projects):
+        for right in projects[index + 1 :]:
+            files = [FILE_LABELS[notes[card["id"]].document] for card in (left, right)]
+            if files[0] == files[1] or compact(left["name"]) != compact(right["name"]):
                 continue
             if not _has_period(left) or not _has_period(right) or _same_period(left, right):
                 continue
@@ -87,7 +86,7 @@ def _conflicts(data: dict[str, Any], notes: dict[str, Note]) -> Iterator[Doubt]:
             yield Doubt(
                 id="",
                 kind="PERIOD_CONFLICT",
-                text=f"{left['name']} 기간이 이력서와 포트폴리오에서 달라요. 어느 쪽이 맞나요?",
+                text=f"{left['name']} 기간이 {files[0]}와 {files[1]}에서 달라요. 어느 쪽이 맞나요?",
                 targets=[f"{card}.period" for card in both],
                 options=[
                     DoubtOption(

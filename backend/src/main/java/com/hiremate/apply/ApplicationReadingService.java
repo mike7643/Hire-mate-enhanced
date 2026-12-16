@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 제출 전 파일 읽기 (지원서 2단계). 지원자가 올린 이력서 · 포트폴리오를 AI 워커가 읽어 지원서 칸을 채우는 동안의 기록이다.
+ * 제출 전 파일 읽기 (지원서 2단계). 지원자가 올린 이력서 · 포트폴리오 · 경험기술서를 AI 워커가 읽어 지원서 칸을 채우는 동안의 기록이다.
  * PDF 원본은 저장하지 않는다. 결과에는 채운 칸과 물어볼 점, 쪽별 파일 글이 함께 남는다. 채운 칸은 지원자 화면이 가져가고,
  * 물어볼 점과 파일 글은 확인 대화가 이 공고의 읽기에서 꺼내 ai 서버에 넘길 때만 쓴다(읽기 상태에는 내보내지 않는다).
  * 기록은 제출하거나 시작한 지 6시간이 지나면 통째로 지운다.
@@ -52,26 +52,28 @@ public class ApplicationReadingService {
     }
 
     /**
-     * 파일 읽기를 시작한다. 공고가 접수 중이고 지원서 구성이 파일을 받을 때만 시작한다. 올린 파일에 읽을 글이 없으면 바로 실패로 둔다.
+     * 파일 읽기를 시작한다. 공고가 접수 중이고 지원서 구성이 파일을 받을 때만 시작한다. PDF에 글이 없는 스캔본도 AI가 쪽
+     * 이미지로 읽으므로 그대로 맡긴다. 쪽이 하나도 없으면 바로 실패로 둔다.
      * 작업을 맡기는 쪽은 {@link #queued}, 바로 끝내면 {@link #complete}로 알린다.
      */
     @Transactional
-    public OpenedReading open(UUID postingId, ApplicationForm.Upload resume, ApplicationForm.Upload portfolio) {
+    public OpenedReading open(UUID postingId, ApplicationForm.Upload resume, ApplicationForm.Upload portfolio,
+            ApplicationForm.Upload experience) {
         ApplicationTarget target = postings.openTarget(postingId);
         if (target.form() == null || target.form().files() == ApplicationFormSpec.FilePolicy.NONE
-                || resume == null && portfolio == null) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Upload a resume or a portfolio.");
+                || resume == null && portfolio == null && experience == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_INPUT", "Upload at least one file.");
         }
         List<IntakeReadRequest.File> files = new ArrayList<>();
         PdfText.Result resumeText = parsed(resume, DocumentType.RESUME, files);
         PdfText.Result portfolioText = parsed(portfolio, DocumentType.PORTFOLIO, files);
+        PdfText.Result experienceText = parsed(experience, DocumentType.EXPERIENCE, files);
         Instant now = Instant.now();
         ApplicationReading reading = readings.save(new ApplicationReading(postingId, sha256(resume),
                 resumeText == null ? 0 : resumeText.pageCount(), sha256(portfolio),
-                portfolioText == null ? 0 : portfolioText.pageCount(), now));
-        boolean readable = files.stream()
-                .anyMatch(file -> file.pages().stream().anyMatch(page -> !page.text().isBlank()));
-        if (!readable) {
+                portfolioText == null ? 0 : portfolioText.pageCount(), sha256(experience),
+                experienceText == null ? 0 : experienceText.pageCount(), now));
+        if (files.stream().allMatch(file -> file.pages().isEmpty())) {
             reading.fail(now);
             return new OpenedReading(reading.getId(), null);
         }
@@ -145,14 +147,14 @@ public class ApplicationReadingService {
      */
     @Transactional(readOnly = true)
     public ApplicationTarget submitTarget(UUID postingId, UUID readingId, ApplicationForm.Upload resume,
-            ApplicationForm.Upload portfolio) {
+            ApplicationForm.Upload portfolio, ApplicationForm.Upload experience) {
         ApplicationWindow window = postings.applicationWindow(postingId);
         if (window.state() == PublicPostingView.State.OPEN) {
             return window.target();
         }
         ApplicationReading reading = readingId == null ? null
                 : readings.findByIdAndPostingId(readingId, postingId).orElse(null);
-        if (reading == null || !reading.sameFiles(sha256(resume), sha256(portfolio))
+        if (reading == null || !reading.sameFiles(sha256(resume), sha256(portfolio), sha256(experience))
                 || !accepts(window, reading, Instant.now())) {
             throw notOpen();
         }

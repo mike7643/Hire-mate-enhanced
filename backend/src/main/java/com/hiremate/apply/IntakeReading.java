@@ -5,7 +5,7 @@ import java.util.List;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 제출 전 파일 읽기(intake/read)의 결과. 지원자가 올린 이력서, 포트폴리오를 읽어 채운 칸과, 지원자에게 물어볼 점,
+ * 제출 전 파일 읽기(intake/read)의 결과. 지원자가 올린 이력서, 포트폴리오, 경험기술서를 읽어 채운 칸과, 지원자에게 물어볼 점,
  * 쪽별 파일 글이다.
  *
  * @param documents 올린 파일마다 쪽 수와 읽었는지
@@ -24,11 +24,11 @@ public record IntakeReading(List<ReadDocument> documents, IntakeSlots slots, Lis
         texts = texts == null ? List.of() : List.copyOf(texts);
     }
 
-    /** type은 RESUME · PORTFOLIO다. read가 false면 그 파일은 읽지 못했다. */
+    /** type은 RESUME · PORTFOLIO · EXPERIENCE다. read가 false면 그 파일은 읽지 못했다. */
     public record ReadDocument(DocumentType type, int pages, boolean read) {
     }
 
-    /** 파일 하나의 쪽별 글. type은 RESUME, PORTFOLIO 가운데 하나다. */
+    /** 파일 하나의 쪽별 글. type은 RESUME, PORTFOLIO, EXPERIENCE 가운데 하나다. */
     public record FileText(DocumentType type, List<PageText> pages) {
 
         public FileText {

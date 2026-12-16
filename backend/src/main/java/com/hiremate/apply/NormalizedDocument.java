@@ -121,7 +121,8 @@ public record NormalizedDocument(String schemaVersion, Metadata document, List<B
     public record Metadata(UUID id, String type, String title, int pageCount) {
         public Metadata {
             Objects.requireNonNull(id);
-            if (type == null || !Set.of("resume", "cover_letter", "portfolio").contains(type) || pageCount < 1) {
+            if (type == null || pageCount < 1
+                    || !Set.of("resume", "cover_letter", "portfolio", "experience").contains(type)) {
                 throw new IllegalArgumentException("Invalid document metadata");
             }
         }

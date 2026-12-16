@@ -86,7 +86,7 @@ class ApplicationReadingTests extends IntegrationTest {
     void showsCardsOfFilesReadSoFar() throws Exception {
         Posting posting = formPosting("OPTIONAL");
         ApplicationReading reading = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), "x", 1,
-                "y", 2, Instant.now()));
+                "y", 2, null, 0, Instant.now()));
         String path = readingsPath(posting) + "/" + reading.getId();
 
         JsonNode before = json(expect(anonymous().get(path), 200));
@@ -116,18 +116,35 @@ class ApplicationReadingTests extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("읽을 글이 없는 파일은 바로 실패로 둔다")
-    void failsReadingWithoutText() throws Exception {
+    @DisplayName("열 수 없는 파일은 바로 실패로 두고, 글이 없는 스캔본은 AI가 이미지로 읽게 맡긴다")
+    void failsBrokenFilesButReadsScans() throws Exception {
         Posting posting = formPosting("OPTIONAL");
 
-        UUID blank = start(posting, Map.of("resume", new FilePart("blank.pdf", "application/pdf", pdf(""))));
         UUID broken = start(posting, Map.of("portfolio", new FilePart("broken.pdf", "application/pdf",
                 "not a pdf".getBytes())));
+        assertThat(json(expect(anonymous().get(readingsPath(posting) + "/" + broken), 200))
+                .path("status").asString()).isEqualTo("FAILED");
 
-        for (UUID readingId : List.of(blank, broken)) {
-            assertThat(json(expect(anonymous().get(readingsPath(posting) + "/" + readingId), 200))
-                    .path("status").asString()).isEqualTo("FAILED");
-        }
+        OpenedReading scan = readings.open(UUID.fromString(posting.postingId()),
+                new ApplicationForm.Upload("scan.pdf", pdf("")), null, null);
+        assertThat(scan.request()).isNotNull();
+        assertThat(scan.request().documents()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("경험기술서만 올려도 읽고, 쪽 수와 해시를 남긴다")
+    void readsAnExperienceStatement() throws Exception {
+        Posting posting = formPosting("OPTIONAL");
+        ApplicationForm.Upload file = new ApplicationForm.Upload("경험기술서.pdf", pdf("Project A"));
+
+        OpenedReading opened = readings.open(UUID.fromString(posting.postingId()), null, null, file);
+
+        assertThat(opened.request().documents()).extracting(IntakeReadRequest.File::type)
+                .containsExactly(DocumentType.EXPERIENCE);
+        ApplicationReading saved = rows.findById(opened.readingId()).orElseThrow();
+        assertThat(saved.getExperiencePages()).isEqualTo(1);
+        assertThat(saved.sameFiles(null, null, ApplicationReadingService.sha256(file))).isTrue();
+        assertThat(saved.sameFiles(null, null, null)).isFalse();
     }
 
     @Test
@@ -135,7 +152,7 @@ class ApplicationReadingTests extends IntegrationTest {
     void contextKeepsDoubtsButStatusHidesThem() throws Exception {
         Posting posting = formPosting("OPTIONAL");
         ApplicationReading reading = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), "x", 2,
-                null, 0, Instant.now()));
+                null, 0, null, 0, Instant.now()));
         readings.complete(reading.getId(), null, new IntakeReading(
                 List.of(new IntakeReading.ReadDocument(DocumentType.RESUME, 2, true)), IntakeSlots.empty(),
                 List.of(json.readTree("{\"id\":\"d1\",\"kind\":\"PERIOD_MISSING\"}")), List.of()));
@@ -221,11 +238,12 @@ class ApplicationReadingTests extends IntegrationTest {
     void contextKeepsFileTextsButStatusHidesThem() throws Exception {
         Posting posting = formPosting("OPTIONAL");
         UUID postingId = UUID.fromString(posting.postingId());
-        ApplicationReading done = rows.save(new ApplicationReading(postingId, "x", 4, null, 0, Instant.now()));
+        ApplicationReading done = rows.save(new ApplicationReading(postingId, "x", 4, null, 0, null, 0, Instant.now()));
         readings.complete(done.getId(), null, new IntakeReading(
                 List.of(new IntakeReading.ReadDocument(DocumentType.PORTFOLIO, 4, true)), IntakeSlots.empty(),
                 List.of(), List.of(PORTFOLIO_TEXT)));
-        ApplicationReading reading = rows.save(new ApplicationReading(postingId, "x", 4, null, 0, Instant.now()));
+        ApplicationReading reading = rows.save(new ApplicationReading(postingId, "x", 4, null, 0, null, 0,
+                Instant.now()));
         redis.opsForValue().set(stream + ":intake:progress:intake/read:" + reading.getId(), json.writeValueAsString(
                 new IntakeReading(List.of(new IntakeReading.ReadDocument(DocumentType.PORTFOLIO, 4, true)),
                         IntakeSlots.empty(), List.of(), List.of(PORTFOLIO_TEXT))));
@@ -248,7 +266,7 @@ class ApplicationReadingTests extends IntegrationTest {
         Posting posting = formPosting("OPTIONAL");
         Posting other = formPosting("OPTIONAL");
         ApplicationReading reading = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), "x", 4,
-                null, 0, Instant.now()));
+                null, 0, null, 0, Instant.now()));
         readings.complete(reading.getId(), null, new IntakeReading(List.of(), IntakeSlots.empty(), List.of(),
                 List.of(PORTFOLIO_TEXT)));
 
@@ -263,7 +281,7 @@ class ApplicationReadingTests extends IntegrationTest {
     void oldResultWithoutTextsReadsEmpty() throws Exception {
         Posting posting = formPosting("OPTIONAL");
         ApplicationReading reading = new ApplicationReading(UUID.fromString(posting.postingId()), "x", 1, null, 0,
-                Instant.now());
+                null, 0, Instant.now());
         reading.complete("{\"documents\":[],\"slots\":null,\"doubts\":[{\"id\":\"d1\"}]}", Instant.now());
         rows.save(reading);
 
@@ -278,9 +296,9 @@ class ApplicationReadingTests extends IntegrationTest {
     void cleanupDeletesOldReadings() throws Exception {
         Posting posting = formPosting("OPTIONAL");
         ApplicationReading old = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), null, 0, null,
-                0, Instant.now().minus(Duration.ofHours(7))));
+                0, null, 0, Instant.now().minus(Duration.ofHours(7))));
         ApplicationReading fresh = rows.save(new ApplicationReading(UUID.fromString(posting.postingId()), null, 0,
-                null, 0, Instant.now()));
+                null, 0, null, 0, Instant.now()));
 
         readings.cleanup(Instant.now());
 
@@ -302,7 +320,7 @@ class ApplicationReadingTests extends IntegrationTest {
             throws Exception {
         ApplicationReading reading = new ApplicationReading(UUID.fromString(posting.postingId()),
                 ApplicationReadingService.sha256(new ApplicationForm.Upload("이력서.pdf", resume().content())), 1,
-                null, 0, started);
+                null, 0, null, 0, started);
         reading.complete(json.writeValueAsString(new IntakeReading(List.of(), IntakeSlots.empty(), List.of(),
                 List.of())),
                 finished);

@@ -58,6 +58,12 @@ public class ApplicationReading {
     @Column(nullable = false)
     private int portfolioPages;
 
+    @Column(name = "experience_sha256", length = 64)
+    private String experienceSha256;
+
+    @Column(nullable = false)
+    private int experiencePages;
+
     private String result;
 
     @Column(nullable = false)
@@ -66,7 +72,7 @@ public class ApplicationReading {
     private Instant finishedAt;
 
     public ApplicationReading(UUID postingId, String resumeSha256, int resumePages, String portfolioSha256,
-            int portfolioPages, Instant startedAt) {
+            int portfolioPages, String experienceSha256, int experiencePages, Instant startedAt) {
         this.id = UUID.randomUUID();
         this.postingId = postingId;
         this.status = ReadingStatus.Status.READING;
@@ -74,6 +80,8 @@ public class ApplicationReading {
         this.resumePages = resumePages;
         this.portfolioSha256 = portfolioSha256;
         this.portfolioPages = portfolioPages;
+        this.experienceSha256 = experienceSha256;
+        this.experiencePages = experiencePages;
         this.startedAt = startedAt;
     }
 
@@ -131,7 +139,8 @@ public class ApplicationReading {
     }
 
     /** 올린 파일이 읽은 파일과 같은가. 해시가 없는 쪽은 파일이 없었다는 뜻이다. */
-    public boolean sameFiles(String resumeSha256, String portfolioSha256) {
-        return Objects.equals(this.resumeSha256, resumeSha256) && Objects.equals(this.portfolioSha256, portfolioSha256);
+    public boolean sameFiles(String resumeSha256, String portfolioSha256, String experienceSha256) {
+        return Objects.equals(this.resumeSha256, resumeSha256) && Objects.equals(this.portfolioSha256, portfolioSha256)
+                && Objects.equals(this.experienceSha256, experienceSha256);
     }
 }

@@ -7,5 +7,5 @@ import java.util.UUID;
  * 이름 · 연락처 · 사진 · 동의는 고치지 않는다. readingId는 새로 올린 파일을 AI가 읽은 기록이다.
  */
 public record ApplicationRevision(ApplicationContent content, ApplicationForm.Upload resume,
-        ApplicationForm.Upload portfolio, UUID readingId) {
+        ApplicationForm.Upload portfolio, ApplicationForm.Upload experience, UUID readingId) {
 }

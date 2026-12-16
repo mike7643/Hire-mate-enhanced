@@ -39,8 +39,9 @@ public class IntakeService {
     }
 
     /** 파일 읽기를 시작하고 읽기 ID를 돌려준다. 맡기지 못하면 읽기를 실패로 둔다(화면은 대화나 직접 입력으로 채우게 한다). */
-    public UUID startReading(UUID postingId, ApplicationForm.Upload resume, ApplicationForm.Upload portfolio) {
-        OpenedReading opened = readings.open(postingId, resume, portfolio);
+    public UUID startReading(UUID postingId, ApplicationForm.Upload resume, ApplicationForm.Upload portfolio,
+            ApplicationForm.Upload experience) {
+        OpenedReading opened = readings.open(postingId, resume, portfolio, experience);
         if (opened.request() == null) {
             return opened.readingId();
         }

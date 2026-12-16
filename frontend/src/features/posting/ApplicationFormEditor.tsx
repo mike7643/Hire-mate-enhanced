@@ -33,12 +33,14 @@ const FILE_POLICIES: { value: FilePolicy; label: string; description: string }[]
   {
     value: 'OPTIONAL',
     label: '선택',
-    description: '지원자가 원하면 이력서 · 포트폴리오 파일을 함께 올려요',
+    description:
+      '지원자가 원하면 이력서 · 포트폴리오 파일을 함께 올려요. 경험기술서도 선택으로 받아요',
   },
   {
     value: 'REQUIRED',
     label: '필수',
-    description: '이력서나 포트폴리오 파일을 하나 이상 올려야 지원할 수 있어요',
+    description:
+      '이력서나 포트폴리오 파일을 하나 이상 올려야 지원할 수 있어요. 경험기술서는 선택이에요',
   },
 ]
 

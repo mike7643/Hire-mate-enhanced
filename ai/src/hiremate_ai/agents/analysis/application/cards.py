@@ -1,6 +1,6 @@
 """지원서 카드를 서류 글로 그리는 규칙.
 
-backend `apply.StructuredDocuments`가 카드를 이력서, 포트폴리오, 자기소개서 서류로 그릴 때와 같은 규칙이다.
+backend `apply.StructuredDocuments`가 카드를 이력서, 포트폴리오, 경험기술서, 자기소개서 서류로 그릴 때와 같은 규칙이다.
 분석 Agent는 카드 줄을 근거 문장으로 쓰고, 그 문장은 backend가 그린 서류 글에 그대로 있어야 한다.
 backend 규칙을 바꾸면 여기와 `contract/ApplicantDetail.json`도 함께 고친다.
 """
@@ -53,9 +53,10 @@ def activity_title(activity: ContentActivity) -> str:
 
 
 def drawn_on(project: ContentProject) -> DocumentType:
-    """프로젝트 카드가 그려지는 서류. 이력서에서 읽은 카드만 이력서, 그 밖(출처 없음 포함)은 포트폴리오다."""
-    if project.source is not None and project.source.kind == "RESUME":
-        return DocumentType.RESUME
+    """프로젝트 카드가 그려지는 서류. 이력서와 경험기술서에서 읽은 카드는 그 서류, 그 밖(출처 없음 포함)은
+    포트폴리오다."""
+    if project.source is not None and project.source.kind in ("RESUME", "EXPERIENCE"):
+        return DocumentType(project.source.kind)
     return DocumentType.PORTFOLIO
 
 
@@ -141,7 +142,7 @@ def card_digest(
     """
     projects = [project for project in content.projects if drawn_on(project) == document.type]
     sections: list[DigestSection] = []
-    if document.type == DocumentType.PORTFOLIO:
+    if document.type in (DocumentType.PORTFOLIO, DocumentType.EXPERIENCE):
         rows = [
             row
             for project in projects

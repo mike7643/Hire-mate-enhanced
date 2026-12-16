@@ -3,7 +3,18 @@ import { z } from 'zod'
 import type { ApplicationFormSpec, SectionKind } from '@/features/posting/applicationForm'
 
 /** 카드 하나의 출처. 파일이면 그 파일의 쪽(1부터), 대화면 CHAT이다. 직접 추가한 카드는 출처가 없다(null) */
-export type CardSource = { kind: 'RESUME' | 'PORTFOLIO' | 'CHAT'; pages: number[] }
+export type FileKind = 'RESUME' | 'PORTFOLIO' | 'EXPERIENCE'
+export type FileField = 'resume' | 'portfolio' | 'experience'
+/** 지원자가 올리는 파일. 경험기술서는 늘 선택이라 파일 필수 공고에서도 이력서나 포트폴리오가 있어야 한다 */
+export const FILES: { field: FileField; kind: FileKind; label: string }[] = [
+  { field: 'resume', kind: 'RESUME', label: '이력서' },
+  { field: 'portfolio', kind: 'PORTFOLIO', label: '포트폴리오' },
+  { field: 'experience', kind: 'EXPERIENCE', label: '경험기술서' },
+]
+/** 종류가 kind인 파일. kind는 FILES에 늘 있다 */
+export const fileOf = (kind: string) => FILES.find((file) => file.kind === kind) ?? FILES[0]
+
+export type CardSource = { kind: FileKind | 'CHAT'; pages: number[] }
 
 /** 공통 칸 지원서(backend ApplicationContent) 요청 JSON. 문항 글은 서버가 공고 구성에서 채운다 */
 export type ApplicationContent = {
@@ -147,7 +158,10 @@ const file = z.instanceof(File).nullable()
 const card = {
   id: z.string(),
   source: z
-    .object({ kind: z.enum(['RESUME', 'PORTFOLIO', 'CHAT']), pages: z.array(z.number()) })
+    .object({
+      kind: z.enum(['RESUME', 'PORTFOLIO', 'EXPERIENCE', 'CHAT']),
+      pages: z.array(z.number()),
+    })
     .nullable(),
 }
 
@@ -181,6 +195,7 @@ const shape = z.object({
   answers: z.array(z.object({ questionId: z.string(), text: z.string() })),
   resume: file,
   portfolio: file,
+  experience: file,
   consentPrivacy: z.boolean(),
   consentAi: z.boolean(),
 })
@@ -193,7 +208,7 @@ type Path = (string | number)[]
  * 제출한 지원서를 고칠 때 먼저 올린 원본 파일. 새로 고르지 않으면 이 원본이 그대로 남아,
  * 파일 필수 검사와 카드 출처가 이 파일을 함께 본다
  */
-export type Originals = { resume: boolean; portfolio: boolean }
+export type Originals = Record<FileField, boolean>
 
 /**
  * 공고 구성에 맞춘 검사. 칸 전체의 오류는 `<칸>.root`에 둔다.
@@ -301,6 +316,7 @@ export function emptyValues(form: ApplicationFormSpec): StructuredValues {
     answers: form.questions.map((question) => ({ questionId: question.id, text: '' })),
     resume: null,
     portfolio: null,
+    experience: null,
     consentPrivacy: false,
     consentAi: false,
   }
@@ -373,7 +389,7 @@ export function toContent(
   const source = (value: CardSource | null) => {
     if (!value) return null
     if (value.kind === 'CHAT') return value
-    const field = value.kind === 'RESUME' ? 'resume' : 'portfolio'
+    const { field } = fileOf(value.kind)
     return values[field] || originals?.[field] ? value : null
   }
   const end = (entry: Period) => (entry.current ? null : optional(entry.end))

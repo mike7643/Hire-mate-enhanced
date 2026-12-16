@@ -552,12 +552,15 @@ public class PostingService {
             boolean required = form.files() == ApplicationFormSpec.FilePolicy.REQUIRED;
             rows.add(new RequiredDocument(DocumentType.RESUME, required ? "이력서나 포트폴리오" : "이력서 · 포트폴리오",
                     "PDF", required));
+            rows.add(new RequiredDocument(DocumentType.EXPERIENCE, DocumentType.EXPERIENCE.label(),
+                    DocumentType.EXPERIENCE.format(), false));
         }
         return rows;
     }
 
     static List<RequiredDocument> documents(Set<DocumentType> extras) {
         return Arrays.stream(DocumentType.values())
+                .filter(type -> type != DocumentType.EXPERIENCE)
                 .map(type -> new RequiredDocument(type, type.label(), type.format(),
                         type.alwaysRequired() || extras.contains(type)))
                 .toList();
