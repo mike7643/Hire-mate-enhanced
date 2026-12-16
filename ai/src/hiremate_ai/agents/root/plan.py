@@ -25,7 +25,10 @@ from hiremate_ai.llm.prompt import data_block
 PLAN_TURNS = 4
 PICKS_INVALID = "picks에는 화면 요약에 나온 C번호만 쓰세요."
 TABS_INVALID = "tabs에는 화면 요약의 [탭]에 나온 T번호만 쓰세요."
-EMPTY_FIND = "찾기 조건이 비었어요. 현재 요청과 앞 대화의 조건을 query에 넣으세요."
+EMPTY_FIND = (
+    "찾기 조건이 비었어요. 현재 요청과 앞 대화의 조건을 query에 넣으세요. "
+    "점수가 입력된 사람만 찾으면 min_score에 0을 넣으세요."
+)
 NO_SCOPE = "대상 범위를 scope에 적으세요."
 NO_MESSAGE = "message에 담당자에게 보여 줄 답을 쓰세요."
 NO_MENTIONS_HINT = (

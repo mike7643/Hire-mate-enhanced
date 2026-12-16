@@ -141,6 +141,21 @@ async def test_find_without_condition_is_rewritten(
     assert plan.kind == "find" and EMPTY_FIND in llm.calls[1].user
 
 
+async def test_scored_only_find_is_rewritten_with_zero_score(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    # 점수 하한은 필수가 아니라 모델이 빠뜨릴 수 있다. 고쳐 쓸 때 어느 인자에 적는지 알린다
+    context = context_of(sample_applicants, sample_company, sample_posting, message="점수가 입력된 사람만 찾아줘")
+    empty = {"query": {"mode": "replace", "concepts": []}, "scope": {}, "remove": False}
+    scored = {"query": {"mode": "replace", "concepts": [], "min_score": 0}, "scope": {}, "remove": False}
+    llm = FakeLlm(ToolCall("find", empty), ToolCall("find", scored))
+
+    plan = await make_plan(llm, context, [], None, [])
+
+    assert isinstance(plan.form, FindPlan) and plan.form.query.min_score == 0
+    assert "점수가 입력된 사람만 찾으면 min_score에 0을 넣으세요" in llm.calls[1].user
+
+
 async def test_missing_mentions_with_previous_subject_is_rewritten_once(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
@@ -216,6 +231,11 @@ def test_career_years_description_says_months_are_dropped() -> None:
     schema = SearchQuery.model_json_schema()["properties"]["min_career_years"]
 
     assert "'5년 넘는'도 5다" in schema["description"]
+
+
+def test_find_form_does_not_require_a_score() -> None:
+    # 필수로 두면 로컬 모델이 점수를 말하지 않은 요청에도 0을 적는다. 0은 점수가 입력된 사람만 남기는 조건이다
+    assert SearchQuery.model_json_schema()["required"] == ["mode", "concepts"]
 
 
 def test_prompt_length_and_invented_names() -> None:

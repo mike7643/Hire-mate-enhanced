@@ -10,7 +10,7 @@ from root_context import extra_row, form_call, make_context, save_sample_profile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiremate_ai.agents.guardrails import BLIND_BLOCKED_REPLY, BLOCKED_REPLY, ORIGIN_BLOCKED_REPLY
-from hiremate_ai.agents.root.find import RecheckItem, RecheckResult
+from hiremate_ai.agents.root.find import NO_ASSESSMENT, RecheckItem, RecheckResult
 from hiremate_ai.agents.root.graph import (
     BUDGET_EXHAUSTED,
     CHECKING,
@@ -221,6 +221,34 @@ async def test_find_path_records_result(
     assert saved is not None
     assert plan.intent is Intent.FIND and len(plan.targets) == 1
     assert saved.checkpoint["channel_values"]["result"] == [str(plan.targets[0])]
+
+
+async def test_find_without_score_searches_in_posting_without_assessment(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    # 평가 전형이 없는 채용에서 모델이 점수 조건을 적지 않은 찾기
+    context = context_of(sample_applicants, sample_company, sample_posting, message="금융 경험 찾아줘")
+    assert all(stage.type is not StageType.ASSESSMENT for stage in context.stages)
+    query = {"mode": "replace", "concepts": ["금융 도메인 경험"]}
+    recheck = RecheckResult(results=[RecheckItem(candidate_no=1, met=True, sentence_nos=[1])])
+    llm = FakeLlm(form_call("find", query=query, scope={}, remove=False), recheck)
+
+    plan = await run_plan(llm, context)
+
+    assert [call.output.__name__ for call in llm.calls] == ["RootPlan", "RecheckResult"]
+    assert plan.intent is Intent.FIND and len(plan.targets) == 1
+
+
+async def test_find_with_score_asks_back_in_posting_without_assessment(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting, message="80점 이상만 찾아줘")
+    query = {"mode": "replace", "concepts": [], "min_score": 80}
+    llm = FakeLlm(form_call("find", query=query, scope={}, remove=False))
+
+    plan = await run_plan(llm, context)
+
+    assert (plan.intent, plan.message) == (Intent.CLARIFY, NO_ASSESSMENT)
 
 
 async def test_answer_path_runs_review(
