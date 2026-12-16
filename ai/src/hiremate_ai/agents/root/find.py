@@ -8,7 +8,7 @@ import asyncio
 import json
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
 from hashlib import sha256
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -315,8 +315,10 @@ async def plan_find(
     toolkit: RootToolkit,
     *,
     pool: Sequence[UUID] | None = None,
+    companies: Collection[str] = (),
     progress: Progress = SILENT,
 ) -> ChatPlan:
+    """companies는 차별 조건 검사를 통과시킨 회사 이름이다. 검색 도구가 같은 검사를 다시 할 때 쓴다."""
     if query.decision is Decision.PENDING and not context.selectable:
         return ChatPlan.answer(Intent.CLARIFY, LOCKED)
     missing = _unavailable_scores(query, context)
@@ -329,7 +331,7 @@ async def plan_find(
     rows, notes = score_filter(query, context, candidates)
     section = query.posting_criteria
     if section != "none":
-        return await _plan_posting(llm, query, context, toolkit, section, candidates, rows, progress)
+        return await _plan_posting(llm, query, context, toolkit, section, candidates, rows, companies, progress)
     conditions = list(query.concepts)
     talents: list[str] = []
     if query.use_talents:
@@ -351,7 +353,7 @@ async def plan_find(
         return _plan(query, context, len(candidates), chosen, score_sources)
 
     allowed = {row.application_id: row for row in rows}
-    found = await toolkit.search(scope_of(context), concepts, list(allowed))
+    found = await toolkit.search(scope_of(context, companies=companies), concepts, list(allowed))
     search_note = _search_note(found)
     matches = [match for match in found if match.application_id in allowed]
     if not matches:
@@ -391,6 +393,7 @@ async def _plan_posting(
     section: Literal["qualifications", "preferred", "both"],
     pool: list[CandidateRow],
     rows: list[CandidateRow],
+    companies: Collection[str],
     progress: Progress,
 ) -> ChatPlan:
     """공고의 자격 요건, 우대 사항으로 찾는다. 항목은 공고에서 코드가 꺼내고, 충족한 항목 수로 고른다.
@@ -407,7 +410,7 @@ async def _plan_posting(
     required = list(query.concepts)
     criteria = [*items, *required]
     allowed = {row.application_id: row for row in rows}
-    found = await toolkit.search(scope_of(context), criteria, list(allowed))
+    found = await toolkit.search(scope_of(context, companies=companies), criteria, list(allowed))
     search_note = _search_note(found)
     matches = [match for match in found if match.application_id in allowed]
     if not matches:

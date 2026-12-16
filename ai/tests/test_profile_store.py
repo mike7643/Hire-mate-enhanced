@@ -19,6 +19,7 @@ from hiremate_ai.db.profile_store import (
     ProfileFields,
     ProfileScopeError,
     import_profile,
+    load_company_names,
     load_profile,
     load_profiles,
     profile_owner,
@@ -422,6 +423,27 @@ async def test_same_skill_is_one_node_within_company_only(
         == 2
     )
     assert await count(graph, "(:Skill {name: 'Kafka'})") == 2
+
+
+async def test_company_names_come_from_every_career_in_scope(
+    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+) -> None:
+    """마지막 회사만이 아니라 항목이 가리키는 이전 회사도 읽는다. 범위 밖 지원자와 다른 기업의 이름은 읽지 않는다."""
+    kim, jung, han = (sample_applicants[name] for name in ("김하늘", "정유민", "한예린"))
+    previous = NewItem(category=ItemCategory.EXPERIENCE, content="계정계 개발", source="이력서", experience="새솔은행")
+    await save_sample(graph, sample_company, kim, [previous])
+    await save_sample(graph, sample_company, jung)
+    await save_sample(graph, sample_company, han)
+
+    async def read(company_id: UUID, recruitment_id: UUID) -> set[str]:
+        ids = [kim.info.application_id, jung.info.application_id]
+        return await load_company_names(
+            graph, company_id=company_id, recruitment_id=recruitment_id, application_ids=ids
+        )
+
+    assert await read(sample_company.company_id, kim.info.recruitment_id) == {"페이온", "새솔은행", "한빛카드"}
+    assert await read(uuid4(), kim.info.recruitment_id) == set()
+    assert await read(sample_company.company_id, uuid4()) == set()
 
 
 async def test_reanalysis_removes_unused_experiences(

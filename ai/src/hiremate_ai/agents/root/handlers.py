@@ -3,7 +3,7 @@
 데이터 사실(결과를 확정한 전형, 면접 전형이 아님, 메모 없음)은 모델에게 다시 묻지 않고 바로 안내한다.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from hiremate_ai.agents.guardrails import BLOCKED_REPLY, blocked_attribute, blocked_reply
@@ -31,7 +31,7 @@ from hiremate_ai.agents.root.report import (
     report_stage,
 )
 from hiremate_ai.agents.root.scope import NO_SELECTED
-from hiremate_ai.agents.root.toolkit import NO_MEMOS, RootToolkit
+from hiremate_ai.agents.root.toolkit import NO_MEMOS, RootToolkit, origin_companies
 from hiremate_ai.agents.root.types import (
     CandidateRow,
     ChatContext,
@@ -91,13 +91,17 @@ async def handle_find(
     progress: Progress,
 ) -> Handled:
     """rows는 요청이 말한 검색 범위다. None이면 전형 전체다."""
-    if term := blocked_attribute(" ".join(search_criteria(form.query, context)), blind=context.posting.blind):
+    criteria = search_criteria(form.query, context)
+    companies = await origin_companies(toolkit, context, criteria)
+    if term := blocked_attribute(" ".join(criteria), blind=context.posting.blind, companies=companies):
         return Handled(ChatPlan.answer(Intent.BLOCKED, blocked_reply(term)), "ANSWER")
     progress.status(SEARCH_STATUS)
     if form.remove:
-        return await _remove_matching(llm, context, toolkit, form.query, rows, nested(progress))
+        return await _remove_matching(llm, context, toolkit, form.query, rows, companies, nested(progress))
     pool = [row.application_id for row in rows] if rows is not None else None
-    found = await plan_find(llm, form.query, context, toolkit, pool=pool, progress=nested(progress))
+    found = await plan_find(
+        llm, form.query, context, toolkit, pool=pool, companies=companies, progress=nested(progress)
+    )
     kind = "FIND" if found.intent in (Intent.FIND, Intent.ANSWER) else "ANSWER"
     return Handled(found, kind, form.query.mode)
 
@@ -108,6 +112,7 @@ async def _remove_matching(
     toolkit: RootToolkit,
     query: SearchQuery,
     rows: Sequence[CandidateRow] | None,
+    companies: Collection[str],
     progress: Progress,
 ) -> Handled:
     pool = list(rows) if rows else [row for row in context.candidates if row.selected]
@@ -115,7 +120,13 @@ async def _remove_matching(
         return Handled(ChatPlan.answer(Intent.CLARIFY, NO_SELECTED), "ANSWER")
     narrowed = query.model_copy(update={"mode": SelectionMode.NARROW})
     found = await plan_find(
-        llm, narrowed, context, toolkit, pool=[row.application_id for row in pool], progress=progress
+        llm,
+        narrowed,
+        context,
+        toolkit,
+        pool=[row.application_id for row in pool],
+        companies=companies,
+        progress=progress,
     )
     if found.intent in (Intent.CLARIFY, Intent.BLOCKED):
         return Handled(found, "ANSWER")
@@ -144,7 +155,12 @@ def handle_edit(context: ChatContext, form: EditPlan, rows: Sequence[CandidateRo
 
 
 def handle_questions(context: ChatContext, form: QuestionsPlan, rows: Sequence[CandidateRow]) -> Handled:
-    """확인할 점 없이 만드는 면접 질문. backend가 요청 문장을 그대로 질문 생성 Agent에 넘긴다."""
+    """확인할 점 없이 만드는 면접 질문. backend가 요청 문장을 그대로 질문 생성 Agent에 넘긴다.
+
+    질문 생성 Agent는 "출신"이 든 요청 문장을 버린다. 요청이 빠진 질문을 만들지 않게 회사 출신이어도 막고 알린다.
+    """
+    if term := blocked_attribute(context.message, blind=context.posting.blind):
+        return Handled(ChatPlan.answer(Intent.BLOCKED, blocked_reply(term)), "ANSWER")
     plan = ChatPlan.answer(Intent.ANSWER, QUESTIONS_REQUESTED.format(count=len(rows)), agents=[INTERVIEW_AGENT])
     update = {
         "question_targets": [row.application_id for row in rows],

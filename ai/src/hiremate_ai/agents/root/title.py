@@ -31,7 +31,8 @@ class TabTitle(BaseModel):
 
 async def make_title(llm: LlmClient, message: str, reply: str) -> str | None:
     """첫 질문과 답으로 탭 제목을 만든다. 차별 조건 질문이거나 만들지 못하면 None이다 (규칙 6)."""
-    if blocked_attribute(message) is not None:
+    # 지원자들의 회사 이름은 받지 않는다. "스타트업 출신"처럼 회사를 가리키는 말만 경력으로 본다
+    if blocked_attribute(message, companies=()) is not None:
         return None
     user = f"{data_block('question', message)}\n\n{data_block('reply', reply)}\n\n이 대화의 탭 이름을 지어 줘."
     try:
@@ -41,6 +42,6 @@ async def make_title(llm: LlmClient, message: str, reply: str) -> str | None:
         logger.warning("탭 제목을 만들지 못했다 (reason=%s)", error.reason.value)
         return None
     title = drafted.title.strip().strip("\"'“”‘’").rstrip(".").strip()[:MAX_LENGTH].strip()
-    if not title or blocked_attribute(title) is not None:
+    if not title or blocked_attribute(title, companies=()) is not None:
         return None
     return title

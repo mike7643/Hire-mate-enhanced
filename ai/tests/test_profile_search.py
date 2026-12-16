@@ -3,6 +3,7 @@
 기대 결과는 tests/samples/README.md의 지원자별 정답표를 따른다.
 """
 
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -298,6 +299,18 @@ async def test_discriminatory_conditions_are_not_searched(
     assert found == []
 
 
+async def test_company_origin_is_searched_only_for_companies_in_scope(
+    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: Applicants
+) -> None:
+    await save_samples(graph, sample_company, sample_applicants)
+    scope = replace(scope_of(sample_company, sample_applicants), companies=frozenset({"한빛카드"}))
+
+    found = await search_profiles(graph, scope, ["한빛카드 출신"], everyone(sample_applicants))
+
+    assert names(sample_applicants, found) == ["정유민"]
+    assert await search_profiles(graph, scope, ["서울 출신"], everyone(sample_applicants)) == []
+
+
 async def test_profile_search_fits_root_search_shape(
     graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: Applicants
 ) -> None:
@@ -311,3 +324,5 @@ def test_simple_terms_drops_particles_and_common_words() -> None:
     assert simple_terms("금융 도메인 경험이 있는 지원자") == ["금융"]
     assert simple_terms("대용량 트래픽 처리") == ["대용량", "트래픽"]
     assert simple_terms("Spring Boot 경험") == ["spring", "boot"]
+    # "출신"으로 찾으면 "부산 출신"이 적힌 문장이 걸린다 (규칙 6)
+    assert simple_terms("한빛카드 출신") == ["한빛카드"]

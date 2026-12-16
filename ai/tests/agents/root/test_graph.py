@@ -5,9 +5,11 @@ from uuid import uuid4
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from ncs_context import UNIT, FakeNcs
-from root_context import extra_row, form_call, make_context
+from neo4j import AsyncDriver
+from root_context import extra_row, form_call, make_context, save_sample_profiles, sessions_of
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from hiremate_ai.agents.guardrails import BLIND_BLOCKED_REPLY, BLOCKED_REPLY
+from hiremate_ai.agents.guardrails import BLIND_BLOCKED_REPLY, BLOCKED_REPLY, ORIGIN_BLOCKED_REPLY
 from hiremate_ai.agents.root.find import RecheckItem, RecheckResult
 from hiremate_ai.agents.root.graph import (
     BUDGET_EXHAUSTED,
@@ -23,7 +25,7 @@ from hiremate_ai.agents.root.graph import (
 )
 from hiremate_ai.agents.root.handlers import DECISION_REPLY
 from hiremate_ai.agents.root.review import ClaimJudgement, ClaimVerdict
-from hiremate_ai.agents.root.toolkit import RootToolkit, keyword_search
+from hiremate_ai.agents.root.toolkit import RootToolkit, keyword_search, profile_toolkit
 from hiremate_ai.agents.root.types import (
     ChatContext,
     ChatItem,
@@ -35,6 +37,8 @@ from hiremate_ai.agents.root.types import (
 )
 from hiremate_ai.config import settings
 from hiremate_ai.contract import ApplicantDetail, CompanyProfile, PostingContent, StageType
+from hiremate_ai.db.profile import ItemAgent, ItemCategory
+from hiremate_ai.db.profile_store import NewItem, save_profile
 from hiremate_ai.llm.chat import LAST_CALL, LlmOutputError
 from hiremate_ai.llm.fake import FakeLlm, LlmCall, ToolCall
 from hiremate_ai.ncs_search.cite import NcsQuery
@@ -430,6 +434,85 @@ async def test_blind_hiring_blocks_school_search_without_model(
 
     assert await run_plan(llm, context) == ChatPlan.answer(Intent.BLOCKED, BLIND_BLOCKED_REPLY)
     assert llm.calls == []
+
+
+async def save_previous_company(
+    graph: AsyncDriver, company: CompanyProfile, applicant: ApplicantDetail, name: str, sentence: str
+) -> None:
+    """마지막 회사가 아닌 이전 회사를 프로필에 넣는다."""
+    await save_profile(
+        graph,
+        company_id=company.company_id,
+        recruitment_id=applicant.info.recruitment_id,
+        application_id=applicant.info.application_id,
+        agent=ItemAgent.INTERVIEW,
+        items=[
+            NewItem(
+                category=ItemCategory.EXPERIENCE,
+                content=sentence,
+                evidence=sentence,
+                source="이력서",
+                experience=name,
+            )
+        ],
+        documents=applicant.documents,
+    )
+
+
+async def test_company_origin_passes_from_guard_to_search(
+    db_session: AsyncSession,
+    graph: AsyncDriver,
+    sample_applicants: Applicants,
+    sample_company: CompanyProfile,
+    sample_posting: PostingContent,
+) -> None:
+    """이전 회사의 "출신"이 첫 검사, 검색 조건 검사, 프로필 검색, 재확인까지 막히지 않고 이어진다."""
+    await save_sample_profiles(graph, sample_company, sample_applicants)
+    kim = sample_applicants["김하늘"]
+    sentence = next(line.strip() for line in kim.documents[0].text.splitlines() if "새솔은행" in line)
+    await save_previous_company(graph, sample_company, kim, "새솔은행", sentence)
+    context = context_of(sample_applicants, sample_company, sample_posting, message="새솔은행 출신 지원자 찾아줘")
+    llm = FakeLlm(
+        form_call("find", query={"mode": "replace", "concepts": ["새솔은행 출신"], "min_score": None}, scope={}),
+        RecheckResult(results=[RecheckItem(candidate_no=1, met=True, sentence_nos=[1])]),
+    )
+
+    plan = await run_plan(llm, context, profile_toolkit(sessions_of(db_session), graph=graph))
+
+    assert (plan.intent, plan.targets) == (Intent.FIND, [kim.info.application_id])
+    assert sentence in llm.calls[1].user
+
+
+@pytest.mark.parametrize("message", ["부산 출신 찾아줘", "네이버 출신 있어?", "부산이나 새솔은행 출신"])
+async def test_origin_of_unknown_name_is_blocked_with_a_way_to_ask(
+    message: str,
+    db_session: AsyncSession,
+    graph: AsyncDriver,
+    sample_applicants: Applicants,
+    sample_company: CompanyProfile,
+    sample_posting: PostingContent,
+) -> None:
+    kim = sample_applicants["김하늘"]
+    sentence = next(line.strip() for line in kim.documents[0].text.splitlines() if "새솔은행" in line)
+    await save_previous_company(graph, sample_company, kim, "새솔은행", sentence)
+    context = context_of(sample_applicants, sample_company, sample_posting, message=message)
+    llm = FakeLlm()
+
+    plan = await run_plan(llm, context, profile_toolkit(sessions_of(db_session), graph=graph))
+
+    assert plan == ChatPlan.answer(Intent.BLOCKED, ORIGIN_BLOCKED_REPLY)
+    assert llm.calls == []
+
+
+async def test_region_origin_in_model_criteria_is_blocked_after_company_request(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    """요청은 회사였어도 모델이 검색 조건에 지역을 넣으면 검색 전에 막는다."""
+    context = context_of(sample_applicants, sample_company, sample_posting, message="스타트업 출신 찾아줘")
+    llm = FakeLlm(form_call("find", query={"mode": "replace", "concepts": ["부산 출신"], "min_score": None}, scope={}))
+
+    assert await run_plan(llm, context) == ChatPlan.answer(Intent.BLOCKED, ORIGIN_BLOCKED_REPLY)
+    assert len(llm.calls) == 1
 
 
 async def test_plan_ncs_reaches_chat_plan(

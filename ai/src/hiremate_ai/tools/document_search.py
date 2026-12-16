@@ -65,7 +65,7 @@ async def search_document_embeddings(
 ) -> list[CandidateMatch]:
     order = [item for item in dict.fromkeys(pool) if item in scope.application_ids]
     criteria = [item for item in concepts if item.strip()]
-    if not order or not criteria or any(blocked_attribute(item) for item in criteria):
+    if not order or not criteria or any(blocked_attribute(item, companies=scope.companies) for item in criteria):
         return []
     chat = getattr(scope, "chat", None)
     blind = bool(chat.posting.blind) if chat is not None else False

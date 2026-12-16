@@ -56,6 +56,7 @@ _STOP_WORDS = {
     "능력",
     "역량",
     "프로젝트",
+    "출신",
 }
 
 
@@ -79,7 +80,8 @@ async def search_profiles(
 ) -> list[CandidateMatch]:
     """프로필에서 조건에 걸린 후보를 찾는다. pool 밖이나 조회 범위 밖의 지원자는 돌려주지 않는다."""
     # 차별 조건은 검색 낱말로 쓰지 않는다 (규칙 6). 요청 차단은 Root가 먼저 한다
-    term_sets = [found for found in (terms(concept) for concept in concepts if not blocked_attribute(concept)) if found]
+    allowed = [concept for concept in concepts if not blocked_attribute(concept, companies=scope.companies)]
+    term_sets = [found for found in map(terms, allowed) if found]
     order = [application_id for application_id in dict.fromkeys(pool) if application_id in scope.application_ids]
     if not term_sets or not order:
         return []

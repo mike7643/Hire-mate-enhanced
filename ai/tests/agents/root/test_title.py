@@ -25,6 +25,13 @@ async def test_blocked_question_gets_no_title_without_calling_the_model() -> Non
     assert llm.calls == []
 
 
+async def test_company_word_origin_gets_a_title() -> None:
+    llm = FakeLlm(TabTitle(title="스타트업 출신 찾기"))
+
+    assert await make_title(llm, "스타트업 출신 개발자 찾아줘", "2명이에요.") == "스타트업 출신 찾기"
+    assert await make_title(FakeLlm(), "부산 출신 찾아줘", "답") is None
+
+
 async def test_long_title_is_cut_to_thirty_characters() -> None:
     assert await make_title(FakeLlm(TabTitle(title="가" * 40)), "질문", "답") == "가" * 30
 
