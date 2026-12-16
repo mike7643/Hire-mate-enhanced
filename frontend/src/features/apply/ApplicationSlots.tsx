@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react'
+import { Plus, Sparkles, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import {
   get,
@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { sourceLabel } from '@/features/apply/intake'
 import { useSlotMark, useSlotMarks } from '@/features/apply/marks'
 import {
+  FIGURE_MARK,
   LIMITS,
   localId,
   newCard,
@@ -558,29 +559,68 @@ function LinesSlot({
 
   return (
     <div className="space-y-1.5">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <Textarea
-        aria-label={`${title} ${label}`}
-        aria-invalid={Boolean(error)}
-        value={text}
-        placeholder="- 맡은 일과 결과를 한 줄씩 적어 주세요"
-        className={cn('min-h-20 leading-6', marked)}
-        onChange={(event) => change(event.target.value)}
-        onFocus={() => {
-          if (!text) change('- ')
-        }}
-        onKeyDown={(event) => {
-          // 한글을 조합하는 중의 Enter는 글자를 마치는 것이라 줄을 열지 않는다
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-          event.preventDefault()
-          const target = event.currentTarget
-          const at = target.selectionStart
-          const next = `${text.slice(0, at)}\n- ${text.slice(target.selectionEnd)}`
-          change(next)
-          requestAnimationFrame(() => target.setSelectionRange(at + 3, at + 3))
-        }}
-      />
+      <div className="flex items-center gap-2 text-xs">
+        <span className="text-muted-foreground">{label}</span>
+        {text.includes(FIGURE_MARK) && (
+          <span className="flex items-center gap-1 rounded bg-ai/10 px-1.5 py-0.5 text-ai">
+            <Sparkles aria-hidden className="size-3" />
+            AI가 쓴 설명
+          </span>
+        )}
+      </div>
+      <div className="grid *:[grid-area:1/1]">
+        <Textarea
+          aria-label={`${title} ${label}`}
+          aria-invalid={Boolean(error)}
+          value={text}
+          placeholder="- 맡은 일과 결과를 한 줄씩 적어 주세요"
+          className={cn('min-h-20 leading-6', marked)}
+          onChange={(event) => change(event.target.value)}
+          onFocus={() => {
+            if (!text) change('- ')
+          }}
+          onKeyDown={(event) => {
+            // 한글을 조합하는 중의 Enter는 글자를 마치는 것이라 줄을 열지 않는다
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            const target = event.currentTarget
+            const at = target.selectionStart
+            const next = `${text.slice(0, at)}\n- ${text.slice(target.selectionEnd)}`
+            change(next)
+            requestAnimationFrame(() => target.setSelectionRange(at + 3, at + 3))
+          }}
+        />
+        <FigureLines text={text} />
+      </div>
       {error && <span className="block text-xs text-destructive">{error}</span>}
+    </div>
+  )
+}
+
+/**
+ * AI가 쓴 그림 설명 줄을 칠한다. textarea 안의 한 줄만 칠할 수 없어, 같은 글을 같은 자리에 투명하게 겹친다.
+ * 줄이 같은 곳에서 바뀌도록 글자 크기와 여백, 줄 높이를 Textarea와 맞춘다
+ */
+function FigureLines({ text }: { text: string }) {
+  if (!text.includes(FIGURE_MARK)) return null
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none border border-transparent px-2.5 py-2 text-base leading-6 break-words whitespace-pre-wrap text-transparent select-none md:text-sm md:leading-6"
+    >
+      {text.split('\n').map((line, index) =>
+        line.includes(FIGURE_MARK) ? (
+          <div
+            key={index}
+            data-figure-line
+            className="-mx-1.5 bg-ai/10 px-1.5 shadow-[inset_2px_0_0_var(--ai)]"
+          >
+            {line}
+          </div>
+        ) : (
+          <div key={index}>{line || '\u200b'}</div>
+        ),
+      )}
     </div>
   )
 }

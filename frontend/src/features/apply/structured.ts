@@ -131,6 +131,9 @@ export const SLOT_KEYS = {
   LANGUAGE: 'languages',
 } as const satisfies Record<SectionKind, string>
 
+/** AI가 쓴 그림 설명 줄의 표시 (ai 서버 intake.reading.figure_label) */
+export const FIGURE_MARK = '쪽 그림 설명]'
+
 /** 길이 상한. backend ApplicationContent와 같다 */
 export const LIMITS = {
   name: 100,
