@@ -11,6 +11,7 @@ from hiremate_ai.agents.guardrails import (
     blocked_reply,
     education_term,
     evidence_source,
+    personal_fact,
     verified_evidence,
 )
 from hiremate_ai.contract import ApplicantDocument, DocumentType, Evidence
@@ -265,3 +266,36 @@ def test_education_term_finds_only_education_and_school() -> None:
     assert education_term("석사 과정 연구") == "석사"
     assert education_term("지역 축제 기획 경험") is None
     assert education_term("컴퓨터공학 전공") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "같은 키가 오면 저장된 응답을 그대로 돌려주도록 분기했습니다.",
+        "파티션 키가 거래 순서를 보장합니다.",
+        "캐시 키가 24시간 뒤에 만료됩니다.",
+        "API 키 3개를 돌려 썼습니다.",
+        "암호화 키 192비트를 썼습니다.",
+        "키 2000개를 한 번에 지웠습니다.",
+        "쿠키가 커서 세션 저장소로 옮겼습니다.",
+    ],
+)
+def test_technical_keys_in_a_document_are_not_body_height(text: str) -> None:
+    assert not personal_fact(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "키 180cm",
+        "키: 175",
+        "키는 168cm입니다.",
+        "키가 약 1.8m입니다.",
+        "키가 큰 편입니다.",
+        "키가 작아 불편했습니다.",
+        "제 키가 평균보다 조금 위입니다.",
+        "키 180, 몸무게 70",
+    ],
+)
+def test_body_height_in_a_document_is_personal(text: str) -> None:
+    assert personal_fact(text)
