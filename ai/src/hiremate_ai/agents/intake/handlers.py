@@ -29,7 +29,6 @@ from hiremate_ai.agents.intake.slots import (
     cards,
     compact,
     contains,
-    exam_line,
     exam_name,
     new_id,
     used_ids,
@@ -355,18 +354,10 @@ def add(
     points = _optional(work, score) if section == "LANGUAGE" else None
     if clean is not None and section == "LANGUAGE":
         clean = exam_name(clean, points)
-    if section == "LANGUAGE" and not work.posting.form.enabled(section) and work.posting.form.enabled("CERTIFICATE"):
-        # 어학 칸이 없는 공고는 파일 읽기와 같이 이름과 점수를 이어 자격에 넣는다
-        section = "CERTIFICATE"
-        clean = exam_line(clean, points) if clean else None
-    once = section == "AWARD"
-    if section == "AWARD" and not work.posting.form.enabled(section) and work.posting.form.enabled("ACTIVITY"):
-        # 수상 칸이 없는 공고는 파일 읽기와 같이 교육, 활동에 넣는다
-        section = "ACTIVITY"
     label_text = f"{clean} {SECTION_LABELS[section]} 넣기" if clean else f"{SECTION_LABELS[section]} 넣기"
     if not work.posting.form.enabled(section):
         work.fail(subjects, label_text)
-        return f"이 공고는 {SECTION_LABELS[section]} 칸을 받지 않는다."
+        return f"이 공고는 {SECTION_LABELS[section]} 칸을 받지 않는다. 다른 칸에도 넣지 않는다."
     if clean is None:
         work.fail(subjects, label_text)
         return "넣지 않았다: 이름이 지원자 글에 없다. 지원자 글에 적힌 이름만 넣는다."
@@ -382,9 +373,7 @@ def add(
             item for item in named if not item["score"]
         ]
     same = next(iter(named), None)
-    planned = _Planned(
-        label=points or "" if key == "languages" else label, degree=degree, period=period, skills=skills, once=once
-    )
+    planned = _Planned(label=points or "" if key == "languages" else label, degree=degree, period=period, skills=skills)
     if same is not None:
         return _added(work, _fill_card(work, key, same, planned, kept, used), subjects, label_text)
     return _added(work, [_new_card(work, key, clean, planned, kept, used)], subjects, label_text)
@@ -435,8 +424,6 @@ class _Planned:
     degree: str
     period: str
     skills: list[str]
-    once: bool = False
-    """수상처럼 시기가 하나다. 기간 칸이 있는 카드에 넣으면 그 달에 끝난 것으로 둔다."""
 
 
 def _lines(work: Work, lines: list[str]) -> tuple[list[str], bool]:
@@ -504,7 +491,6 @@ def _new_card(work: Work, key: str, name: str, planned: _Planned, lines: list[st
         )
         return IntakeOp(op="addCard", education=education)
     if key == "activities":
-        end = end or (start if planned.once and not current else None)
         activity = Activity(
             id=card_id, name=name, where=label, start=start, end=end, current=current, lines=rows, source=source
         )

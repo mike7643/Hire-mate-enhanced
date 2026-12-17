@@ -36,6 +36,7 @@ from hiremate_ai.agents.intake.slots import (
     contains,
     exam_line,
     exam_name,
+    loose,
     same_letters,
 )
 from hiremate_ai.agents.intake.types import (
@@ -214,9 +215,11 @@ _SYSTEM = f"""너는 지원자가 올린 이력서를 읽어 지원서 칸을 �
 
 - 칸은 문서의 섹션 제목(예: Certifications & Activities)이 아니라 항목 내용으로 고른다.
 - careers: 회사나 기관에 고용되어 일한 경력. 인턴과 계약직도 포함한다.
-  교육 과정, 부트캠프, 동아리, 대외활동은 경력이 아니다.
+  교육 과정, 부트캠프, 동아리, 대외활동은 careers가 아니라 activities에 적는다.
 - projects: 프로젝트. 회사 안 프로젝트도 따로 적는다. 한 블록이 경력과 프로젝트 양쪽에 들어가도 된다.
+  교육 과정이나 부트캠프에서 한 프로젝트는 careers가 아니라 projects에 적고, 그 과정은 activities에도 적는다.
   오픈소스 기여처럼 한 일이 적힌 기여도 프로젝트다.
+  기술 스택처럼 쓴 기술과 도구를 적은 블록이 있으면 그 이름을 하나씩 나눠 skills에 모두 적는다.
 - education: 학교만(고등학교, 대학교, 대학원).
 - activities: 교육 과정, 부트캠프, 동아리, 대외활동.
 - awards: 대회나 공모전 수상, 표창. 상을 받았다고 적힌 것만 적고, 참가만 한 대회는 activities다.
@@ -242,6 +245,10 @@ _SUBHEADINGS = frozenset({"배경", "원인", "문제", "원인이나문제", "�
 _RANGE = re.compile(r"[~\-–—]")
 # 2025-08, 2025-08-15처럼 날짜 안의 줄표는 기간 표시가 아니다. 날짜를 지운 뒤에 기간 표시를 찾는다
 _HYPHEN_DATE = re.compile(r"\d{4}-\d{1,2}(?:-\d{1,2})?(?!\d)")
+
+_DATE = re.compile(r"\d{4}\s*[.\-/년]\s*\d{1,2}(?:\s*[.\-/월]\s*\d{1,2}(?!\d)\s*일?)?\s*월?")
+LABEL_CHARS = 4
+"""이름과 날짜를 뺀 나머지가 이보다 길지 않으면 '수상일', '기간' 같은 이름표만 남은 줄이다."""
 
 _SECTION_NAMES = {
     "CAREER": "careers",
@@ -305,6 +312,7 @@ async def read_files(
             builder.add(file.type, fill, {block.number: block for block in chunk}, text)
         builder.add_left_out(file.type, written)
         builder.add_figures(file.type, [block for block in blocks if block.figure])
+        builder.drop_repeats(file.type)
     return Read(documents, builder.slots(drawn), builder.notes, builder.line_blocks, scanned)
 
 
@@ -326,7 +334,7 @@ def _page_document(
 
 def _sections(form: FormSpec) -> str:
     """모델에게 요청할 칸. 어학 칸이 꺼져 있어도 자격 칸이 있으면 어학을, 수상 칸이 꺼져 있어도 교육, 활동 칸이 있으면
-    수상을 받아 코드가 그 칸에 넣는다."""
+    수상을 받아 버린다. 묻지 않으면 모델이 어학 시험을 자격에, 상을 교육, 활동에 적는다."""
     names = [_SECTION_NAMES[section.kind] for section in form.sections if section.enabled]
     if "certificates" in names and "languages" not in names:
         names.append("languages")
@@ -519,6 +527,7 @@ class _Builder:
         self._used_lines: dict[tuple[str, FileType, int], str] = {}
         self._count = 0
         self._line_count = 0
+        self._unwanted: set[tuple[FileType, int]] = set()
         self.notes: dict[str, Note] = {}
         self.line_blocks: dict[str, Block] = {}
         self._line_members: dict[str, tuple[Block, ...]] = {}
@@ -529,6 +538,7 @@ class _Builder:
         return IntakeSlots.model_validate({**self._cards, "documents": documents})
 
     def add(self, document: FileType, fill: Fill, blocks: dict[int, Block], text: str) -> None:
+        fill = _tidied(fill, text)
         if self._form.enabled("CAREER"):
             for career in fill.careers:
                 self._career(document, career, blocks, text)
@@ -541,13 +551,22 @@ class _Builder:
         if self._form.enabled("ACTIVITY"):
             for activity in fill.activities:
                 self._activity(document, activity, blocks, text)
-        for award in fill.awards:
-            self._award(document, award, blocks, text)
+        if self._form.enabled("AWARD"):
+            for award in fill.awards:
+                self._award(document, award, blocks, text)
+        else:
+            # 받지 않는 상을 빠뜨린 줄로 보고 다시 넣지 않는다
+            self._unwanted |= {(document, number) for award in fill.awards for number in award.blocks}
         if self._form.enabled("CERTIFICATE"):
+            exams = [] if self._form.enabled("LANGUAGE") else [loose(exam.name) for exam in fill.languages]
             for certificate in fill.certificates:
+                if any(exam and exam in loose(certificate.name) for exam in exams):
+                    # 어학 칸이 없는 공고는 모델이 자격에도 적은 어학 시험을 받지 않는다
+                    continue
                 self._certificate(document, certificate, blocks, text)
-        for language in fill.languages:
-            self._language(document, language, blocks, text)
+        if self._form.enabled("LANGUAGE"):
+            for language in fill.languages:
+                self._language(document, language, blocks, text)
 
     def add_left_out(self, document: FileType, blocks: list[Block]) -> None:
         """모델이 빠뜨린 줄을 넣는다. 앞뒤 줄이 같은 카드의 것인 온전한 블록만 그 사이에 넣는다."""
@@ -557,6 +576,7 @@ class _Builder:
                 not block.whole
                 or block.heading is not None
                 or block.number in used
+                or (document, block.number) in self._unwanted
                 or compact(block.text) in _SUBHEADINGS
                 or _label_only(block.text)
                 or personal_fact(block.text, blind=self._blind)
@@ -615,6 +635,16 @@ class _Builder:
                 self.line_blocks[line_id] = figure
                 self._line_members[line_id] = (figure,)
             self._pages(card, [figure.number], {figure.number: figure})
+
+    def drop_repeats(self, document: FileType) -> None:
+        """카드의 이름, 소속, 기간만 다시 적은 줄을 뺀다. 줄로 자리를 찾는 그림 설명까지 다 넣은 뒤에 부른다."""
+        for key, cards in self._cards.items():
+            for card in cards:
+                if card["source"]["kind"] == document and card.get("lines"):
+                    card["lines"] = [line for line in card["lines"] if not _repeats(key, card, line["text"])]
+                    left = {line["id"] for line in card["lines"]}
+                    note = self.notes[card["id"]]
+                    note.unsure = [item for item in note.unsure if item[0] in left]
 
     def _figure_place(self, document: FileType, figure: Block) -> tuple[dict[str, Any], int] | None:
         """그림 설명을 넣을 카드와 줄 자리."""
@@ -866,14 +896,6 @@ class _Builder:
         self._unsure(card, fill.unsure, blocks, text)
 
     def _award(self, document: FileType, fill: AwardFill, blocks: dict[int, Block], text: str) -> None:
-        """수상. 수상 칸이 꺼져 있고 교육, 활동 칸이 있으면 그 달에 끝난 활동 카드로 둔다."""
-        if not self._form.enabled("AWARD"):
-            if self._form.enabled("ACTIVITY"):
-                activity = ActivityFill(
-                    name=fill.name, where=fill.where, period=fill.date, blocks=fill.blocks, lines=fill.lines
-                )
-                self._activity(document, activity, blocks, text)
-            return
         name = self._value(fill.name, text, MAX_NAME)
         found = self._card("awards", document, name) if name else None
         if found is None or name is None:
@@ -896,22 +918,11 @@ class _Builder:
         self._pages(card, fill.blocks, blocks)
 
     def _language(self, document: FileType, fill: LanguageFill, blocks: dict[int, Block], text: str) -> None:
-        """어학 시험. 어학 칸이 꺼져 있고 자격 칸이 있으면 이름과 점수를 이어 자격 카드로 둔다."""
         name = self._value(fill.name, text, MAX_NAME)
         if name is None:
             return
         score = self._value(fill.score, text, MAX_LABEL)
-        name = exam_name(name, score)
-        if self._form.enabled("LANGUAGE"):
-            card = self._exam(document, name, score)
-        elif self._form.enabled("CERTIFICATE"):
-            line = exam_line(name, score)[:MAX_NAME]
-            found = self._card("certificates", document, line)
-            card = found[0] if found else None
-            if card is not None:
-                card.setdefault("name", line)
-        else:
-            return
+        card = self._exam(document, exam_name(name, score), score)
         if card is None:
             return
         self._date(card, fill.date, text)
@@ -938,6 +949,66 @@ class _Builder:
         if not card.get("date") and month is not None and month.value is not None:
             card["date"] = month.value
         card.setdefault("date", None)
+
+
+def _tidied(fill: Fill, text: str) -> Fill:
+    """모델이 한 항목을 두 칸에 적은 것을 한 칸에만 남긴다.
+
+    교육 과정이나 프로젝트와 이름이 같은 경력은 경력이 아니다. 그 카드에만 있던 줄은 이름이 같은 카드로 옮긴다.
+    상 이름이 적힌 블록은 활동의 줄에서 빼고 수상에 둔다. 상을 활동으로 한 번 더 적은 카드는 버린다.
+    """
+    fill = fill.model_copy(deep=True)
+    awards = [award for award in fill.awards if contains(text, award.name)]
+    owner = {number: award for award in awards for number in award.blocks}
+    activities: list[ActivityFill] = []
+    for activity in fill.activities:
+        named = any(loose(activity.name) in loose(award.name) for award in awards)
+        same = any(loose(activity.name) == loose(award.name) for award in awards)
+        if same or (named and activity.blocks and set(activity.blocks) <= owner.keys()):
+            continue
+        kept: list[LineFill] = []
+        for line in activity.lines:
+            rest = [number for number in line.blocks if number not in owner]
+            for number in line.blocks:
+                award = owner.get(number)
+                if award is not None and all(number not in item.blocks for item in award.lines):
+                    award.lines.append(LineFill(blocks=[number]))
+            if rest:
+                kept.append(line if len(rest) == len(line.blocks) else LineFill(blocks=rest))
+        activity.lines = kept
+        activities.append(activity)
+    fill.activities = activities
+
+    cards: list[ActivityFill | ProjectFill] = [*fill.projects, *fill.activities]
+    places = {loose(card.name): card for card in cards if contains(text, card.name)}
+    used = {
+        number
+        for card in cards
+        for number in (*card.blocks, *(number for line in card.lines for number in line.blocks))
+    } | owner.keys()
+    careers: list[CareerFill] = []
+    for career in fill.careers:
+        place = places.get(loose(career.company))
+        if place is None:
+            careers.append(career)
+            continue
+        for line in career.lines:
+            rest = [number for number in line.blocks if number not in used]
+            if rest:
+                place.lines.append(line if len(rest) == len(line.blocks) else LineFill(blocks=rest))
+                used.update(rest)
+    fill.careers = careers
+    return fill
+
+
+def _repeats(key: str, card: dict[str, Any], text: str) -> bool:
+    """카드의 이름, 소속, 날짜만 다시 적은 글인가. '수상일' 같은 짧은 이름표가 남는 것은 괜찮다."""
+    rest = loose(_DATE.sub("", text))
+    for value in (_name(key, card), card.get("where"), card.get("role")):
+        if value:
+            rest = rest.replace(loose(value), "")
+    left = [character for character in rest if character.isalnum()]
+    return rest != loose(text) and len(left) <= LABEL_CHARS and not any(character.isdigit() for character in left)
 
 
 def _shown(block: Block) -> str:

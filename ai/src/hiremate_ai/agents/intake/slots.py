@@ -85,10 +85,18 @@ def same_letters(a: str, b: str) -> bool:
     return _SPACE.sub("", unicodedata.normalize("NFKC", a)) == _SPACE.sub("", unicodedata.normalize("NFKC", b))
 
 
+_MARKS = str.maketrans({**dict.fromkeys("‘’‛′`", "'"), **dict.fromkeys("“”‟″", '"'), **dict.fromkeys("‐‑‒–—−", "-")})
+
+
+def loose(text: str) -> str:
+    """compact에 더해 따옴표와 줄표의 모양도 무시한 글. 모델은 원문의 ‘ ’를 ' '로 옮겨 적는다."""
+    return compact(text.translate(_MARKS))
+
+
 def contains(haystack: str, needle: str) -> bool:
-    """needle이 haystack에 있는가 (공백, 대소문자 무시). 빈 글은 없다고 본다."""
-    small = compact(needle)
-    return bool(small) and small in compact(haystack)
+    """needle이 haystack에 있는가 (공백, 대소문자, 따옴표와 줄표의 모양 무시). 빈 글은 없다고 본다."""
+    small = loose(needle)
+    return bool(small) and small in loose(haystack)
 
 
 def exam_name(name: str, score: str | None) -> str:
@@ -100,7 +108,7 @@ def exam_name(name: str, score: str | None) -> str:
 
 
 def exam_line(name: str, score: str | None) -> str:
-    """어학 시험을 한 줄로. 어학 칸이 없는 지원서의 자격 이름으로도 쓴다."""
+    """어학 시험을 한 줄로."""
     return f"{name} {score}" if score else name
 
 
