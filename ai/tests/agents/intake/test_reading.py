@@ -657,7 +657,7 @@ def seen(*blocks: PageBlock, complete: bool = True) -> PageRead:
 
 
 def pages_reader(**found: PageRead) -> PageReader:
-    async def read(content: bytes, number: int, source: str) -> PageRead:
+    async def read(content: bytes, number: int, source: str, kind: FileType) -> PageRead:
         return found[f"p{number}"]
 
     return read
@@ -718,7 +718,7 @@ async def test_long_figures_are_split_with_a_label_and_personal_facts_are_droppe
 
 
 async def test_pages_the_model_cannot_read_use_the_text_of_the_file() -> None:
-    async def reader(content: bytes, number: int, source: str) -> PageRead:
+    async def reader(content: bytes, number: int, source: str, kind: FileType) -> PageRead:
         if number == 1:
             raise TimeoutError
         return seen(PageBlock("일부만 옮긴 글"), PageBlock("화면 캡처.", figure=True), complete=False)
@@ -729,6 +729,20 @@ async def test_pages_the_model_cannot_read_use_the_text_of_the_file() -> None:
 
     assert "[1] 첫 쪽의 글\n[2] 둘째 쪽의 글" in llm.calls[0].user
     assert "일부만" not in llm.calls[0].user
+
+
+async def test_page_reader_is_told_the_file_type() -> None:
+    kinds: list[FileType] = []
+
+    async def reader(content: bytes, number: int, source: str, kind: FileType) -> PageRead:
+        kinds.append(kind)
+        return seen(PageBlock("글"))
+
+    await read_files(
+        FakeLlm(), request(upload("글", kind="PORTFOLIO"), upload("글", kind="EXPERIENCE")), page_reader=reader
+    )
+
+    assert kinds == ["PORTFOLIO", "EXPERIENCE"]
 
 
 async def test_scanned_pages_are_read_and_kept_for_the_file_search() -> None:

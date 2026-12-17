@@ -53,7 +53,7 @@ async def test_reader_sends_the_page_image_and_keeps_headings_and_figures() -> N
         )
     )
 
-    read = await page_reader(llm, fake_image)(b"%PDF-", 3, "")
+    read = await page_reader(llm, fake_image)(b"%PDF-", 3, "", "PORTFOLIO")
 
     assert list(llm.calls[0].images) == ["data:image/jpeg;base64,3"]
     assert read.complete
@@ -67,11 +67,23 @@ async def test_reader_sends_the_page_image_and_keeps_headings_and_figures() -> N
     ]
 
 
+async def test_only_page_documents_get_the_block_example() -> None:
+    """이력서에 예시를 주면 쪽 글이 몇 블록으로 뭉친다. 이력서에는 주지 않는다."""
+    llm = FakeLlm(*(PageItems(blocks=[PageItem(type="paragraph", text="글")]) for _ in range(3)))
+    read = page_reader(llm, fake_image)
+
+    await read(b"%PDF-", 1, "", "RESUME")
+    await read(b"%PDF-", 1, "", "PORTFOLIO")
+    await read(b"%PDF-", 1, "", "EXPERIENCE")
+
+    assert [pages.BLOCK_EXAMPLE in call.system for call in llm.calls] == [False, True, True]
+
+
 async def test_reader_marks_a_page_that_dropped_most_of_the_text() -> None:
     source = " ".join(f"낱말{number}번" for number in range(pages.MIN_WORDS * 2))
     llm = FakeLlm(PageItems(blocks=[PageItem(type="paragraph", text="낱말0번 낱말1번")]))
 
-    assert not (await page_reader(llm, fake_image)(b"%PDF-", 1, source)).complete
+    assert not (await page_reader(llm, fake_image)(b"%PDF-", 1, source, "PORTFOLIO")).complete
 
 
 SOURCE = "요청을 세 단계로 분기하고 Emit 을 호출해\n응답 시간을 180ms에서 90ms로 줄였습니다. R edis 캐시"
@@ -118,6 +130,6 @@ async def test_table_written_in_one_block_is_split_into_rows() -> None:
     table = "| 지표 | 전 | 후 |\n| --- | --- | --- |\n| 지연 | 180ms | 90ms |"
     llm = FakeLlm(PageItems(blocks=[PageItem(type="table_row", text=table)]))
 
-    read = await page_reader(llm, fake_image)(b"%PDF-", 1, "")
+    read = await page_reader(llm, fake_image)(b"%PDF-", 1, "", "PORTFOLIO")
 
     assert [block.text for block in read.blocks] == ["지표 | 전 | 후", "지연 | 180ms | 90ms"]
