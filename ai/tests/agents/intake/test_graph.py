@@ -525,12 +525,11 @@ async def test_award_goes_in_with_its_date() -> None:
     assert chat.slots.activities == SLOTS.activities
 
 
-async def test_award_goes_to_activities_when_the_posting_has_no_award_slot() -> None:
+async def test_award_is_not_added_when_the_posting_has_no_award_slot() -> None:
     chat = await add_award(enabled=False)
 
     assert chat.slots.awards == []
-    card = chat.slots.activities[-1]
-    assert (card.name, card.where, card.start, card.end) == ("가상 해커톤 대상", "가상 협회", "2024.05", "2024.05")
+    assert chat.slots.activities == SLOTS.activities
 
 
 EXAM_SLOTS = SLOTS.model_copy(
@@ -662,7 +661,7 @@ async def test_language_score_and_date_change() -> None:
     assert wrong.ops == []
 
 
-async def test_language_goes_to_certificates_when_the_posting_has_no_language_slot() -> None:
+async def test_language_is_not_added_when_the_posting_has_no_language_slot() -> None:
     sections = [
         section.model_copy(update={"enabled": False}) if section.kind == "LANGUAGE" else section
         for section in FORM.sections
@@ -671,15 +670,15 @@ async def test_language_goes_to_certificates_when_the_posting_has_no_language_sl
     chat = Chat(posting=POSTING.model_copy(update={"form": form}))
     await chat.start()
 
-    await chat.say(
+    result = await chat.say(
         "오픽 등급은 IH이고 2025년 3월에 땄어요",
         call("add", section="LANGUAGE", name="오픽", score="IH", period="2025년 3월"),
         DONE,
     )
 
-    assert chat.slots.languages == []
-    assert [(card.name, card.date) for card in chat.slots.certificates] == [("오픽 IH", "2025.03")]
-    assert "자격 (어학 시험 포함" in chat.llm.calls[0].user
+    assert result.ops == []
+    assert chat.slots.languages == [] and chat.slots.certificates == []
+    assert "자격 (어학 시험은 받지 않는다" in chat.llm.calls[0].user
 
 
 async def test_removing_one_attempt_names_its_score() -> None:

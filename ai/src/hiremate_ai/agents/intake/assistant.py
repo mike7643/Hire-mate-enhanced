@@ -415,8 +415,8 @@ def _prompt(work: Work) -> str:
     form = work.posting.form
     marks = {
         "PROJECT": " (기술 칸 있음)" if form.skills() else "",
-        "ACTIVITY": "" if form.enabled("AWARD") else " (수상 포함. 수상은 section을 AWARD로 쓴다)",
-        "CERTIFICATE": "" if form.enabled("LANGUAGE") else " (어학 시험 포함. 어학 시험은 section을 LANGUAGE로 쓴다)",
+        "ACTIVITY": "" if form.enabled("AWARD") else " (수상은 받지 않는다. 교육, 활동에도 넣지 않는다)",
+        "CERTIFICATE": "" if form.enabled("LANGUAGE") else " (어학 시험은 받지 않는다. 자격에도 넣지 않는다)",
     }
     sections = [
         SECTION_LABELS[section.kind] + marks.get(section.kind, "") for section in form.sections if section.enabled

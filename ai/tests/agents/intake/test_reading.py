@@ -603,23 +603,20 @@ async def test_language_without_a_score_joins_the_same_exam(
     assert [(card.name, card.score) for card in read.slots.languages] == [("TOEIC", "900")]
 
 
-async def test_languages_go_to_certificates_when_only_that_slot_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_languages_are_left_out_when_the_posting_has_no_language_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     file = fixed_blocks(monkeypatch, *LANGUAGE_BLOCKS, kind="RESUME")
-    llm = FakeLlm(
-        language_fill(
-            LanguageFill(name="TOEIC", score="900", date="2025.03.15", blocks=[2]),
-            LanguageFill(name="OPIc", score="IH", blocks=[4, 5]),
-        )
+    fill = language_fill(
+        LanguageFill(name="TOEIC", score="900", date="2025.03.15", blocks=[2]),
+        LanguageFill(name="OPIc", score="IH", blocks=[4, 5]),
     )
+    # 모델이 어학 시험을 자격에도 적은 답
+    both = [*fill.certificates, CertificateFill(name="TOEIC 900", date="2025.03.15", blocks=[2])]
+    llm = FakeLlm(fill.model_copy(update={"certificates": both}))
 
     read = await read_files(llm, request(file, spec=form(language=False)))
 
     assert read.slots.languages == []
-    assert [(card.name, card.date) for card in read.slots.certificates] == [
-        ("정보처리기사", "2024.06"),
-        ("TOEIC 900", "2025.03"),
-        ("OPIc IH", None),
-    ]
+    assert [(card.name, card.date) for card in read.slots.certificates] == [("정보처리기사", "2024.06")]
     assert "certificates, languages" in llm.calls[0].system
 
 
@@ -708,7 +705,7 @@ async def test_figures_join_the_card_of_the_nearest_line() -> None:
 async def test_long_figures_are_split_with_a_label_and_personal_facts_are_dropped() -> None:
     figure = " ".join(f"{number}번 상자가 다음 상자로 이어진다." for number in range(30)) + " 나이는 29세이다."
     reader = pages_reader(p1=seen(PageBlock("흐름을 바꿨습니다."), PageBlock(figure, figure=True)))
-    llm = FakeLlm(Fill(projects=[ProjectFill(name="흐름을 바꿨습니다.", lines=[LineFill(blocks=[1])])]))
+    llm = FakeLlm(Fill(projects=[ProjectFill(name="흐름을", lines=[LineFill(blocks=[1])])]))
 
     read = await read_files(llm, request(upload("글")), page_reader=reader)
 
@@ -850,13 +847,131 @@ async def test_award_keeps_the_month_the_organization_and_the_lines(monkeypatch:
     assert read.slots.activities == []
 
 
-async def test_award_goes_to_activities_when_the_posting_has_no_award_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_award_is_left_out_when_the_posting_has_no_award_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     file = fixed_blocks(monkeypatch, *AWARD_BLOCKS)
 
-    read = await read_files(FakeLlm(Fill(awards=[AWARD])), request(file))
-    off = await read_files(FakeLlm(Fill(awards=[AWARD])), request(file, spec=form(activity=False)))
+    # 모델이 상을 활동에도 적은 답
+    twice = ActivityFill(name=AWARD.name, period="2024.05", blocks=[1, 2, 3])
+    read = await read_files(FakeLlm(Fill(activities=[twice], awards=[AWARD])), request(file))
 
-    (card,) = read.slots.activities
-    assert (card.name, card.start, card.end) == ("가상 해커톤 대상", "2024.05", "2024.05")
-    assert read.slots.awards == []
-    assert off.slots.activities == [] and off.slots.awards == []
+    assert read.slots.activities == [] and read.slots.awards == []
+
+
+async def test_award_between_lines_is_not_put_back_as_a_left_out_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    blocks = (
+        ("가상 과정 2024.01 ~ 2024.06", None),
+        ("설계를 맡음", None),
+        ("우수상 2024.05", None),
+        ("배포를 맡음", None),
+    )
+    file = fixed_blocks(monkeypatch, *blocks, kind="RESUME")
+    course = ActivityFill(name="가상 과정", blocks=[1], lines=[LineFill(blocks=[2]), LineFill(blocks=[4])])
+
+    read = await read_files(
+        FakeLlm(Fill(activities=[course], awards=[AwardFill(name="우수상", blocks=[3])])), request(file)
+    )
+
+    assert [line.text for line in read.slots.activities[0].lines] == ["설계를 맡음", "배포를 맡음"]
+
+
+COURSE = "가상 백엔드 과정"
+COURSE_BLOCKS = (
+    ("가상 백엔드 과정 (2025.01 ~ 2025.08)", None),  # 1
+    ("[가상 백엔드 과정] 데이터 거래 서비스 ‘가상마켓’", None),  # 2
+    ("일정 : 2025.06 ~ 2025.08", None),  # 3
+    ("GitHub : https://example.com/market", None),  # 4
+    ("알림 누락을 메시지 중계로 해결", None),  # 5
+    ("가상 백엔드 과정 최우수 교육생 수상일: 2025.08", None),  # 6
+    ("가상 백엔드 과정 종합 프로젝트 최우수상 수상일: 2025.06 GitHub: https://example.com/team", None),  # 7
+    ("매주 설계 발표를 맡음", None),  # 8
+)
+COURSE_PROJECT = ProjectFill(
+    name="[가상 백엔드 과정] 데이터 거래 서비스 '가상마켓'",
+    period="2025.06 ~ 2025.08",
+    blocks=[2, 3],
+    lines=[LineFill(blocks=[number]) for number in (2, 3, 4, 5)],
+)
+COURSE_ACTIVITY = ActivityFill(
+    name=COURSE,
+    period="2025.01 ~ 2025.08",
+    blocks=[1],
+    lines=[LineFill(blocks=[1]), LineFill(blocks=[6]), LineFill(blocks=[7]), LineFill(blocks=[8])],
+)
+COURSE_AWARDS = [
+    AwardFill(name="가상 백엔드 과정 최우수 교육생", date="2025.08", blocks=[6], lines=[LineFill(blocks=[6])]),
+    AwardFill(name="가상 백엔드 과정 종합 프로젝트 최우수상", date="2025.06", blocks=[7], lines=[LineFill(blocks=[7])]),
+]
+
+
+async def test_project_name_with_other_quotes_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """모델이 둥근 따옴표를 곧은 따옴표로 적어도 원문에 있는 이름이다."""
+    file = fixed_blocks(monkeypatch, *COURSE_BLOCKS, kind="RESUME")
+
+    read = await read_files(FakeLlm(Fill(projects=[COURSE_PROJECT])), request(file))
+
+    (card,) = read.slots.projects
+    assert (card.start, card.end) == ("2025.06", "2025.08")
+
+
+async def test_lines_that_only_repeat_the_name_or_period_are_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, *COURSE_BLOCKS, kind="RESUME")
+
+    read = await read_files(FakeLlm(Fill(projects=[COURSE_PROJECT])), request(file))
+
+    (card,) = read.slots.projects
+    assert [line.text for line in card.lines] == [
+        "GitHub : https://example.com/market",
+        "알림 누락을 메시지 중계로 해결",
+    ]
+
+
+async def test_course_is_not_a_career_and_its_lines_are_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """교육 과정이나 프로젝트와 이름이 같은 경력은 모델이 같은 항목을 경력에도 적은 것이다."""
+    file = fixed_blocks(monkeypatch, *COURSE_BLOCKS, kind="RESUME")
+    careers = [
+        CareerFill(company=COURSE, blocks=[2, 3], lines=[LineFill(blocks=[5]), LineFill(blocks=[8])]),
+        CareerFill(company=COURSE_PROJECT.name, blocks=[2, 3], lines=[LineFill(blocks=[4])]),
+    ]
+    activity = ActivityFill(name=COURSE, period="2025.01 ~ 2025.08", blocks=[1])
+    project = COURSE_PROJECT.model_copy(update={"lines": [LineFill(blocks=[5])]})
+
+    read = await read_files(FakeLlm(Fill(careers=careers, projects=[project], activities=[activity])), request(file))
+
+    assert read.slots.careers == []
+    (course,) = read.slots.activities
+    (market,) = read.slots.projects
+    assert [line.text for line in course.lines] == ["매주 설계 발표를 맡음"]
+    assert [line.text for line in market.lines] == [
+        "알림 누락을 메시지 중계로 해결",
+        "GitHub : https://example.com/market",
+    ]
+
+
+async def test_company_career_stays_next_to_its_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    file = fixed_blocks(monkeypatch, ("가상상사 2021.03 ~ 2024.02", None), ("정산 개편", None), ("정산을 자동화", None))
+    fill = Fill(
+        careers=[CareerFill(company="가상상사", period="2021.03 ~ 2024.02", blocks=[1], lines=[LineFill(blocks=[3])])],
+        projects=[ProjectFill(name="정산 개편", where="가상상사", blocks=[2], lines=[LineFill(blocks=[3])])],
+    )
+
+    read = await read_files(FakeLlm(fill), request(file))
+
+    (career,), (project,) = read.slots.careers, read.slots.projects
+    assert len(career.lines) == len(project.lines) == 1
+
+
+@pytest.mark.parametrize("award", [True, False])
+async def test_awards_stay_out_of_the_course_lines(monkeypatch: pytest.MonkeyPatch, award: bool) -> None:
+    file = fixed_blocks(monkeypatch, *COURSE_BLOCKS, kind="RESUME")
+    # 모델이 상을 활동으로도 적는 일이 있다
+    twice = ActivityFill(name="가상 백엔드 과정 종합 프로젝트", period="2025.06", blocks=[7])
+
+    read = await read_files(
+        FakeLlm(Fill(activities=[COURSE_ACTIVITY, twice], awards=COURSE_AWARDS)),
+        request(file, spec=form(award=award)),
+    )
+
+    (course,) = read.slots.activities
+    assert [line.text for line in course.lines] == ["매주 설계 발표를 맡음"]
+    found = [(card.name, len(card.lines)) for card in read.slots.awards]
+    assert found == ([(COURSE_AWARDS[0].name, 0), (COURSE_AWARDS[1].name, 1)] if award else [])
