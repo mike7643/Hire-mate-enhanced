@@ -375,7 +375,7 @@ async def _seen_pages(file: IntakeFile, page_reader: PageReader, deadline: float
             logger.warning("지원자 파일의 쪽 이미지를 읽을 시간이 지났다 type=%s page=%d", file.type, page.number)
             break
         try:
-            seen[page.number] = await page_reader(file.content or b"", page.number, page.text)
+            seen[page.number] = await page_reader(file.content or b"", page.number, page.text, file.type)
         except Exception as error:  # 그 쪽만 글로 읽는다
             logger.warning(
                 "지원자 파일의 쪽 이미지를 읽지 못했다 type=%s page=%d reason=%s",
