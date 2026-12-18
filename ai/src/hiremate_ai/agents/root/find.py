@@ -138,10 +138,12 @@ class AreaScore(BaseModel):
 
 
 class SearchQuery(BaseModel):
-    """검색 조건. mode, concepts, min_score는 필수다. 나머지 선택 인자는 필요한 값만 적는다."""
+    """검색 조건. mode, concepts는 필수다. 나머지 선택 인자는 필요한 값만 적는다."""
 
     # 모델은 검색 방식과 빈 조건도 직접 쓰게 한다. Python 호출의 기본값은 유지한다.
-    model_config = ConfigDict(extra="forbid", json_schema_extra={"required": ["mode", "concepts", "min_score"]})
+    # 점수 하한은 필수로 두지 않는다. 필수면 로컬 모델이 점수를 말하지 않은 요청에도 null 대신 0을 적는다.
+    # 0은 점수가 입력된 지원자만 남기는 조건이라 조건 없음으로 바꿔 읽지 않는다.
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"required": ["mode", "concepts"]})
 
     mode: _SearchMode = Field(
         default=SelectionMode.REPLACE,

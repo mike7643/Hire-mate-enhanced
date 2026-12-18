@@ -388,7 +388,7 @@ def _tools(llm: LlmClient, toolkit: RootToolkit, progress: Progress, *, include_
     ) -> str:
         """읽은 자료를 바탕으로 조건 검색이 필요할 때 지원자를 찾는다. 결과 번호(S1 등)를 돌려준다.
 
-        query에는 필수 mode, concepts, min_score와 필요한 선택 인자만 넣는다. 선택 지원자는 바꾸지 않는다.
+        query에는 필수 mode, concepts와 필요한 선택 인자만 넣는다. 선택 지원자는 바꾸지 않는다.
         결과를 선택에 반영하려면 최종 답 find에 결과 번호를 낸다.
         """
         run = runtime.context

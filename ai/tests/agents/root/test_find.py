@@ -152,6 +152,28 @@ async def test_min_score_without_model(
     assert llm.calls == []
 
 
+async def test_zero_min_score_keeps_only_scored(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    # 0은 조건 없음이 아니라 점수가 입력된 사람만 남기는 조건이다. 조건이 없으면 None이다
+    context = assessment_context(sample_applicants, sample_company, sample_posting)
+
+    plan = await plan_find(FakeLlm(), SearchQuery(min_score=0), context, default_toolkit())
+
+    assert names(context, plan) == ["정유민", "김하늘", "박서준"]
+
+
+async def test_find_without_score_condition_keeps_unscored(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = assessment_context(sample_applicants, sample_company, sample_posting)
+    llm = FakeLlm(rechecked(FINANCE_ORDER, {"정유민": [1], "한예린": [1]}))
+
+    plan = await plan_find(llm, FINANCE, context, default_toolkit())
+
+    assert names(context, plan) == ["정유민", "한예린"]
+
+
 async def test_without_score(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
