@@ -664,6 +664,20 @@ async def test_revise_writes_whole_lists_as_content() -> None:
     assert result.suggestion.content.preferred == ["대용량 트래픽 처리 경험", "결제 도메인 경험", "AWS 운영 경험"]
 
 
+async def test_revise_reads_a_list_written_as_lines_of_text() -> None:
+    # 작은 모델은 목록 칸을 items 대신 줄바꿈으로 이은 text에 쓰기도 한다
+    lines = "대용량 트래픽 처리 경험\n- 결제 도메인 경험\n\nAWS 운영 경험"
+    written = ContentChanges(
+        changes=[FieldChange(field=FIELD_LABELS["preferred"], text=lines, items=None)], left_out=[]
+    )
+    llm = FakeLlm(route("CONTENT"), written)
+
+    result = await revise_posting(llm, posting(content=EMPTY_LISTS), "", "우대 사항만 3개 써 줘")
+
+    assert result.suggestion is not None
+    assert result.suggestion.content.preferred == ["대용량 트래픽 처리 경험", "결제 도메인 경험", "AWS 운영 경험"]
+
+
 @pytest.mark.parametrize(
     "request_text", ["우대 사항에 AWS 경험 하나 추가해 줘", "우대 사항 두 번째 항목을 고쳐 줘", "근무지 성남"]
 )

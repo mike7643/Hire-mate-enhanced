@@ -744,6 +744,7 @@ def _apply(content: PostingContent, changes: list[FieldChange]) -> tuple[Posting
     빈 값은 칸을 지우라는 뜻으로 보지 않는다. 작은 모델이 바꾸지 않을 칸을 빈 값으로 채우기 때문이다.
     채용 인원은 글에서 숫자를 읽고, 숫자가 없거나 한도를 넘으면 바꾸지 않는다.
     고용 형태는 EMPLOYMENT_TYPES 중 하나일 때만, 경력은 _career로 읽을 수 있을 때만 바꾼다.
+    목록 칸이 items 없이 text로 오면 줄마다 항목으로 읽는다.
     """
     updates: dict[str, str | list[str] | int] = {}
     for change in changes:
@@ -764,6 +765,9 @@ def _apply(content: PostingContent, changes: list[FieldChange]) -> tuple[Posting
                 updates[name] = employment
             continue
         value: str | list[str] | None = change.text if name in TEXT_FIELDS else change.items
+        if value is None and name not in TEXT_FIELDS and change.text:
+            # 작은 모델이 목록 칸을 줄바꿈으로 이은 글로 쓰기도 해서 줄마다 항목으로 받는다
+            value = change.text.splitlines()
         if value is None:
             continue
         cleaned = _clean(value)
