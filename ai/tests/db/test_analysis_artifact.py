@@ -225,7 +225,7 @@ async def test_application_analysis_links_extracted_experience_and_skills_in_pro
     sample_applicants: dict[str, ApplicantDetail],
     sample_posting: PostingContent,
 ) -> None:
-    """서류 읽기가 낸 회사 이름, 기술, 업무 분야가 지원서 분석을 거쳐 프로필 그래프의 관계로 남는다."""
+    """서류 읽기가 낸 회사 이름, 기술, 업무 분야가 지원서 분석을 거쳐 프로필 항목에 남는다."""
     from collections.abc import AsyncIterator
     from contextlib import asynccontextmanager
 
