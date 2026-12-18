@@ -2,7 +2,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from httpx import ASGITransport, AsyncClient
-from neo4j import AsyncDriver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiremate_ai.agents.analysis.interview import InterviewAnalysisInput, InterviewReference, analyze_interview
@@ -227,7 +226,6 @@ async def test_model_format_errors_end_as_failed_without_raising() -> None:
 
 
 async def post_analyze(session: AsyncSession, llm: FakeLlm, body: dict[str, Any]) -> Any:
-    """프로필 그래프는 graph fixture가 맞춘 graph_driver()를 쓴다."""
     app.dependency_overrides[get_llm] = lambda: llm
     app.dependency_overrides[get_session] = lambda: session
     try:
@@ -237,21 +235,19 @@ async def post_analyze(session: AsyncSession, llm: FakeLlm, body: dict[str, Any]
         app.dependency_overrides.clear()
 
 
-async def profile_items(graph: AsyncDriver, application_id: UUID) -> list[tuple[str, str, UUID | None]]:
-    owner = await profile_owner(graph, application_id)
+async def profile_items(session: AsyncSession, application_id: UUID) -> list[tuple[str, str, UUID | None]]:
+    owner = await profile_owner(session, application_id)
     assert owner is not None
-    profile = await load_profile(graph, company_id=owner[0], recruitment_id=owner[1], application_id=application_id)
+    profile = await load_profile(session, company_id=owner[0], recruitment_id=owner[1], application_id=application_id)
     assert profile is not None
     return sorted((item.agent, item.content, item.stage_id) for item in profile.items)
 
 
-async def test_reanalysis_replaces_only_this_stage_interview_items(
-    db_session: AsyncSession, graph: AsyncDriver
-) -> None:
+async def test_reanalysis_replaces_only_this_stage_interview_items(db_session: AsyncSession) -> None:
     application_id = UUID(INPUT_JSON["applicationId"])
     stage_id = UUID(INPUT_JSON["stageId"])
     await save_profile(
-        graph,
+        db_session,
         company_id=UUID(INPUT_JSON["companyId"]),
         recruitment_id=UUID(INPUT_JSON["recruitmentId"]),
         application_id=application_id,
@@ -267,7 +263,7 @@ async def test_reanalysis_replaces_only_this_stage_interview_items(
 
     assert response.status_code == 200
     assert response.json() == {"status": "DONE", "saved": 1, "dropped": 0}
-    assert await profile_items(graph, application_id) == sorted(
+    assert await profile_items(db_session, application_id) == sorted(
         [
             (ItemAgent.APPLICATION, "금융 (카드 결제)", None),
             (ItemAgent.INTERVIEW, confirmed().content, stage_id),
@@ -275,7 +271,7 @@ async def test_reanalysis_replaces_only_this_stage_interview_items(
     )
 
 
-async def test_router_refuses_profile_of_another_company(db_session: AsyncSession, graph: AsyncDriver) -> None:
+async def test_router_refuses_profile_of_another_company(db_session: AsyncSession) -> None:
     await post_analyze(db_session, FakeLlm(InterviewDraft(findings=[confirmed()])), INPUT_JSON)
 
     response = await post_analyze(

@@ -1,38 +1,35 @@
 """지원자 프로필 (FR-08, 13, 14).
 
-분석 Agent(지원서 · 평가 · 면접)가 낸 결과를 지원자별로 쌓아 두고, Root Agent가 조건으로 지원자를 찾을 때 쓴다.
-프로필은 그래프(Neo4j)에 저장한다. 저장과 조회는 db.profile_store가 한다.
+분석 Agent(지원서, 평가, 면접)가 낸 결과를 지원자별로 쌓아 두고, Root Agent가 조건으로 지원자를 찾을 때 쓴다.
+프로필은 ai 스키마의 두 표에 저장한다. 저장과 조회는 db.profile_store가 한다.
 
-그래프 모양
-    (ApplicationProfile)-[:HAS_CLAIM]->(Claim)-[:SUPPORTED_BY]->(Evidence)-[:FROM_SOURCE]->(Source)
-    (Claim)-[:FROM_SOURCE]->(Source)                근거 문장이 없는 항목
-    (ApplicationProfile)-[:HAS_EXPERIENCE]->(Experience)<-[:ABOUT_EXPERIENCE]-(Claim)
-    (Claim)-[:USES_SKILL]->(Skill)                  항목에 나온 기술 · 도구
-    (Claim)-[:IN_DOMAIN]->(Domain)                  항목의 업무 분야
+- ai.application_profiles: 지원서 하나에 한 줄. 경력 연수, 마지막 회사처럼 조건 검색에 쓰는 값
+- ai.profile_claims: 프로필 항목 한 줄. 분류, 내용, 근거 문장과 그 출처, 확인 상태, 만든 Agent, 전형,
+  한 일의 종류(action), 그 항목이 속한 회사나 프로젝트(experience), 항목에 나온 기술(skills)과 업무 분야(domains)
 
-- ApplicationProfile: 지원서 하나. 경력 연수, 마지막 회사처럼 조건 검색에 쓰는 값
-- Claim: 프로필 항목 한 줄. 분류, 내용, 확인 상태, 만든 Agent, 전형, 한 일의 종류(action)
-- Evidence: 원문에서 찾은 근거 문장. Source: 그 문장이 나온 자료 (이력서, 평가 결과, 면접 답변 등)
-- Experience: 그 지원서의 회사 · 프로젝트 하나. 같은 경험에서 나온 항목들이 함께 가리킨다. 지원자끼리 합치지 않는다
-- Skill, Domain: 같은 기업 안에서 항목들이 함께 가리키는 기술 · 업무 분야
+같은 지원서 안에서 공백과 대소문자만 다른 경험 이름은 처음 저장된 표기로 맞춰 같은 경험으로 둔다.
+기술과 업무 분야는 항목마다 저장한 표기 그대로 둔다. 표기가 다른 같은 것(카프카와 Kafka)은 합치지 않는다.
+기술 이름과 회사, 프로젝트 이름은 원문에 적힌 것만 들어오고(분석 Agent가 확인), 업무 분야는 모델이 근거 문장으로
+분류한 값이다.
 
-이름이 같은지는 대소문자와 공백만 무시하고 본다. 표기가 다른 같은 것(카프카와 Kafka)은 합치지 않는다.
-노드의 이름은 처음 저장된 표기다. 기술 이름과 회사 · 프로젝트 이름은 원문에 적힌 것만 들어오고(분석 Agent가 확인),
-업무 분야는 모델이 근거 문장으로 분류한 값이다.
-
-이 모듈의 CandidateProfile, ProfileItem은 그래프에서 읽은 값이다.
+이 모듈의 CandidateProfile, ProfileItem은 표에서 읽은 값이다.
 
 규칙
 - 분석 Agent가 낸 값을 그대로 저장한다. 이 모듈은 점수를 다시 매기거나 문장을 고치지 않는다.
 - 이름, 연락처는 backend에 있으므로 저장하지 않고 지원서 ID로만 연결한다.
 - 나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 저장하지 않는다 (아키텍처 규칙 6).
-- 조회는 항상 기업 · 채용 범위로 거른다 (아키텍처 규칙 4). Skill, Domain 노드도 기업마다 따로 둔다.
+- 조회는 항상 기업, 채용 범위로 거른다 (아키텍처 규칙 4).
 """
 
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
+
+from sqlalchemy import ARRAY, DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from hiremate_ai.db.base import SCHEMA, Base
 
 
 class ProfileStatus(StrEnum):
@@ -111,3 +108,46 @@ class CandidateProfile:
     updated_at: datetime
     # 저장된 순서
     items: list[ProfileItem] = field(default_factory=list)
+
+
+class ApplicationProfileRecord(Base):
+    """ai.application_profiles 한 줄. 지원서(application_id)마다 하나다."""
+
+    __tablename__ = "application_profiles"
+    __table_args__ = (Index("ix_application_profiles_scope", "company_id", "recruitment_id"),)
+
+    # backend의 지원서, 기업, 채용 ID. 다른 스키마라 외래 키는 걸지 않는다
+    application_id: Mapped[UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[UUID]
+    recruitment_id: Mapped[UUID]
+    status: Mapped[str] = mapped_column(String(10))  # ProfileStatus 값
+    career_years: Mapped[int | None]
+    last_company: Mapped[str | None] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProfileClaimRecord(Base):
+    """ai.profile_claims 한 줄. 프로필 항목 하나다. 프로필을 지우면 함께 지워진다."""
+
+    __tablename__ = "profile_claims"
+    __table_args__ = (Index("ix_profile_claims_application_id", "application_id"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    application_id: Mapped[UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA}.application_profiles.application_id", ondelete="CASCADE")
+    )
+    seq: Mapped[int]  # 한 번에 저장한 항목 안의 순서
+    category: Mapped[str] = mapped_column(String(20))  # ItemCategory 값
+    agent: Mapped[str] = mapped_column(String(20))  # ItemAgent 값
+    stage_id: Mapped[UUID | None]  # 평가, 면접 항목이면 그 전형 ID
+    content: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[str | None] = mapped_column(Text)  # 원문 근거 문장. 없으면 None
+    verification: Mapped[str] = mapped_column(String(12))  # Verification 값
+    source: Mapped[str] = mapped_column(String(50))  # 근거 문장이 나온 자료 (이력서, 면접 답변 등)
+    experience: Mapped[str | None] = mapped_column(String(200))  # 이 항목이 속한 회사, 프로젝트 이름
+    action: Mapped[str | None] = mapped_column(String(20))  # 한 일의 종류 (DEVELOP, OPERATE 등)
+    skills: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    domains: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

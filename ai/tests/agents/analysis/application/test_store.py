@@ -2,8 +2,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date
 
+import pytest
 from application_context import COMPANY_ID, make_posting, make_rubric
-from neo4j import AsyncDriver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,7 +55,7 @@ def test_input_hash_changes_only_with_inputs_that_change_results(
 
 
 async def test_saves_review_and_profile_then_finds_them(
-    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail], graph: AsyncDriver
+    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     store = DbReviewStore(sessions_of(db_session))
@@ -97,7 +97,7 @@ async def test_saves_review_and_profile_then_finds_them(
         == again
     )
     profile = await load_profile(
-        graph,
+        db_session,
         company_id=COMPANY_ID,
         recruitment_id=make_rubric().recruitment_id,
         application_id=applicant.info.application_id,
@@ -106,8 +106,33 @@ async def test_saves_review_and_profile_then_finds_them(
     assert (profile.company_id, profile.status) == (COMPANY_ID, ProfileStatus.CHECK)
 
 
+async def test_profile_rolls_back_with_review(
+    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """분석 원본과 프로필은 한 커밋이다. 커밋이 실패하면 프로필도 남지 않는다."""
+    applicant = sample_applicants["정유민"]
+    store = DbReviewStore(sessions_of(db_session))
+
+    async def fail() -> None:
+        raise RuntimeError("커밋 실패")
+
+    monkeypatch.setattr(db_session, "commit", fail)
+    with pytest.raises(RuntimeError):
+        await store.save(review_of(applicant, "a" * 64), applicant, make_rubric())
+    monkeypatch.undo()
+    await db_session.rollback()
+
+    profile = await load_profile(
+        db_session,
+        company_id=COMPANY_ID,
+        recruitment_id=make_rubric().recruitment_id,
+        application_id=applicant.info.application_id,
+    )
+    assert profile is None
+
+
 async def test_reviews_saved_in_an_older_shape_are_analyzed_again(
-    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail], graph: AsyncDriver
+    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     store = DbReviewStore(sessions_of(db_session))

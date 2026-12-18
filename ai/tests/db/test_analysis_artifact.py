@@ -3,7 +3,6 @@ from uuid import uuid4
 
 import pytest
 from application_context import YUMIN_API, make_posting, make_rubric, scripted, yumin_script
-from neo4j import AsyncDriver
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,9 +29,9 @@ from hiremate_ai.llm.fake import FakeLlm
 
 
 async def test_document_artifacts_require_same_original_recipe_and_scope(
-    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail], graph: AsyncDriver
+    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
-    artifacts = session_artifacts(db_session, graph)
+    artifacts = session_artifacts(db_session)
     applicant = sample_applicants["정유민"]
     document = applicant.documents[0]
     scope = {
@@ -60,12 +59,12 @@ async def test_document_artifacts_require_same_original_recipe_and_scope(
 
 
 async def test_independent_artifact_writer_rejects_existing_profile_of_other_company(
-    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail], graph: AsyncDriver
+    db_session: AsyncSession, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     company_id = uuid4()
     await save_profile(
-        graph,
+        db_session,
         company_id=company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,
@@ -73,7 +72,7 @@ async def test_independent_artifact_writer_rejects_existing_profile_of_other_com
         items=[],
     )
     with pytest.raises(ProfileScopeError):
-        await session_artifacts(db_session, graph).save_extraction(
+        await session_artifacts(db_session).save_extraction(
             company_id=uuid4(),
             recruitment_id=applicant.info.recruitment_id,
             application_id=applicant.info.application_id,
@@ -115,10 +114,8 @@ def interview() -> InterviewAnalysisInput:
     )
 
 
-async def test_interview_artifacts_revalidate_original_evidence_and_completion(
-    db_session: AsyncSession, graph: AsyncDriver
-) -> None:
-    artifacts = session_artifacts(db_session, graph)
+async def test_interview_artifacts_revalidate_original_evidence_and_completion(db_session: AsyncSession) -> None:
+    artifacts = session_artifacts(db_session)
     data = interview()
     analysis = InterviewAnalysis(
         status=ProfileStatus.DONE,
@@ -160,19 +157,19 @@ async def test_incomplete_interview_results_are_not_saved(db_session: AsyncSessi
 
 
 async def test_independent_interview_wrapper_reuses_saved_analysis_and_invalidates_context(
-    db_session: AsyncSession, graph: AsyncDriver
+    db_session: AsyncSession,
 ) -> None:
     data = interview()
     draft = InterviewDraft(
         findings=[FindingDraft(kind="CONFIRMED", content="API 캐시를 설계했다.", evidence=data.questions[0].answer)]
     )
     first = FakeLlm(draft)
-    await analyze_and_save(data, first, db_session, graph)
+    await analyze_and_save(data, first, db_session)
     second = FakeLlm()
-    await analyze_and_save(data, second, db_session, graph)
+    await analyze_and_save(data, second, db_session)
     assert len(first.calls) == 1 and not second.calls
     changed = FakeLlm(draft)
-    await analyze_and_save(data.model_copy(update={"stage_name": "다른 면접"}), changed, db_session, graph)
+    await analyze_and_save(data.model_copy(update={"stage_name": "다른 면접"}), changed, db_session)
     assert len(changed.calls) == 1
 
 
@@ -180,7 +177,6 @@ async def test_independent_application_saves_document_artifacts_for_readonly_reu
     db_session: AsyncSession,
     sample_applicants: dict[str, ApplicantDetail],
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
     from collections.abc import AsyncIterator
     from contextlib import asynccontextmanager
@@ -197,7 +193,7 @@ async def test_independent_application_saves_document_artifacts_for_readonly_reu
     )
     recipe = reading_recipe(llm)
     assert recipe is not None
-    artifacts = session_artifacts(db_session, graph)
+    artifacts = session_artifacts(db_session)
     for document in applicant.documents:
         assert (
             await artifacts.find_reading(
@@ -228,9 +224,8 @@ async def test_application_analysis_links_extracted_experience_and_skills_in_pro
     db_session: AsyncSession,
     sample_applicants: dict[str, ApplicantDetail],
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
-    """서류 읽기가 낸 회사 이름, 기술, 업무 분야가 지원서 분석을 거쳐 프로필 그래프의 관계로 남는다."""
+    """서류 읽기가 낸 회사 이름, 기술, 업무 분야가 지원서 분석을 거쳐 프로필 항목에 남는다."""
     from collections.abc import AsyncIterator
     from contextlib import asynccontextmanager
 
@@ -263,7 +258,7 @@ async def test_application_analysis_links_extracted_experience_and_skills_in_pro
     )
 
     profile = await load_profile(
-        graph,
+        db_session,
         company_id=make_rubric().company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,

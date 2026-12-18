@@ -1,34 +1,50 @@
-"""지원자 프로필 그래프의 제약 테스트. Docker로 띄운 Neo4j에 실제로 넣어 본다."""
+"""지원자 프로필 표의 제약 테스트. Docker로 띄운 PostgreSQL에 실제로 넣어 본다."""
 
 from uuid import uuid4
 
 import pytest
-from neo4j import AsyncDriver
-from neo4j.exceptions import ConstraintError
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from hiremate_ai.db.graph import ensure_schema
-
-
-async def test_one_profile_per_application(graph: AsyncDriver) -> None:
-    await ensure_schema(graph)
-    application_id = str(uuid4())
-    await graph.execute_query("CREATE (:ApplicationProfile {applicationId: $id})", id=application_id)
-
-    with pytest.raises(ConstraintError):
-        await graph.execute_query("CREATE (:ApplicationProfile {applicationId: $id})", id=application_id)
+from hiremate_ai.db.profile import ApplicationProfileRecord, ProfileClaimRecord
 
 
-async def test_schema_is_created_once_and_can_run_again(graph: AsyncDriver) -> None:
-    await ensure_schema(graph)
-    await ensure_schema(graph)
+def profile_row(application_id: object) -> ApplicationProfileRecord:
+    return ApplicationProfileRecord(
+        application_id=application_id, company_id=uuid4(), recruitment_id=uuid4(), status="DONE", summary=""
+    )
 
-    records, _, _ = await graph.execute_query("SHOW CONSTRAINTS YIELD name RETURN collect(name) AS names")
-    assert set(records[0]["names"]) == {
-        "application_profile_application_id",
-        "claim_id",
-        "evidence_id",
-        "source_key",
-        "experience_key",
-        "skill_key",
-        "domain_key",
-    }
+
+async def test_one_profile_per_application(db_session: AsyncSession) -> None:
+    application_id = uuid4()
+    db_session.add(profile_row(application_id))
+    await db_session.flush()
+
+    db_session.add(profile_row(application_id))
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+async def test_claims_go_with_their_profile(db_session: AsyncSession) -> None:
+    profile = profile_row(uuid4())
+    db_session.add(profile)
+    await db_session.flush()
+    db_session.add(
+        ProfileClaimRecord(
+            id=uuid4(),
+            application_id=profile.application_id,
+            seq=0,
+            category="SKILL",
+            agent="application",
+            content="Kafka를 쓴다.",
+            verification="UNCONFIRMED",
+            source="이력서",
+        )
+    )
+    await db_session.flush()
+
+    await db_session.delete(profile)
+    await db_session.flush()
+
+    assert await db_session.scalar(select(func.count()).select_from(ProfileClaimRecord)) == 0

@@ -1,11 +1,12 @@
 from collections.abc import Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from neo4j import AsyncDriver
 from root_context import make_context, save_sample_profiles, sessions_of
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiremate_ai.agents.analysis.application.types import ApplicationReview, Fact, Period, Quote
@@ -52,7 +53,6 @@ from hiremate_ai.contract import (
     QuestionSource,
     StageType,
 )
-from hiremate_ai.db.graph import graph_driver
 from hiremate_ai.db.profile import ItemAgent, ItemCategory, Verification
 from hiremate_ai.db.profile_store import NewItem, save_profile
 from hiremate_ai.tools.candidates import CandidateMatch, CandidateSearch, SourcedSentence
@@ -190,16 +190,28 @@ async def test_origin_companies_reads_careers_only_when_needed(
     assert read[0].application_ids == frozenset(row.application_id for row in context.candidates)
 
 
-async def test_origin_companies_without_graph_uses_last_companies(
-    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+async def test_origin_companies_survive_db_error(
+    sample_applicants: Applicants,
+    sample_company: CompanyProfile,
+    sample_posting: PostingContent,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """그래프를 읽지 못해도 검사는 끝낸다. 모르는 이름은 막힌다."""
+    """프로필을 읽지 못해도 검사는 끝낸다. 마지막 회사만으로 확인하고, 모르는 이름은 막힌다."""
     context = context_of(sample_applicants, sample_company, sample_posting)
     first, *rest = context.candidates
     context = context.model_copy(update={"candidates": [first.model_copy(update={"last_company": "한빛카드"}), *rest]})
-    toolkit = replace(default_toolkit(), companies=db_company_reader(graph_driver()))
+
+    class Broken(AbstractAsyncContextManager[AsyncSession]):
+        async def __aenter__(self) -> AsyncSession:
+            raise OperationalError("SELECT", {}, ConnectionError("DB에 연결하지 못함"))
+
+        async def __aexit__(self, *details: object) -> None:
+            return None
+
+    toolkit = replace(default_toolkit(), companies=db_company_reader(Broken))
 
     assert await origin_companies(toolkit, context, ["새솔은행 출신"]) == {"한빛카드"}
+    assert "마지막 회사만으로" in caplog.text
 
 
 async def test_false_hit_does_not_hide_real_evidence(
@@ -261,9 +273,8 @@ async def test_profile_toolkit_search_puts_profile_sentences_first(
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
-    await save_sample_profiles(graph, sample_company, sample_applicants)
+    await save_sample_profiles(db_session, sample_company, sample_applicants)
     context = context_of(sample_applicants, sample_company, sample_posting)
     search = profile_toolkit(sessions_of(db_session)).search
 
@@ -279,10 +290,9 @@ async def test_profile_toolkit_search_reads_documents_of_applicants_without_prof
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
     # 지원서 분석을 마친 지원자는 정유민뿐이다
-    await save_sample_profiles(graph, sample_company, sample_applicants, names=["정유민"])
+    await save_sample_profiles(db_session, sample_company, sample_applicants, names=["정유민"])
     context = context_of(sample_applicants, sample_company, sample_posting)
     search = profile_toolkit(sessions_of(db_session)).search
 
@@ -296,11 +306,10 @@ async def test_profile_toolkit_search_finds_assessment_items_not_in_documents(
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
     seo = sample_applicants["서민재"].info
     await save_profile(
-        graph,
+        db_session,
         company_id=sample_company.company_id,
         recruitment_id=seo.recruitment_id,
         application_id=seo.application_id,
@@ -362,13 +371,12 @@ async def test_profile_evidence_reads_items_with_evidence_in_scope(
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
     jung = sample_applicants["정유민"].info
     note = "장애 원인을 로그로 좁혀 가는 과정을 팀원에게 차근차근 설명했어요."
     conflict = "테스트 코드는 시간이 없어 작성하지 못했습니다."
     await save_profile(
-        graph,
+        db_session,
         company_id=sample_company.company_id,
         recruitment_id=jung.recruitment_id,
         application_id=jung.application_id,
@@ -388,7 +396,7 @@ async def test_profile_evidence_reads_items_with_evidence_in_scope(
     )
     outside = uuid4()
     await save_profile(
-        graph,
+        db_session,
         company_id=sample_company.company_id,
         recruitment_id=jung.recruitment_id,
         application_id=outside,
@@ -622,12 +630,11 @@ async def test_db_readers_read_saved_profile_and_missing_review(
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
-    await save_sample_profiles(graph, sample_company, sample_applicants, names=["정유민"])
+    await save_sample_profiles(db_session, sample_company, sample_applicants, names=["정유민"])
     context = _evidence_context(sample_applicants, sample_company, sample_posting)
     scope = scope_of(context)
-    read = db_profile_reader(graph)
+    read = db_profile_reader(sessions_of(db_session))
     review = db_review_reader(sessions_of(db_session))
 
     saved = await read(scope, sample_applicants["정유민"].info.application_id)

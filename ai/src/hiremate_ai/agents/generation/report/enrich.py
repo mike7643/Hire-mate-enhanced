@@ -15,12 +15,11 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
-from neo4j import AsyncDriver
-
 from hiremate_ai.agents.analysis.application.types import ApplicationReview, CriterionResult
 from hiremate_ai.agents.generation.report.bundle import BundleStage, Evidence, Fact, ReportBundle, Strength
 from hiremate_ai.agents.generation.report.strength import quote_strength
 from hiremate_ai.contract import StageType
+from hiremate_ai.db.analysis_store import Sessions
 from hiremate_ai.db.profile import ItemAgent, ItemCategory
 from hiremate_ai.db.profile_store import load_profiles
 
@@ -65,17 +64,18 @@ class StageItems(Protocol):
 class DbStageItems:
     """지원자 프로필에서 평가 · 면접 항목을 읽는다. 기업 · 채용 범위로만 읽는다 (아키텍처 규칙 4)."""
 
-    def __init__(self, graph: AsyncDriver) -> None:
-        self._graph = graph
+    def __init__(self, sessions: Sessions) -> None:
+        self._sessions = sessions
 
     async def stage_items(
         self, *, company_id: UUID, recruitment_id: UUID, application_ids: list[UUID]
     ) -> dict[UUID, list[StageItem]]:
         if not application_ids:
             return {}
-        profiles = await load_profiles(
-            self._graph, company_id=company_id, recruitment_id=recruitment_id, application_ids=application_ids
-        )
+        async with self._sessions() as session:
+            profiles = await load_profiles(
+                session, company_id=company_id, recruitment_id=recruitment_id, application_ids=application_ids
+            )
         return {
             profile.application_id: [
                 StageItem(item.stage_id, item.agent, item.category, item.content, item.evidence, item.source)

@@ -11,12 +11,12 @@ POST /agents/profile/read  요청 {"companyId", "recruitmentId", "applicationId"
 from uuid import UUID
 
 from fastapi import APIRouter
-from neo4j import AsyncDriver
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hiremate_ai.contract import ContractModel
-from hiremate_ai.db.graph import GraphDep
 from hiremate_ai.db.profile import ProfileStatus, Verification
 from hiremate_ai.db.profile_store import load_profile
+from hiremate_ai.db.session import SessionDep
 
 router = APIRouter(prefix="/agents/profile")
 
@@ -53,11 +53,11 @@ class CandidateProfileView(ContractModel):
     items: list[ProfileItemView]
 
 
-async def read_profile_view(graph: AsyncDriver, request: ReadRequest) -> CandidateProfileView:
+async def read_profile_view(session: AsyncSession, request: ReadRequest) -> CandidateProfileView:
     """요청한 기업 · 채용 범위 안에서 지원자 프로필을 읽어 화면용으로 바꾼다."""
     # 1) 지원서 · 기업 · 채용이 모두 맞는 프로필만 찾는다 (다른 기업 프로필은 없는 것과 같다)
     profile = await load_profile(
-        graph,
+        session,
         company_id=request.company_id,
         recruitment_id=request.recruitment_id,
         application_id=request.application_id,
@@ -86,5 +86,5 @@ async def read_profile_view(graph: AsyncDriver, request: ReadRequest) -> Candida
 
 
 @router.post("/read")
-async def read(request: ReadRequest, graph: GraphDep) -> CandidateProfileView:
-    return await read_profile_view(graph, request)
+async def read(request: ReadRequest, session: SessionDep) -> CandidateProfileView:
+    return await read_profile_view(session, request)

@@ -51,7 +51,7 @@ AI는 분석, 탐색, 초안 작성을 돕되 채용 결정은 담당자가 직�
    모델이 확률로 낸 추정(AI 작성 추정 등)은 근거가 아니다. 화면에 추정으로 표시하고 판정이나 사실처럼 쓰지 않는다.
 8. `backend/`는 기능별 패키지(모듈)로 나눈다. 의존 방향은 진입(인증, AI 연동) → 업무 → 공통(로그, 파일, 대기열, 메일)이다.
    다른 모듈의 테이블이나 Repository를 직접 쓰지 않고, 그 모듈이 공개한 서비스만 호출한다.
-9. 외부에 공개되는 것은 Nginx뿐이다. AI 서버, DB, 프로필 그래프(Neo4j), Redis는 내부망에 둔다. 지원자 파일은 비공개 S3에 두고 서명 URL로만 연다.
+9. 외부에 공개되는 것은 Nginx뿐이다. AI 서버, DB, Redis는 내부망에 둔다. 지원자 파일은 비공개 S3에 두고 서명 URL로만 연다.
 10. 지원 문서의 AI 작성 추정은 참고 표시다. 지원자가 AI를 썼는지는 평가하지 않는다. 지원 문서를 보는 탭에서만 보여 주고,
     선택 지원자 목록, 표, 리포트, 판정, 면접 질문 생성에 쓰지 않는다. Root Agent의 검색과 도구 입력에도 넣지 않는다.
 11. 지원 문서 본문은 `LlmClient`의 모델 연결 외의 외부 서비스로 보내지 않는다. Langfuse 추적은 지원 문서 본문도 기록하므로
@@ -176,7 +176,7 @@ src/hiremate_ai/
 │       └── report/             최종 리포트 초안
 ├── tools/                      Agent 도구
 ├── llm/                        모델 클라이언트 (LlmClient, 도구 루프 Agent, 테스트용 FakeLlm), 프롬프트 자료 블록, 호출 로그, Langfuse 추적
-├── db/                         ai 스키마 (Base, 세션), 지원자 프로필 그래프 (Neo4j 연결, 저장과 조회)
+├── db/                         ai 스키마 (Base, 세션), 지원자 프로필 (저장과 조회)
 │   └── migrations/             Alembic 리비전
 ├── ncs_search/                 NCS 참고 검색: 표 적재, pgvector 검색, 질의 임베딩 서비스 (uv run --group ncs python -m hiremate_ai.ncs_search)
 └── worker/                     AI 워커: Redis 작업 대기열 소비자 (uv run python -m hiremate_ai.worker)
@@ -277,20 +277,17 @@ src/hiremate_ai/
 - 설정은 `config.py`의 `settings`로만 읽는다. `os.environ`을 직접 쓰지 않는다.
 - 함수에는 타입 힌트를 단다. mypy가 검사한다.
 - 테이블은 `ai` 스키마에 둔다. backend가 Flyway로 관리하는 `public` 스키마에는 쓰지 않는다. 마이그레이션은 Alembic으로 한다.
-- 지원자 프로필은 그래프(Neo4j)에 둔다. 모양은 `ApplicationProfile → Claim → Evidence → Source`이고, 항목(`Claim`)은
-  그 지원서의 회사, 프로젝트(`Experience`)와 기업마다 따로 둔 기술, 업무 분야(`Skill`, `Domain`) 노드를 가리킨다
-  (`db/profile.py`). 항목에는 한 일의 종류(action)를 적는다. 이 값들은 서류 분석의 사실 추출이 내고
-  (`extract.py`), 회사, 프로젝트 이름은 그 서류에, 기술 이름은 근거 문장에 적힌 것만 남긴다. 업무 분야는 모델이 근거
-  문장으로 분류한 값이다. 코드에 기술, 분야 이름 목록을 두지 않는다. 이름은 대소문자와 공백만 무시해 같은 노드로 보고,
-  표기가 다른 같은 이름(카프카와 Kafka)은 합치지 않는다. 호출 로그, 대화방, 분석 원본, 문서 색인, NCS는
-  PostgreSQL에 남는다. 그래프를 읽고 쓰는 Cypher는 `db/profile_store.py`에만 두고, 다른 코드는 그 함수
-  (`save_profile`, `load_profiles` 등)를 부른다. 조회는 기업, 채용 범위를 조건으로 건다 (규칙 4).
-  드라이버는 `db.graph`의 `graph_driver()`로 얻고 라우터는 `GraphDep`으로 받는다. 제약과 색인은 리비전 없이
-  `ensure_schema`가 처음 저장할 때 만든다. 모델이 쓴 Cypher를 실행하지 않는다.
-- 프로필 저장은 그래프 트랜잭션 하나다. PostgreSQL과 함께 쓰는 곳(분석 원본, 면접 산출물)은 프로필을 먼저 저장하고
-  나서 커밋한다. 같은 Agent, 전형의 재저장은 항목을 통째로 바꾸므로 커밋이 실패해 다시 분석해도 어긋나지 않는다.
-- `ai.candidate_profiles`, `ai.profile_items` 테이블은 그래프로 옮기기 전 자료다(`db/profile_legacy.py`).
-  `uv run python -m hiremate_ai.db.profile_legacy`로 옮길 때만 읽고 앱은 쓰지 않는다.
+- 지원자 프로필은 `ai.application_profiles`(지원서 하나에 한 줄)와 `ai.profile_claims`(항목 한 줄)에 둔다
+  (`db/profile.py`). 항목에는 근거 문장과 그 출처, 그 항목이 속한 회사, 프로젝트(`experience`), 한 일의 종류(`action`),
+  기술(`skills`)과 업무 분야(`domains`)를 적는다. 이 값들은 서류 분석의 사실 추출이 내고(`extract.py`), 회사, 프로젝트
+  이름은 그 서류에, 기술 이름은 근거 문장에 적힌 것만 남긴다. 업무 분야는 모델이 근거 문장으로 분류한 값이다. 코드에
+  기술, 분야 이름 목록을 두지 않는다. 같은 지원서 안에서 대소문자와 공백만 다른 경험 이름은 처음 저장된 표기로 맞추고,
+  기술과 업무 분야는 항목에 저장한 표기 그대로 둔다. 표기가 다른 같은 이름(카프카와 Kafka)은 합치지 않는다.
+  프로필을 읽고 쓰는 SQL은 `db/profile_store.py`에만 두고, 다른 코드는 그 함수(`save_profile`, `load_profiles` 등)를
+  부른다. 조회는 기업, 채용 범위를 조건으로 건다 (규칙 4).
+- 프로필 저장은 받은 세션에 쓰고 커밋하지 않는다. 분석 원본, 면접 산출물과 함께 쓰는 곳은 같은 세션으로 저장한 뒤 한 번에
+  커밋한다. 같은 지원서의 저장은 프로필 줄을 잠가 차례로 실행한다. 읽는 쪽(도구, Root toolkit, 리포트)은 세션 공장을 받아
+  부를 때마다 세션을 연다.
 - 여러 Agent가 같이 쓰는 backend 타입은 `contract.py`에 있다. 한 Agent만 쓰는 요청, 응답 타입은 그 Agent 패키지 안(라우터 파일, 패키지 안 여러 모듈이 같이 쓰면 `types.py`)에 두고
   공통 타입을 조합한다. 계약 타입을 바꾸면 `contract/`의 샘플도 고친다 (`contract/README.md`).
 - backend 연동 엔드포인트는 `POST /agents/{agent}/{method}`다. 요청 본문은 backend Agent 인터페이스 메서드의
@@ -347,5 +344,5 @@ src/hiremate_ai/
 - Agent 테스트는 `tests/samples`의 가상 지원자(`sample_applicants` 등 fixture)를 쓴다. 지원자별 정답은 `tests/samples/README.md`에 있다.
 - 테이블은 `db.base.Base`를 상속해 `db/` 아래 모듈에 둔다. 라우터는 `SessionDep`으로 세션을 받는다.
   리비전은 `uv run alembic revision --autogenerate -m "<설명>"`으로 만들고 헤드를 하나로 유지한다.
-  DB 테스트는 `db_session` fixture를 쓴다(Testcontainers, Docker 필요).
-  프로필 그래프를 쓰는 테스트는 `graph` fixture를 받는다(테스트마다 비운 Neo4j). 받지 않으면 그래프 연결이 실패한다.
+  DB 테스트는 `db_session` fixture를 쓴다(Testcontainers, Docker 필요). 세션 공장이 필요하면 `tests/root_context.py`의
+  `sessions_of(db_session)`를 쓴다.

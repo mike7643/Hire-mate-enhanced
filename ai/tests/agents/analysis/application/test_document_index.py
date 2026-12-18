@@ -1,6 +1,5 @@
 from uuid import uuid4
 
-from neo4j import AsyncDriver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -120,7 +119,6 @@ async def test_root_toolkit_uses_normalized_document_vectors(
     sample_applicants: dict,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
-    graph: AsyncDriver,
 ) -> None:
     from root_context import make_context, sessions_of
 
