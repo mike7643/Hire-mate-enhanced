@@ -1,24 +1,32 @@
 """프로필 저장 함수 테스트. 지원서 분석 Agent가 낸 것처럼 만든 더미 결과(tests/samples/profiles.json)를 저장해 본다.
 
-Docker로 띄운 Neo4j에 실제로 넣고 읽어 본다.
+Docker로 띄운 PostgreSQL에 실제로 넣고 읽어 본다.
 """
 
-from datetime import UTC, datetime, timedelta
+import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from neo4j import AsyncDriver
 from pydantic import BaseModel, TypeAdapter
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from hiremate_ai.agents.guardrails import blocked_attribute
 from hiremate_ai.contract import ApplicantDetail, CompanyProfile
-from hiremate_ai.db.profile import CandidateProfile, ItemAgent, ItemCategory, ProfileItem, ProfileStatus, Verification
+from hiremate_ai.db.profile import (
+    ApplicationProfileRecord,
+    CandidateProfile,
+    ItemAgent,
+    ItemCategory,
+    ProfileClaimRecord,
+    ProfileStatus,
+    Verification,
+)
 from hiremate_ai.db.profile_store import (
     NewItem,
     ProfileFields,
     ProfileScopeError,
-    import_profile,
     load_company_names,
     load_profile,
     load_profiles,
@@ -44,12 +52,12 @@ SAMPLE_PROFILES = {
 
 
 async def save_sample(
-    graph: AsyncDriver, company: CompanyProfile, applicant: ApplicantDetail, items: list[NewItem] | None = None
+    db_session: AsyncSession, company: CompanyProfile, applicant: ApplicantDetail, items: list[NewItem] | None = None
 ) -> CandidateProfile:
     """가상 지원자 한 명의 더미 분석 결과를 지원서 분석 Agent처럼 저장한다."""
     sample = SAMPLE_PROFILES[applicant.info.name]
     return await save_profile(
-        graph,
+        db_session,
         company_id=company.company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,
@@ -60,19 +68,20 @@ async def save_sample(
     )
 
 
-async def reload(graph: AsyncDriver, application_id: UUID) -> CandidateProfile:
-    """그래프에서 다시 읽는다."""
-    owner = await profile_owner(graph, application_id)
+async def reload(db_session: AsyncSession, application_id: UUID) -> CandidateProfile:
+    """DB에서 다시 읽는다."""
+    owner = await profile_owner(db_session, application_id)
     assert owner is not None
-    profile = await load_profile(graph, company_id=owner[0], recruitment_id=owner[1], application_id=application_id)
+    profile = await load_profile(
+        db_session, company_id=owner[0], recruitment_id=owner[1], application_id=application_id
+    )
     assert profile is not None
     return profile
 
 
-async def count(graph: AsyncDriver, pattern: str) -> int:
-    """패턴에 맞는 그래프 조각 수."""
-    records, _, _ = await graph.execute_query(f"MATCH {pattern} RETURN count(*) AS total")
-    return int(records[0]["total"])
+async def claim_count(session: AsyncSession) -> int:
+    """저장된 항목 줄 수."""
+    return int(await session.scalar(select(func.count()).select_from(ProfileClaimRecord)) or 0)
 
 
 def test_dummy_profiles_cover_every_sample_applicant(sample_applicants: dict[str, ApplicantDetail]) -> None:
@@ -84,12 +93,12 @@ def test_dummy_profiles_cover_every_sample_applicant(sample_applicants: dict[str
 
 
 async def test_saves_application_analysis(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
-    await save_sample(graph, sample_company, applicant)
+    await save_sample(db_session, sample_company, applicant)
 
-    profile = await reload(graph, applicant.info.application_id)
+    profile = await reload(db_session, applicant.info.application_id)
 
     assert profile.company_id == sample_company.company_id
     assert profile.status == ProfileStatus.DONE
@@ -105,16 +114,16 @@ async def test_saves_application_analysis(
 
 
 async def test_saves_all_sample_applicants_as_given(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     for applicant in sample_applicants.values():
-        await save_sample(graph, sample_company, applicant)
+        await save_sample(db_session, sample_company, applicant)
 
     applicant = next(iter(sample_applicants.values()))
     saved = {
         profile.application_id: profile
         for profile in await load_profiles(
-            graph,
+            db_session,
             company_id=sample_company.company_id,
             recruitment_id=applicant.info.recruitment_id,
             application_ids=[applicant.info.application_id for applicant in sample_applicants.values()],
@@ -132,7 +141,7 @@ async def test_saves_all_sample_applicants_as_given(
 
 
 async def test_drops_item_whose_evidence_is_not_in_documents(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     items = [
@@ -145,23 +154,23 @@ async def test_drops_item_whose_evidence_is_not_in_documents(
         NewItem(category=ItemCategory.CHECK, content="대용량 근거 확인 필요", evidence=None, source="이력서"),
     ]
 
-    profile = await save_sample(graph, sample_company, applicant, items)
+    profile = await save_sample(db_session, sample_company, applicant, items)
 
     # 원문에 없는 근거를 단 항목은 버리고, 근거가 없는 확인 필요 항목은 남긴다
     assert [item.content for item in profile.items] == ["대용량 근거 확인 필요"]
 
 
 async def test_sets_verification_from_evidence_unless_agent_gives_it(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     sample = SAMPLE_PROFILES["정유민"]
     no_evidence = NewItem(category=ItemCategory.CHECK, content="대용량 근거 확인 필요", source="이력서")
     # 1) 지원서 분석은 확인 상태를 넘기지 않는다 → 근거 문장이 있으면 근거 있음, 없으면 미확인
-    await save_sample(graph, sample_company, applicant, [sample.items[0], no_evidence])
+    await save_sample(db_session, sample_company, applicant, [sample.items[0], no_evidence])
     # 2) 면접 분석은 확인됨 · 상충을 넘긴다. 근거 문장이 없으면 무엇을 넘겼든 미확인
     await save_profile(
-        graph,
+        db_session,
         company_id=sample_company.company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,
@@ -191,7 +200,7 @@ async def test_sets_verification_from_evidence_unless_agent_gives_it(
         ],
     )
 
-    profile = await reload(graph, applicant.info.application_id)
+    profile = await reload(db_session, applicant.info.application_id)
 
     states = {item.content: item.verification for item in profile.items}
     assert states == {
@@ -204,7 +213,7 @@ async def test_sets_verification_from_evidence_unless_agent_gives_it(
 
 
 async def test_corrects_source_to_document_that_has_the_sentence(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     wrong_source = NewItem(
@@ -214,19 +223,19 @@ async def test_corrects_source_to_document_that_has_the_sentence(
         source="이력서",  # 실제로는 자기소개서에 있는 문장
     )
 
-    profile = await save_sample(graph, sample_company, applicant, [wrong_source])
+    profile = await save_sample(db_session, sample_company, applicant, [wrong_source])
 
     assert profile.items[0].source == "자기소개서"
 
 
 async def test_reanalysis_replaces_only_items_of_same_agent_and_stage(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
-    await save_sample(graph, sample_company, applicant)
+    await save_sample(db_session, sample_company, applicant)
     assessment_stage = uuid4()
     await save_profile(
-        graph,
+        db_session,
         company_id=sample_company.company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,
@@ -237,8 +246,8 @@ async def test_reanalysis_replaces_only_items_of_same_agent_and_stage(
 
     # 지원서를 다시 분석해 항목이 하나로 줄었다
     sample = SAMPLE_PROFILES["정유민"]
-    await save_sample(graph, sample_company, applicant, sample.items[:1])
-    profile = await reload(graph, applicant.info.application_id)
+    await save_sample(db_session, sample_company, applicant, sample.items[:1])
+    profile = await reload(db_session, applicant.info.application_id)
 
     application_items = [item for item in profile.items if item.agent == ItemAgent.APPLICATION]
     assessment_items = [item for item in profile.items if item.agent == ItemAgent.ASSESSMENT]
@@ -247,12 +256,12 @@ async def test_reanalysis_replaces_only_items_of_same_agent_and_stage(
 
 
 async def test_result_before_application_analysis_creates_check_profile(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["김하늘"]
 
     profile = await save_profile(
-        graph,
+        db_session,
         company_id=sample_company.company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,
@@ -266,14 +275,14 @@ async def test_result_before_application_analysis_creates_check_profile(
 
 
 async def test_rejects_profile_of_other_company(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
-    await save_sample(graph, sample_company, applicant)
+    await save_sample(db_session, sample_company, applicant)
 
     with pytest.raises(ProfileScopeError):
         await save_profile(
-            graph,
+            db_session,
             company_id=uuid4(),  # 다른 기업
             recruitment_id=applicant.info.recruitment_id,
             application_id=applicant.info.application_id,
@@ -283,14 +292,14 @@ async def test_rejects_profile_of_other_company(
 
 
 async def test_rejected_save_leaves_profile_unchanged(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
-    before = await save_sample(graph, sample_company, applicant)
+    before = await save_sample(db_session, sample_company, applicant)
 
     with pytest.raises(ProfileScopeError):
         await save_profile(
-            graph,
+            db_session,
             company_id=uuid4(),  # 다른 기업
             recruitment_id=applicant.info.recruitment_id,
             application_id=applicant.info.application_id,
@@ -298,34 +307,35 @@ async def test_rejected_save_leaves_profile_unchanged(
             items=[],
         )
 
-    assert await reload(graph, applicant.info.application_id) == before
+    assert await reload(db_session, applicant.info.application_id) == before
 
 
 async def test_keeps_saved_order(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     sample = SAMPLE_PROFILES["정유민"]
 
-    profile = await save_sample(graph, sample_company, applicant)
+    profile = await save_sample(db_session, sample_company, applicant)
 
     assert [item.content for item in profile.items] == [item.content for item in sample.items]
 
 
 async def test_stores_claims_with_evidence_and_source(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
     sample = SAMPLE_PROFILES["정유민"]
-    await save_sample(graph, sample_company, applicant)
+    profile = await save_sample(db_session, sample_company, applicant)
 
-    with_evidence = [item for item in sample.items if item.evidence is not None]
-    assert await count(graph, "(:ApplicationProfile)-[:HAS_CLAIM]->(:Claim)") == len(sample.items)
-    # 근거 문장이 있는 항목은 근거 문장을 거쳐, 없는 항목은 바로 자료에 이어진다
-    assert await count(graph, "(:Claim)-[:SUPPORTED_BY]->(:Evidence)-[:FROM_SOURCE]->(:Source)") == len(with_evidence)
-    assert await count(graph, "(:Claim)-[:FROM_SOURCE]->(:Source)") == len(sample.items) - len(with_evidence)
-    # 분석 Agent가 기술, 업무 분야, 경험 이름을 넘기지 않은 항목은 내용 글로 노드를 만들지 않는다
-    assert await count(graph, "(n) WHERE n:Skill OR n:Domain OR n:Experience") == 0
+    assert await claim_count(db_session) == len(sample.items)
+    assert [(item.evidence, item.source) for item in profile.items] == [
+        (item.evidence, item.source) for item in sample.items
+    ]
+    # 분석 Agent가 기술, 업무 분야, 경험 이름을 넘기지 않은 항목은 내용 글로 채우지 않는다
+    assert [(item.experience, item.skills, item.domains) for item in profile.items] == [(None, (), ())] * len(
+        sample.items
+    )
 
 
 def card_items() -> list[NewItem]:
@@ -361,84 +371,103 @@ def card_items() -> list[NewItem]:
 
 
 async def test_links_claims_of_one_experience_with_skills_and_domains(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
 
-    profile = await save_sample(graph, sample_company, applicant, card_items())
+    profile = await save_sample(db_session, sample_company, applicant, card_items())
 
     by_content = {item.content: item for item in profile.items}
     kafka = by_content["카드 결제 승인 이벤트 처리 모듈을 Kafka로 개발했다."]
     assert (kafka.experience, kafka.action) == ("카드 결제 시스템", "DEVELOP")
     assert (kafka.skills, kafka.domains) == (("Java", "Kafka"), ("금융",))
-    # 경험이 없는 기술 항목은 경험 노드 없이 기술만 가리킨다
+    # 경험이 없는 기술 항목은 경험 없이 기술만 가진다
     redis = by_content["Redis를 다룰 수 있다."]
     assert (redis.experience, redis.skills) == (None, ("Redis",))
-    # 공백만 다른 이름은 같은 경험이다. 경험은 그 지원서에 달린다
-    assert await count(graph, "(:ApplicationProfile)-[:HAS_EXPERIENCE]->(:Experience)") == 2
-    assert await count(graph, "(:Claim)-[:ABOUT_EXPERIENCE]->(:Experience {title: '카드 결제 시스템'})") == 2
+    # 공백만 다른 이름은 같은 경험이다. 처음 저장된 표기로 맞춘다
+    assert [item.experience for item in profile.items] == [
+        "카드 결제 시스템",
+        "카드 결제 시스템",
+        "사내 배포 도구",
+        None,
+    ]
 
 
-async def test_graph_tells_same_experience_from_separate_ones(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+async def test_experience_spelling_follows_earlier_claims_of_same_application(
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
-    """관계 검색이 쓸 모양: 같은 경험 안에서 금융 분야와 쓴 기술이 이어지는지 따라갈 수 있다."""
-    await save_sample(graph, sample_company, sample_applicants["정유민"], card_items())
-    same_experience = (
-        "(:Domain {name: '금융'})<-[:IN_DOMAIN]-(:Claim)-[:ABOUT_EXPERIENCE]->(:Experience)"
-        "<-[:ABOUT_EXPERIENCE]-(:Claim)-[:USES_SKILL]->(:Skill {name: '%s'})"
+    applicant = sample_applicants["정유민"]
+    await save_sample(db_session, sample_company, applicant, card_items()[:1])
+
+    profile = await save_profile(
+        db_session,
+        company_id=sample_company.company_id,
+        recruitment_id=applicant.info.recruitment_id,
+        application_id=applicant.info.application_id,
+        agent=ItemAgent.INTERVIEW,
+        stage_id=uuid4(),
+        items=[
+            NewItem(
+                category=ItemCategory.STRENGTH,
+                content="결제 장애 대응",
+                source="면접 답변",
+                experience="카드결제 시스템",
+            )
+        ],
     )
+
+    assert {item.experience for item in profile.items} == {"카드 결제 시스템"}
+
+
+async def test_profile_tells_same_experience_from_separate_ones(
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+) -> None:
+    """검색이 쓸 모양: 같은 경험 안에서 금융 분야와 쓴 기술을 함께 찾을 수 있다."""
+    profile = await save_sample(db_session, sample_company, sample_applicants["정유민"], card_items())
+
+    def same_experience(skill: str) -> bool:
+        experiences = {item.experience for item in profile.items if item.experience}
+        return any(
+            any("금융" in item.domains for item in profile.items if item.experience == experience)
+            and any(skill in item.skills for item in profile.items if item.experience == experience)
+            for experience in experiences
+        )
 
     # Kafka는 금융 경험(카드 결제 시스템)에서 썼고, Python은 다른 경험(사내 배포 도구)에서 썼다
-    assert await count(graph, same_experience % "Kafka") > 0
-    assert await count(graph, same_experience % "Python") == 0
+    assert same_experience("Kafka")
+    assert not same_experience("Python")
 
 
-async def test_same_skill_is_one_node_within_company_only(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+async def test_keeps_each_claims_spelling(
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     kafka = [NewItem(category=ItemCategory.SKILL, content="Kafka를 쓴다.", source="이력서", skills=("Kafka",))]
-    spaced = [NewItem(category=ItemCategory.SKILL, content="kafka 경험", source="이력서", skills=(" kafka ",))]
+    spaced = [NewItem(category=ItemCategory.SKILL, content="kafka 경험", source="이력서", skills=(" kafka ", "KAFKA"))]
     korean = [NewItem(category=ItemCategory.SKILL, content="카프카 경험", source="자기소개서", skills=("카프카",))]
     jung, kim = sample_applicants["정유민"], sample_applicants["김하늘"]
-    await save_sample(graph, sample_company, jung, kafka)
-    await save_sample(graph, sample_company, kim, spaced + korean)
-    # 다른 기업의 지원자
-    await save_profile(
-        graph,
-        company_id=uuid4(),
-        recruitment_id=uuid4(),
-        application_id=uuid4(),
-        agent=ItemAgent.APPLICATION,
-        items=kafka,
-    )
 
-    company = f"{{companyId: '{sample_company.company_id}'}}"
-    # 대소문자와 공백만 다른 이름은 한 노드고, 표기가 다른 이름(카프카)은 합치지 않는다. 기업끼리는 나눈다
-    assert await count(graph, f"(:Skill {company})") == 2
-    assert (
-        await count(
-            graph, f"(:Claim)-[:USES_SKILL]->(:Skill {{name: 'Kafka', companyId: '{sample_company.company_id}'}})"
-        )
-        == 2
-    )
-    assert await count(graph, "(:Skill {name: 'Kafka'})") == 2
+    first = await save_sample(db_session, sample_company, jung, kafka)
+    second = await save_sample(db_session, sample_company, kim, spaced + korean)
+
+    # 항목마다 저장한 표기 그대로다. 한 항목 안에서 대소문자와 공백만 다른 이름은 처음 것 하나만 둔다
+    assert first.items[0].skills == ("Kafka",)
+    assert [item.skills for item in second.items] == [("kafka",), ("카프카",)]
 
 
 async def test_company_names_come_from_every_career_in_scope(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     """마지막 회사만이 아니라 항목이 가리키는 이전 회사도 읽는다. 범위 밖 지원자와 다른 기업의 이름은 읽지 않는다."""
     kim, jung, han = (sample_applicants[name] for name in ("김하늘", "정유민", "한예린"))
     previous = NewItem(category=ItemCategory.EXPERIENCE, content="계정계 개발", source="이력서", experience="새솔은행")
-    await save_sample(graph, sample_company, kim, [previous])
-    await save_sample(graph, sample_company, jung)
-    await save_sample(graph, sample_company, han)
+    await save_sample(db_session, sample_company, kim, [previous])
+    await save_sample(db_session, sample_company, jung)
+    await save_sample(db_session, sample_company, han)
 
     async def read(company_id: UUID, recruitment_id: UUID) -> set[str]:
         ids = [kim.info.application_id, jung.info.application_id]
         return await load_company_names(
-            graph, company_id=company_id, recruitment_id=recruitment_id, application_ids=ids
+            db_session, company_id=company_id, recruitment_id=recruitment_id, application_ids=ids
         )
 
     assert await read(sample_company.company_id, kim.info.recruitment_id) == {"페이온", "새솔은행", "한빛카드"}
@@ -447,75 +476,59 @@ async def test_company_names_come_from_every_career_in_scope(
 
 
 async def test_reanalysis_removes_unused_experiences(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
-    await save_sample(graph, sample_company, applicant, card_items())
+    await save_sample(db_session, sample_company, applicant, card_items())
 
-    await save_sample(graph, sample_company, applicant, card_items()[2:])
+    profile = await save_sample(db_session, sample_company, applicant, card_items()[2:])
 
-    assert await count(graph, "(:Experience)") == 1
-    assert await count(graph, "(:Experience {title: '사내 배포 도구'})") == 1
+    assert {item.experience for item in profile.items if item.experience} == {"사내 배포 도구"}
 
 
-async def test_reanalysis_removes_old_evidence_and_unused_sources(
-    graph: AsyncDriver, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
+async def test_reanalysis_removes_old_claims(
+    db_session: AsyncSession, sample_company: CompanyProfile, sample_applicants: dict[str, ApplicantDetail]
 ) -> None:
     applicant = sample_applicants["정유민"]
-    await save_sample(graph, sample_company, applicant)
+    await save_sample(db_session, sample_company, applicant)
 
-    await save_sample(graph, sample_company, applicant, [])
+    await save_sample(db_session, sample_company, applicant, [])
 
-    assert await count(graph, "(:Claim)") == 0
-    assert await count(graph, "(:Evidence)") == 0
-    assert await count(graph, "(:Source)") == 0
+    assert await claim_count(db_session) == 0
 
 
-async def test_import_keeps_ids_and_times_and_is_repeatable(graph: AsyncDriver) -> None:
-    created = datetime(2026, 3, 2, 9, 0, tzinfo=UTC)
-    stage_id = uuid4()
-    profile = CandidateProfile(
-        application_id=uuid4(),
-        company_id=uuid4(),
-        recruitment_id=uuid4(),
-        status=ProfileStatus.DONE,
-        career_years=4,
-        last_company="한빛카드",
-        summary="서류 분석 완료",
-        created_at=created,
-        updated_at=created + timedelta(days=1),
-        items=[
-            ProfileItem(
-                id=uuid4(),
-                category=ItemCategory.DOMAIN,
-                agent=ItemAgent.APPLICATION,
-                content="금융 (카드 결제 · 정산)",
-                evidence="한빛카드에서 카드 결제 승인 시스템을 개발했습니다.",
-                verification=Verification.EVIDENCED,
-                source="이력서",
-                stage_id=None,
-                created_at=created,
-                experience="한빛카드",
-                action="DEVELOP",
-                skills=("Java", "Kafka"),
-                domains=("금융",),
-            ),
-            ProfileItem(
-                id=uuid4(),
-                category=ItemCategory.STRENGTH,
-                agent=ItemAgent.INTERVIEW,
-                content="장애 대응 당번 경험",
-                evidence=None,
-                verification=Verification.UNCONFIRMED,
-                source="면접 답변",
+async def test_concurrent_saves_keep_both_agents(database_url: str) -> None:
+    """두 Agent가 같은 지원서를 동시에 저장해도 서로의 항목을 지우거나 두 번 넣지 않는다."""
+    engine = create_async_engine(database_url)
+    company_id, recruitment_id, application_id = uuid4(), uuid4(), uuid4()
+
+    async def save(agent: ItemAgent, stage_id: UUID | None) -> None:
+        async with AsyncSession(engine) as session:
+            await save_profile(
+                session,
+                company_id=company_id,
+                recruitment_id=recruitment_id,
+                application_id=application_id,
+                agent=agent,
                 stage_id=stage_id,
-                created_at=created + timedelta(hours=1),
-            ),
-        ],
-    )
+                items=[NewItem(category=ItemCategory.STRENGTH, content=f"{agent} 항목", source="이력서")],
+            )
+            await asyncio.sleep(0.05)  # 잠금을 쥔 채 머물러 다른 저장이 끼어들 틈을 만든다
+            await session.commit()
 
-    assert await import_profile(graph, profile) == 2
-    assert await import_profile(graph, profile) == 0
-
-    assert await reload(graph, profile.application_id) == profile
-    assert await count(graph, "(:Claim)") == 2
+    try:
+        await asyncio.gather(save(ItemAgent.APPLICATION, None), save(ItemAgent.ASSESSMENT, uuid4()))
+        async with AsyncSession(engine) as session:
+            loaded = await load_profile(
+                session, company_id=company_id, recruitment_id=recruitment_id, application_id=application_id
+            )
+        assert loaded is not None
+        assert {item.agent for item in loaded.items} == {ItemAgent.APPLICATION, ItemAgent.ASSESSMENT}
+        assert len(loaded.items) == 2
+    finally:
+        async with AsyncSession(engine) as session:
+            await session.execute(
+                delete(ApplicationProfileRecord).where(ApplicationProfileRecord.application_id == application_id)
+            )
+            await session.commit()
+        await engine.dispose()
