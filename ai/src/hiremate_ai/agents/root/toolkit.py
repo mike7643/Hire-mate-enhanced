@@ -13,8 +13,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends
-from neo4j import AsyncDriver
-from neo4j.exceptions import DriverError, Neo4jError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hiremate_ai.agents.analysis.application.present import CATEGORY_LABEL
@@ -37,7 +36,6 @@ from hiremate_ai.agents.root.types import CandidateRow, ChatContext, Decision, S
 from hiremate_ai.config import settings
 from hiremate_ai.contract import InterviewQuestion, StageType
 from hiremate_ai.db.analysis_store import AnalysisArtifactReader, DbAnalysisArtifacts
-from hiremate_ai.db.graph import graph_driver
 from hiremate_ai.db.profile import ItemAgent, ItemCategory, Verification
 from hiremate_ai.db.profile_store import load_company_names
 from hiremate_ai.db.session import session_factory
@@ -406,7 +404,7 @@ async def no_profile_evidence(
     return {}
 
 
-def profile_evidence(graph: AsyncDriver) -> ProfileEvidence:
+def profile_evidence(sessions: Sessions) -> ProfileEvidence:
     """지원자들의 프로필 항목 가운데 근거 문장이 있는 것을 만든 Agent, 확인 상태와 함께 읽는다.
 
     범위 밖 지원자는 읽지 않는다.
@@ -415,7 +413,7 @@ def profile_evidence(graph: AsyncDriver) -> ProfileEvidence:
     async def evidence(scope: RootToolContext, application_ids: Sequence[UUID]) -> dict[UUID, list[AgentEvidence]]:
         found: dict[UUID, list[AgentEvidence]] = {}
         for application_id in dict.fromkeys(application_ids):
-            profile = await read_profile(graph, scope, application_id)
+            profile = await read_profile(sessions, scope, application_id)
             if profile is not None:
                 found[application_id] = [
                     AgentEvidence(
@@ -495,11 +493,11 @@ async def no_review(scope: RootToolContext, application_id: UUID) -> Application
     return None
 
 
-def db_profile_reader(graph: AsyncDriver) -> ProfileReader:
+def db_profile_reader(sessions: Sessions) -> ProfileReader:
     """AI 워커의 분석 Agent들이 저장한 지원자 프로필을 읽는다. 범위 밖 지원자는 읽지 않는다."""
 
     async def read(scope: RootToolContext, application_id: UUID) -> ProfileView | None:
-        profile = await read_profile(graph, scope, application_id)
+        profile = await read_profile(sessions, scope, application_id)
         if profile is None:
             return None
         lines = [
@@ -519,16 +517,17 @@ async def no_companies(scope: RootToolContext) -> frozenset[str]:
     return frozenset()
 
 
-def db_company_reader(graph: AsyncDriver) -> CompanyReader:
+def db_company_reader(sessions: Sessions) -> CompanyReader:
     """현재 전형 지원자의 프로필에 있는 회사 이름을 읽는다."""
 
     async def read(scope: RootToolContext) -> set[str]:
-        return await load_company_names(
-            graph,
-            company_id=scope.company_id,
-            recruitment_id=scope.recruitment_id,
-            application_ids=list(scope.application_ids),
-        )
+        async with sessions() as session:
+            return await load_company_names(
+                session,
+                company_id=scope.company_id,
+                recruitment_id=scope.recruitment_id,
+                application_ids=list(scope.application_ids),
+            )
 
     return read
 
@@ -543,7 +542,7 @@ async def origin_companies(toolkit: "RootToolkit", context: ChatContext, texts: 
     names = {row.last_company for row in context.candidates if row.last_company}
     try:
         names |= set(await toolkit.companies(scope_of(context)))
-    except (Neo4jError, DriverError):
+    except SQLAlchemyError:
         logger.warning("프로필의 회사 이름을 읽지 못해 마지막 회사만으로 확인한다", exc_info=True)
     return frozenset(names)
 
@@ -759,26 +758,23 @@ def default_toolkit() -> RootToolkit:
     return RootToolkit(search=keyword_search)
 
 
-def profile_toolkit(
-    sessions: async_sessionmaker[AsyncSession], *, embedder: Embedder | None = None, graph: AsyncDriver | None = None
-) -> RootToolkit:
-    """지원자 프로필을 함께 쓰는 묶음. graph는 프로필 그래프다. 비우면 설정의 그래프(graph_driver)를 쓴다.
+def profile_toolkit(sessions: async_sessionmaker[AsyncSession], *, embedder: Embedder | None = None) -> RootToolkit:
+    """지원자 프로필을 함께 쓰는 묶음.
 
     찾기는 프로필 문장을 먼저 쓰고, 모자라거나 프로필이 없으면 제출 문서 문장으로 채운다.
     답 근거는 분석 Agent가 프로필에 남긴 근거와도 맞춰 본다 (평가 제출물처럼 ChatContext에 원문이 없는 자료).
     """
-    graph = graph or graph_driver()
-    searches = [profile_search(graph, terms=concept_terms), keyword_search]
+    searches = [profile_search(sessions, terms=concept_terms), keyword_search]
     if embedder is not None:
         searches.append(document_embedding_search(sessions, embedder, model=settings.ncs_model))
     search = merged_search(*searches)
     return RootToolkit(
         search=search,
-        evidence=profile_evidence(graph),
-        artifacts=DbAnalysisArtifacts(sessions, graph=graph),
-        profile=db_profile_reader(graph),
+        evidence=profile_evidence(sessions),
+        artifacts=DbAnalysisArtifacts(sessions),
+        profile=db_profile_reader(sessions),
         review=db_review_reader(sessions),
-        companies=db_company_reader(graph),
+        companies=db_company_reader(sessions),
     )
 
 

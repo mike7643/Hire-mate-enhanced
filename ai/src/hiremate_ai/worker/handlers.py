@@ -33,7 +33,6 @@ from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest
 from hiremate_ai.api import assessment, interview, report
 from hiremate_ai.config import settings
 from hiremate_ai.contract import DocumentIndexRequest, DocumentNormalizationRequest, NormalizedDocument
-from hiremate_ai.db.graph import graph_driver
 from hiremate_ai.db.profile_store import ProfileScopeError
 from hiremate_ai.llm.batch_state import current_batch_job
 from hiremate_ai.llm.call_log import without_bodies
@@ -119,7 +118,7 @@ def job_handlers(
     async def report_compose(payload: dict[str, Any]) -> dict[str, Any]:
         # 전형 결과 · 지원자 비교 · 최종 리포트. backend가 만든 묶음만 읽고 DB를 조회하지 않는다
         request = report.ComposeRequest.model_validate(payload)
-        bundle = await enrich(request.bundle, store, DbStageItems(graph_driver()))
+        bundle = await enrich(request.bundle, store, DbStageItems(sessions))
         return (await compose_report(bundle, llm)).model_dump(mode="json")
 
     async def interview_questions(payload: dict[str, Any]) -> dict[str, Any]:

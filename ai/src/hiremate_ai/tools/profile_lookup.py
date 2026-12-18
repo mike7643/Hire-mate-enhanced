@@ -4,7 +4,7 @@
 원문 문서를 처음부터 다시 읽지 않고, 분석 Agent들이 미리 정리해 둔 내용을 바로 볼 수 있다.
 
 이 파일에 있는 것
-- read_profile: 조회 범위를 확인하고 프로필 한 명분을 그래프에서 꺼낸다
+- read_profile: 조회 범위를 확인하고 프로필 한 명분을 DB에서 꺼낸다
 - profile_text: 프로필을 모델이 읽을 글로 바꾼다
 - profile_tool: Root 도구 루프에 넣을 @tool을 만든다
 
@@ -18,7 +18,7 @@ Root에 연결하는 예 (지원자 번호 "C1"을 지원서 id로 바꾸는 함
         row = resolve_ref(scope.chat, ref)        # RootToolContext는 ToolScope를 물려받는다
         return row.application_id if row else None
 
-    tool = profile_tool(graph_driver(), resolve=to_application_id)
+    tool = profile_tool(session_factory(), resolve=to_application_id)
     toolkit = RootToolkit(..., answer_tools=(*ANSWER_TOOLS, tool))
 """
 
@@ -27,8 +27,8 @@ from uuid import UUID
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
-from neo4j import AsyncDriver
 
+from hiremate_ai.db.analysis_store import Sessions
 from hiremate_ai.db.profile import CandidateProfile, ItemCategory, ProfileItem, ProfileStatus, Verification
 from hiremate_ai.db.profile_store import load_profile
 from hiremate_ai.tools.scope import ToolScope
@@ -60,15 +60,16 @@ _VERIFICATION_LABELS: dict[str, str] = {
 }
 
 
-async def read_profile(graph: AsyncDriver, scope: ToolScope, application_id: UUID) -> CandidateProfile | None:
+async def read_profile(sessions: Sessions, scope: ToolScope, application_id: UUID) -> CandidateProfile | None:
     """조회 범위 안의 지원자면 프로필을 돌려준다. 범위 밖이거나 프로필이 없으면 None."""
-    # 1) 현재 전형의 지원자가 아니면 그래프를 보지도 않는다
+    # 1) 현재 전형의 지원자가 아니면 DB를 보지도 않는다
     if application_id not in scope.application_ids:
         return None
     # 2) 같은 지원서 id라도 기업 · 채용이 맞는 프로필만 꺼낸다 (다른 기업 데이터 차단)
-    return await load_profile(
-        graph, company_id=scope.company_id, recruitment_id=scope.recruitment_id, application_id=application_id
-    )
+    async with sessions() as session:
+        return await load_profile(
+            session, company_id=scope.company_id, recruitment_id=scope.recruitment_id, application_id=application_id
+        )
 
 
 def profile_text(profile: CandidateProfile) -> str:
@@ -100,10 +101,10 @@ def ordered_items(profile: CandidateProfile) -> list[ProfileItem]:
     return sorted(profile.items, key=lambda item: (_category_rank(item), item.created_at, item.id))
 
 
-def profile_tool(graph: AsyncDriver, *, resolve: ResolveRef) -> BaseTool:
+def profile_tool(sessions: Sessions, *, resolve: ResolveRef) -> BaseTool:
     """Root 도구 루프에 넣을 get_candidate_profile 도구를 만든다.
 
-    graph: 프로필 그래프 드라이버 (예: graph_driver())
+    sessions: 프로필을 읽을 세션 공장 (예: session_factory())
     resolve: 모델이 쓴 지원자 번호를 지원서 id로 바꾸는 함수. Root가 자기 지원자 목록으로 만들어 넘긴다.
     """
 
@@ -120,7 +121,7 @@ def profile_tool(graph: AsyncDriver, *, resolve: ResolveRef) -> BaseTool:
         application_id = resolve(scope, candidate)
         if application_id is None or application_id not in scope.application_ids:
             return OUT_OF_SCOPE
-        profile = await read_profile(graph, scope, application_id)
+        profile = await read_profile(sessions, scope, application_id)
         return NO_PROFILE if profile is None else profile_text(profile)
 
     return get_candidate_profile

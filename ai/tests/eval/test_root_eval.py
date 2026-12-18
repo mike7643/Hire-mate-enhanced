@@ -12,8 +12,8 @@ from uuid import uuid4
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
-from neo4j import AsyncDriver
 from root_context import SAMPLE_PROFILES, extra_row, make_context, save_sample_profiles
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from hiremate_ai.agents.root.graph import RootThread, run_plan
@@ -21,6 +21,7 @@ from hiremate_ai.agents.root.toolkit import profile_toolkit
 from hiremate_ai.agents.root.types import ChatContext, ChatPlan, Decision, Intent
 from hiremate_ai.config import settings
 from hiremate_ai.contract import ApplicantDetail, CompanyProfile, InterviewerMemo, PostingContent, StageType
+from hiremate_ai.db.profile import ApplicationProfileRecord
 from hiremate_ai.llm.call_log import CallRecord
 from hiremate_ai.llm.client import build_llm
 
@@ -123,7 +124,6 @@ def failures(plan: ChatPlan, expect: dict[str, Any], context: ChatContext) -> li
 
 async def test_root_cases(
     database_url: str,
-    graph: AsyncDriver,
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
@@ -131,7 +131,10 @@ async def test_root_cases(
     # 앱처럼 연결 풀을 쓴다. 분석 루프가 도구를 함께 부르면 연결도 따로 쓴다
     engine = create_async_engine(database_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    await save_sample_profiles(graph, sample_company, sample_applicants)
+    # 다른 연결의 세션이 읽도록 커밋하고, 끝나면 지운다
+    async with sessions() as session:
+        await save_sample_profiles(session, sample_company, sample_applicants)
+        await session.commit()
     rows: list[tuple[str, bool, int, float, str, str]] = []
     for case in CASES:
         log = CountingLog()
@@ -164,6 +167,10 @@ async def test_root_cases(
     print("\n| 케이스 | 통과 | 마지막 턴 모델 호출 | 시간(초) | 종류 | 어긋난 점 |\n|---|---|---|---|---|---|")
     for case_id, passed, calls, seconds, intent, missed in rows:
         print(f"| {case_id} | {'O' if passed else 'X'} | {calls} | {seconds:.1f} | {intent} | {missed} |")
+    async with sessions() as session:
+        ids = [applicant.info.application_id for applicant in sample_applicants.values()]
+        await session.execute(delete(ApplicationProfileRecord).where(ApplicationProfileRecord.application_id.in_(ids)))
+        await session.commit()
     await engine.dispose()
     accuracy = sum(passed for _, passed, *_ in rows) / len(rows)
     print(f"\n정확도 {accuracy:.2f} ({sum(passed for _, passed, *_ in rows)}/{len(rows)})")

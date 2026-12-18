@@ -5,7 +5,6 @@ from uuid import uuid4
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from ncs_context import UNIT, FakeNcs
-from neo4j import AsyncDriver
 from root_context import extra_row, form_call, make_context, save_sample_profiles, sessions_of
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -437,11 +436,11 @@ async def test_blind_hiring_blocks_school_search_without_model(
 
 
 async def save_previous_company(
-    graph: AsyncDriver, company: CompanyProfile, applicant: ApplicantDetail, name: str, sentence: str
+    session: AsyncSession, company: CompanyProfile, applicant: ApplicantDetail, name: str, sentence: str
 ) -> None:
     """마지막 회사가 아닌 이전 회사를 프로필에 넣는다."""
     await save_profile(
-        graph,
+        session,
         company_id=company.company_id,
         recruitment_id=applicant.info.recruitment_id,
         application_id=applicant.info.application_id,
@@ -461,23 +460,22 @@ async def save_previous_company(
 
 async def test_company_origin_passes_from_guard_to_search(
     db_session: AsyncSession,
-    graph: AsyncDriver,
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
 ) -> None:
     """이전 회사의 "출신"이 첫 검사, 검색 조건 검사, 프로필 검색, 재확인까지 막히지 않고 이어진다."""
-    await save_sample_profiles(graph, sample_company, sample_applicants)
+    await save_sample_profiles(db_session, sample_company, sample_applicants)
     kim = sample_applicants["김하늘"]
     sentence = next(line.strip() for line in kim.documents[0].text.splitlines() if "새솔은행" in line)
-    await save_previous_company(graph, sample_company, kim, "새솔은행", sentence)
+    await save_previous_company(db_session, sample_company, kim, "새솔은행", sentence)
     context = context_of(sample_applicants, sample_company, sample_posting, message="새솔은행 출신 지원자 찾아줘")
     llm = FakeLlm(
         form_call("find", query={"mode": "replace", "concepts": ["새솔은행 출신"], "min_score": None}, scope={}),
         RecheckResult(results=[RecheckItem(candidate_no=1, met=True, sentence_nos=[1])]),
     )
 
-    plan = await run_plan(llm, context, profile_toolkit(sessions_of(db_session), graph=graph))
+    plan = await run_plan(llm, context, profile_toolkit(sessions_of(db_session)))
 
     assert (plan.intent, plan.targets) == (Intent.FIND, [kim.info.application_id])
     assert sentence in llm.calls[1].user
@@ -487,18 +485,17 @@ async def test_company_origin_passes_from_guard_to_search(
 async def test_origin_of_unknown_name_is_blocked_with_a_way_to_ask(
     message: str,
     db_session: AsyncSession,
-    graph: AsyncDriver,
     sample_applicants: Applicants,
     sample_company: CompanyProfile,
     sample_posting: PostingContent,
 ) -> None:
     kim = sample_applicants["김하늘"]
     sentence = next(line.strip() for line in kim.documents[0].text.splitlines() if "새솔은행" in line)
-    await save_previous_company(graph, sample_company, kim, "새솔은행", sentence)
+    await save_previous_company(db_session, sample_company, kim, "새솔은행", sentence)
     context = context_of(sample_applicants, sample_company, sample_posting, message=message)
     llm = FakeLlm()
 
-    plan = await run_plan(llm, context, profile_toolkit(sessions_of(db_session), graph=graph))
+    plan = await run_plan(llm, context, profile_toolkit(sessions_of(db_session)))
 
     assert plan == ChatPlan.answer(Intent.BLOCKED, ORIGIN_BLOCKED_REPLY)
     assert llm.calls == []
