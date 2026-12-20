@@ -20,6 +20,10 @@ describe('errorMessage', () => {
     )
   })
 
+  it('요청 수 제한에 걸리면 기다렸다가 다시 시도하라고 알려 준다', () => {
+    expect(errorMessage(new ApiError(429, 'TOO_MANY_REQUESTS', ''))).toContain('1분')
+  })
+
   it('모르는 오류는 일반 문구를 쓴다', () => {
     expect(errorMessage(new ApiError(500, 'SOMETHING_NEW', ''))).toBe(
       '요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.',

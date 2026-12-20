@@ -144,6 +144,7 @@ const MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: '다시 로그인해 주세요.',
   FORBIDDEN: '이 작업을 할 권한이 없어요.',
   INVALID_CSRF: '보안 토큰이 만료됐어요. 다시 시도해 주세요.',
+  TOO_MANY_REQUESTS: '요청이 너무 많아요. 1분쯤 뒤에 다시 시도해 주세요.',
   ANALYSIS_NOT_FAILED: '이미 분석 중이거나 분석이 끝난 지원자예요.',
   NOTICES_NOT_SENT: '합격·불합격 안내를 모두 먼저 보내 주세요.',
   REPORT_DOCUMENT_ONLY:
