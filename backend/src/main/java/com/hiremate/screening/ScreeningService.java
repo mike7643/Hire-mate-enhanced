@@ -391,10 +391,24 @@ public class ScreeningService {
         candidate(companyId, stageId, applicationId).changeScore(score);
     }
 
-    /** 전형 결과 확정. 합격자만 다음 전형 대상이 되고, 불합격과 미결정은 모두 불합격으로 확정된다 (FR-24). */
+    /**
+     * 전형 결과 확정. 합격자만 다음 전형 대상이 되고, 불합격과 미결정은 모두 불합격으로 확정된다 (FR-24).
+     * 서류 전형은 분석이 끝나지 않은 미결정 지원자가 있으면 409다. 담당자가 보지 못한 채 불합격이 되지 않게 한다.
+     */
     @Transactional
     public StageOverview.DecisionCounts confirm(UUID companyId, UUID stageId, UUID memberId, String memberName) {
         List<StageCandidate> all = candidates.findByStageIdAndCompanyId(stageId, companyId);
+        StageContext context = context(companyId, stageId);
+        if (context.type() == StageType.DOCUMENT && context.status() == StageStatus.ACTIVE) {
+            Map<UUID, ApplicantInfo> infos = infos(context);
+            long unanalyzed = all.stream().filter(candidate -> effective(candidate) == Decision.PENDING)
+                    .map(candidate -> infos.get(candidate.getApplicationId()))
+                    .filter(info -> info == null || info.analysisStatus() != AnalysisStatus.DONE).count();
+            if (unanalyzed > 0) {
+                throw new ApiException(HttpStatus.CONFLICT, "ANALYSIS_INCOMPLETE",
+                        unanalyzed + " undecided applicants are not analyzed.");
+            }
+        }
         StageOverview.DecisionCounts before = counts(all);
         recruits.confirmStage(companyId, stageId, memberId, memberName);
         all.forEach(StageCandidate::confirm);

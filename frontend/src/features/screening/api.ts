@@ -26,6 +26,11 @@ const PAGE_SIZE = 30
 /** 분석 중인 지원자가 있으면 이 간격으로 다시 불러온다. 분석은 AI 워커가 대기열에서 하나씩 처리해 몇 분 걸린다 */
 const ANALYSIS_POLL_MS = 5000
 
+/** 분석에 실패했고 담당자가 아직 결정하지 않은 지원자. 카드에 빨간 테두리로 알린다 */
+export function analysisFailed(row: Pick<CandidateRow, 'analysisStatus' | 'decision'>) {
+  return row.analysisStatus === 'FAILED' && row.decision === 'PENDING'
+}
+
 /** 분석 중(PENDING)인 지원자가 있는가 */
 export function hasPendingAnalysis(rows: Pick<CandidateRow, 'analysisStatus'>[]) {
   return rows.some((row) => row.analysisStatus === 'PENDING')
