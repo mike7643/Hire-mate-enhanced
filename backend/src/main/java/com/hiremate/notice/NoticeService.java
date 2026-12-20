@@ -33,6 +33,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -142,6 +143,27 @@ public class NoticeService {
         }
         notice.edit(subject, greeting, content, closing);
         return toView(notice, recruits.getByStage(companyId, stageId));
+    }
+
+    /**
+     * 지원자 본인에게 보이는 전형 결과. 안내 메일을 보낸 전형만 전형 순서대로 준다. 확정했어도 안내 전이거나 발송에 실패한
+     * 결과는 넣지 않는다 (결과를 알리는 것은 담당자가 실행한 안내 발송이다).
+     */
+    @Transactional(readOnly = true)
+    public List<AnnouncedResult> announced(UUID applicationId) {
+        List<AnnouncedResult> results = new ArrayList<>();
+        for (NoticeDelivery delivery : deliveries.findByApplicationId(applicationId)) {
+            Notice notice = delivery.isSent() ? notices.findById(delivery.getNoticeId()).orElse(null) : null;
+            if (notice == null) {
+                continue;
+            }
+            recruits.get(notice.getCompanyId(), notice.getRecruitmentId()).stage(notice.getStageId())
+                    .ifPresent(stage -> results.add(new AnnouncedResult(stage.seq(), stage.name(),
+                            notice.getGroupType(), notice.getTemplateType() == NoticeTemplateType.FINAL_PASS,
+                            delivery.getSentAt())));
+        }
+        results.sort(Comparator.comparingInt(AnnouncedResult::stageSeq));
+        return results;
     }
 
     /** 안내 하나의 지금 상태. 보내는 중이면 지금까지 보낸 수와 실패한 수가 들어 있다. */

@@ -11,6 +11,8 @@ import {
   useApplicationLookup,
   useApplicationSignOut,
   useMyApplication,
+  useMyResults,
+  type AnnouncedResult,
   type MyApplication,
 } from '@/features/apply/api'
 import { PageMarkdownView } from '@/features/apply/PageMarkdownView'
@@ -29,13 +31,14 @@ const LOCKS: Record<NonNullable<MyApplication['lock']>, string> = {
 
 /**
  * 제출한 지원서 다시 보기. 지원서를 낼 때 적은 이메일과 비밀번호로 열고, 접수 마감 전이면 지원서 작성 화면을 값이 채워진 채로
- * 열어 고친다. 지원자에게는 낸 내용과 고칠 수 있는지만 보이고, 전형 결과는 이메일로 안내한다
+ * 열어 고친다. 지원자에게는 낸 내용, 고칠 수 있는지와 담당자가 안내 메일을 보낸 전형 결과만 보인다
  */
 export function MyApplicationPage() {
   const { postingId = '' } = useParams()
   const posting = usePublicPosting(postingId)
   const mine = useMyApplication(postingId)
   const signOut = useApplicationSignOut(postingId)
+  const results = useMyResults(postingId, Boolean(mine.data))
   const [editing, setEditing] = useState(false)
   const [revised, setRevised] = useState(false)
   const postingPath = `/careers/${postingId}`
@@ -117,8 +120,9 @@ export function MyApplicationPage() {
               {application.lock
                 ? LOCKS[application.lock]
                 : `${formatDateTime(application.closeAt)} 마감 전까지 고칠 수 있어요.`}{' '}
-              전형 결과는 입력한 이메일로 안내드려요.
+              전형 결과는 입력한 이메일로 안내드리고, 안내한 결과는 여기에서도 볼 수 있어요.
             </p>
+            <Results results={results.data} failed={results.isError} />
             <Submitted application={application} />
             <Button variant="outline" asChild>
               <Link to={postingPath}>공고로 돌아가기</Link>
@@ -181,6 +185,41 @@ function SignIn({ postingId, title }: { postingId: string; title: string }) {
 }
 
 /** 낸 지원서를 읽기 전용으로. 칸마다 카드 하나를 한 줄 제목과 한 일 줄로 보인다 */
+const RESULT_LABELS: Record<AnnouncedResult['result'], string> = { PASS: '합격', FAIL: '불합격' }
+
+/** 전형 결과. 안내 메일을 보낸 전형만 보인다. 아직 안내한 결과가 없으면 그렇게 알린다 */
+function Results({ results, failed }: { results?: AnnouncedResult[]; failed: boolean }) {
+  return (
+    <Section title="전형 결과">
+      {failed ? (
+        <p role="alert" className="text-sm text-destructive">
+          전형 결과를 불러오지 못했어요. 잠시 뒤에 다시 열어 주세요.
+        </p>
+      ) : !results ? (
+        <Skeleton className="h-12 w-full" />
+      ) : results.length === 0 ? (
+        <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+          아직 안내한 결과가 없어요. 결과가 나오면 이메일로 먼저 알려 드려요.
+        </p>
+      ) : (
+        <ul className="divide-y rounded-xl border">
+          {results.map((result) => (
+            <li key={result.stageSeq} className="flex items-center gap-3 px-4 py-3 text-sm">
+              <span className="font-semibold">{result.stageName}</span>
+              <span className={result.result === 'PASS' ? 'text-pass-foreground' : undefined}>
+                {result.finalPass ? '최종 합격' : RESULT_LABELS[result.result]}
+              </span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {formatDateTime(result.announcedAt)} 안내
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  )
+}
+
 function Submitted({ application }: { application: MyApplication }) {
   const content = application.content
   const period = (start: string | null, end: string | null) =>

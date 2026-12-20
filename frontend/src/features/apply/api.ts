@@ -188,6 +188,25 @@ export function useApplicationSignOut(postingId: string) {
   })
 }
 
+export type AnnouncedResult = Schemas['AnnouncedResult']
+
+/**
+ * 다시 연 지원서의 전형 결과. 담당자가 안내 메일을 보낸 전형만 온다. 지원서를 다시 연 동안에만 부른다
+ */
+export function useMyResults(postingId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...mineKey(postingId), 'results'],
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/public/postings/{postingId}/applications/mine/results', {
+          params: { path: { postingId } },
+        }),
+      ),
+    enabled,
+    retry: false,
+  })
+}
+
 export type SchoolCheck = Schemas['SchoolCheck']
 
 /** 블라인드 채용 지원서의 학교 이름 확인. 제출 전에 지원자에게 알리고, 제출을 막지는 않는다 */
