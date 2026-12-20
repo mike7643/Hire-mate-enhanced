@@ -63,6 +63,8 @@ hiremate:
     #      intake
     base-url: ${HIREMATE_AI_BASE_URL:http://localhost:8001}
     # ai 서버 응답을 기다리는 시간. LLM 호출이 길어질 수 있다
+    # 요청마다 ai 서버에 알려, ai 서버도 이 시간이 지나면 그 요청의 모델 호출을 멈춘다. 느린 로컬 모델이면 여기만 늘린다
+    # (Nginx는 300초까지 기다린다)
     # 지원 접수 분석(Application Agent)은 기다리지 않고 분석 작업 대기열(hiremate.jobs)로 AI 워커에 맡긴다
     timeout: ${HIREMATE_AI_TIMEOUT:60s}
   jobs:

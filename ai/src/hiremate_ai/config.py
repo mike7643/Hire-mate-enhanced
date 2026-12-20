@@ -51,7 +51,8 @@ class Settings(BaseSettings):
     # local이 아닌 프로필의 문서 정제용 OpenAI 키. 공통 주소가 OpenAI면 공통 키도 쓸 수 있다.
     document_normalization_api_key: SecretStr = SecretStr("")
     # 모델 호출 한 번을 기다리는 시간. Root Chat은 전체 시간 제한이 없어 이 값과 도구 호출 상한이 끝을 정한다.
-    # 다른 Agent의 동기 호출은 backend가 60초 기다린다 (hiremate.ai.timeout)
+    # 다른 Agent의 동기 호출은 backend가 기다리는 시간(hiremate.ai.timeout, 기본 60초)을 요청마다 알려 주고,
+    # 그 시간이 지나면 이 서버가 요청을 멈춘다 (api/deadline.py). 이 값을 그보다 길게 잡아도 요청은 그 시간에 끝난다
     llm_timeout_seconds: float = 50
     llm_max_retries: int = 2
     # 구조화 출력 방식. 서버가 json_schema를 지원하지 않으면 function_calling이나 json_mode로 바꾼다

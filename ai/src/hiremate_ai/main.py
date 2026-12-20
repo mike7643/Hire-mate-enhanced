@@ -7,8 +7,10 @@ from hiremate_ai.agents.generation.posting import router as posting
 from hiremate_ai.agents.intake import router as intake
 from hiremate_ai.agents.root import router as root
 from hiremate_ai.api import assessment, communication, health, interview, profile, report
+from hiremate_ai.api.deadline import DeadlineMiddleware
 
 app = FastAPI(title="HireMate AI")
+app.add_middleware(DeadlineMiddleware)
 app.include_router(health.router)
 app.include_router(root.router)
 app.include_router(communication.router)

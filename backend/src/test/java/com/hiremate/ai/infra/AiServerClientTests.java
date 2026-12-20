@@ -56,6 +56,21 @@ class AiServerClientTests {
     }
 
     @Test
+    @DisplayName("응답을 한 번에 받는 호출은 기다리는 시간을 ai 서버에 알리고, SSE 호출은 알리지 않는다")
+    void tellsTheAiServerHowLongItWaits() {
+        AiServerClient client = client(request -> {
+            sent.set(request);
+            return Mono.just(json(HttpStatus.OK, "{\"reply\":\"ok\"}"));
+        }, Duration.ofSeconds(90));
+
+        client.post(AiAgent.CANDIDATE_ANALYST, "analyze", Map.of(), Reply.class);
+        assertThat(sent.get().headers().getFirst(AiServerClient.TIMEOUT_HEADER)).isEqualTo("90");
+
+        assertUnavailable(() -> client.stream(AiAgent.ROOT, "plan", Map.of(), Reply.class, new Recorded()));
+        assertThat(sent.get().headers().containsHeader(AiServerClient.TIMEOUT_HEADER)).isFalse();
+    }
+
+    @Test
     @DisplayName("목록 같은 제네릭 응답도 읽는다")
     void readsGenericResponse() {
         AiServerClient client = client(request -> Mono.just(json(HttpStatus.OK, "[\"a\",\"b\"]")),
