@@ -284,6 +284,53 @@ class AuthIntegrationTests {
     }
 
     @Test
+    void fiveWrongPasswordsLockTheEmailForThatAddressOnly() throws Exception {
+        HttpClient client = client();
+        String email = email();
+        signup(client, email);
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertProblem(login(client, email, "test-wrong-password", csrf(client)), 401, "INVALID_CREDENTIALS");
+        }
+        assertProblem(login(client, email, PASSWORD, csrf(client)), 429, "LOGIN_LOCKED");
+        assertProblem(login(client, email.toUpperCase(java.util.Locale.ROOT), PASSWORD, csrf(client)), 429,
+                "LOGIN_LOCKED");
+        String other = email();
+        signup(client, other);
+        assertThat(login(client, other, PASSWORD, csrf(client)).statusCode()).isEqualTo(200);
+        HttpClient elsewhere = client();
+        HttpRequest fromElsewhere = HttpRequest.newBuilder(uri("/api/auth/login"))
+                .header("Content-Type", "application/json").header("X-CSRF-TOKEN", csrf(elsewhere))
+                .header("X-Forwarded-For", "203.0.113.7")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(Map.of("email", email,
+                        "password", PASSWORD)))).build();
+        assertThat(elsewhere.send(fromElsewhere, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void absentEmailLocksLikeRealEmail() throws Exception {
+        HttpClient client = client();
+        String email = email();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertProblem(login(client, email, "test-wrong-password", csrf(client)), 401, "INVALID_CREDENTIALS");
+        }
+        assertProblem(login(client, email, "test-wrong-password", csrf(client)), 429, "LOGIN_LOCKED");
+    }
+
+    @Test
+    void successfulLoginClearsEarlierFailures() throws Exception {
+        HttpClient client = client();
+        String email = email();
+        signup(client, email);
+        for (int round = 0; round < 2; round++) {
+            for (int attempt = 0; attempt < 4; attempt++) {
+                assertProblem(login(client, email, "test-wrong-password", csrf(client)), 401,
+                        "INVALID_CREDENTIALS");
+            }
+            assertThat(login(client, email, PASSWORD, csrf(client)).statusCode()).isEqualTo(200);
+        }
+    }
+
+    @Test
     void passwordsPreserveLeadingAndTrailingSpaces() throws Exception {
         HttpClient client = client();
         String email = email();
