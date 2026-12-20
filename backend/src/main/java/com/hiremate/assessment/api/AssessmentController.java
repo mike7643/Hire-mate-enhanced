@@ -4,7 +4,6 @@ import com.hiremate.assessment.AssessmentResultView;
 import com.hiremate.assessment.AssessmentService;
 import com.hiremate.assessment.ImportResult;
 import com.hiremate.assessment.TablePreview;
-import com.hiremate.file.FileContent;
 import com.hiremate.global.ApiException;
 import com.hiremate.global.AuthenticatedMember;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,12 +15,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -84,14 +81,9 @@ public class AssessmentController {
     }
 
     @GetMapping("/results/{applicationId}/file")
-    public ResponseEntity<byte[]> file(AuthenticatedMember member, @PathVariable UUID stageId,
+    public ResponseEntity<Resource> file(AuthenticatedMember member, @PathVariable UUID stageId,
             @PathVariable UUID applicationId) {
-        FileContent content = assessments.file(member.companyId(), stageId, applicationId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_PDF)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(content.info().originalName(), StandardCharsets.UTF_8).build().toString())
-                .body(content.bytes());
+        return assessments.file(member.companyId(), stageId, applicationId).inline();
     }
 
     public record ImportRequest(@NotNull AssessmentService.IdentifierType identifierType,

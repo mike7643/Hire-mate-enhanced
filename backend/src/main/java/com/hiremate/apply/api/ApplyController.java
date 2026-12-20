@@ -12,16 +12,14 @@ import com.hiremate.apply.MyApplication;
 import com.hiremate.apply.ReadingStatus;
 import com.hiremate.apply.SchoolCheck;
 import com.hiremate.apply.SubmittedApplication;
-import com.hiremate.file.FileContent;
 import com.hiremate.global.ApiException;
 import com.hiremate.global.AuthenticatedMember;
 import com.hiremate.posting.DocumentType;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
-import org.springframework.http.ContentDisposition;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -154,14 +152,9 @@ public class ApplyController {
     }
 
     @GetMapping("/api/recruitments/{recruitmentId}/applications/{applicationId}/documents/{type}")
-    public ResponseEntity<byte[]> document(AuthenticatedMember member, @PathVariable UUID recruitmentId,
+    public ResponseEntity<Resource> document(AuthenticatedMember member, @PathVariable UUID recruitmentId,
             @PathVariable UUID applicationId, @PathVariable DocumentType type) {
-        FileContent content = applications.documentContent(member.companyId(), recruitmentId, applicationId, type);
-        return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_PDF)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(content.info().originalName(), StandardCharsets.UTF_8).build().toString())
-                .body(content.bytes());
+        return applications.documentContent(member.companyId(), recruitmentId, applicationId, type).inline();
     }
 
     @GetMapping("/api/recruitments/{recruitmentId}/applications/{applicationId}/photo")

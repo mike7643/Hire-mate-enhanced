@@ -5,6 +5,7 @@ import com.hiremate.apply.domain.ApplicationDocumentRepository;
 import com.hiremate.apply.domain.JobApplication;
 import com.hiremate.apply.domain.JobApplicationRepository;
 import com.hiremate.file.FileContent;
+import com.hiremate.file.FileDownload;
 import com.hiremate.file.FileService;
 import com.hiremate.file.PdfText;
 import com.hiremate.file.StoredFileInfo;
@@ -260,7 +261,8 @@ public class ApplicationService {
         }
         StoredFileInfo stored = upload == null ? null
                 : files.storePdf(application.getCompanyId(), upload.fileName(), upload.content());
-        UUID fileId = stored == null ? document.getFileId() : stored.fileId();
+        UUID replaced = document.getFileId();
+        UUID fileId = stored == null ? replaced : stored.fileId();
         Optional<NormalizedDocument> rendered = render.apply(document.getId())
                 .map(drawn -> blind ? drawn.forSearch("", true) : drawn);
         if (rendered.isEmpty() && fileId == null) {
@@ -271,6 +273,10 @@ public class ApplicationService {
                 stored == null ? fileId == null ? type.label() : document.getFileName() : stored.originalName(),
                 stored == null ? fileId == null ? 0 : document.getSizeBytes() : stored.size(),
                 rendered.orElse(null));
+        if (stored != null) {
+            // 원본을 새로 올렸으면 앞 버전의 원본은 더 쓰지 않는다
+            files.delete(application.getCompanyId(), replaced);
+        }
     }
 
     private String dummyHash() {
@@ -554,7 +560,7 @@ public class ApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public FileContent documentContent(UUID companyId, UUID recruitmentId, UUID applicationId, DocumentType type) {
+    public FileDownload documentContent(UUID companyId, UUID recruitmentId, UUID applicationId, DocumentType type) {
         JobApplication application = application(companyId, applicationId);
         if (!application.getRecruitmentId().equals(recruitmentId)) {
             throw notFound();
@@ -567,14 +573,9 @@ public class ApplicationService {
             // 공통 칸 지원서의 서류는 원본 PDF 없이 칸만 있을 수 있다
             throw new ApiException(HttpStatus.NOT_FOUND, "DOCUMENT_NOT_FOUND", "The document has no original file.");
         }
-        FileContent content = files.read(companyId, document.getFileId());
-        if (!new Identity(companyId).hides(application)) {
-            return content;
-        }
-        // 원본 PDF는 열 수 있지만, 내려받는 파일 이름에 지원자 이름이 들어 있을 수 있어 바꾼다
-        StoredFileInfo info = content.info();
-        return new FileContent(new StoredFileInfo(info.fileId(), blindFileName(application, type), info.contentType(),
-                info.size()), content.bytes());
+        // 원본 PDF는 열 수 있지만, 내려받는 파일 이름에 지원자 이름이 들어 있을 수 있어 블라인드 채용이면 바꾼다
+        return files.download(companyId, document.getFileId(),
+                new Identity(companyId).hides(application) ? blindFileName(application, type) : null);
     }
 
     @Transactional(readOnly = true)
