@@ -90,7 +90,11 @@ function application(overrides: Partial<MyApplication> = {}): MyApplication {
 
 type Sent = { method: string; url: string; body: unknown }
 
-function renderPage(server: { mine: MyApplication | null; password?: string }) {
+function renderPage(server: {
+  mine: MyApplication | null
+  password?: string
+  results?: unknown[]
+}) {
   const sent: Sent[] = []
   vi.stubGlobal('fetch', async (request: Request | string) => {
     const input =
@@ -111,6 +115,10 @@ function renderPage(server: { mine: MyApplication | null; password?: string }) {
       return new Response(`event: done\ndata: ${JSON.stringify(done)}\n\n`, {
         headers: { 'Content-Type': 'text/event-stream' },
       })
+    }
+    if (url.endsWith('/mine/results')) {
+      if (!server.mine) return problem(401, 'APPLICANT_SIGN_IN_REQUIRED')
+      return Response.json(server.results ?? [])
     }
     if (url.endsWith('/applications/lookup')) {
       const { password } = body as { password: string }
@@ -207,6 +215,37 @@ describe('제출한 지원서 화면', () => {
       { questionId: 'q2', text: '장애 대응' },
     ])
     expect((revision?.body as FormData).get('resume')).toBeNull()
+  })
+
+  it('안내한 전형 결과를 보이고, 안내한 결과가 없으면 없다고 알린다', async () => {
+    renderPage({ mine: application() })
+    expect(await screen.findByText(/아직 안내한 결과가 없어요/)).toBeInTheDocument()
+  })
+
+  it('안내한 전형의 합격, 불합격과 최종 합격을 전형 이름과 함께 보인다', async () => {
+    renderPage({
+      mine: application(),
+      results: [
+        {
+          stageSeq: 1,
+          stageName: '서류 전형',
+          result: 'PASS',
+          finalPass: false,
+          announcedAt: '2026-12-10T00:00:00Z',
+        },
+        {
+          stageSeq: 2,
+          stageName: '1차 면접',
+          result: 'PASS',
+          finalPass: true,
+          announcedAt: '2026-12-15T00:00:00Z',
+        },
+      ],
+    })
+    expect(await screen.findByText('서류 전형')).toBeInTheDocument()
+    expect(screen.getByText('합격')).toBeInTheDocument()
+    expect(screen.getByText('1차 면접')).toBeInTheDocument()
+    expect(screen.getByText('최종 합격')).toBeInTheDocument()
   })
 
   it('마감한 지원서는 고칠 수 없다고 알리고 고치기를 보이지 않는다', async () => {

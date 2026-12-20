@@ -1956,6 +1956,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/postings/{postingId}/applications/mine/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/interviewer/sessions": {
         parameters: {
             query?: never;
@@ -3719,13 +3735,13 @@ export interface components {
         };
         JsonNode: {
             number: boolean;
-            valueNode: boolean;
-            container: boolean;
-            missingNode: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
+            missingNode: boolean;
+            valueNode: boolean;
+            container: boolean;
             pojo: boolean;
             floatingPointNumber: boolean;
             short: boolean;
@@ -4249,6 +4265,16 @@ export interface components {
             /** Format: date-time */
             submitUntil: string;
         };
+        AnnouncedResult: {
+            /** Format: int32 */
+            stageSeq: number;
+            stageName: string;
+            /** @enum {string} */
+            result: "PASS" | "FAIL";
+            finalPass: boolean;
+            /** Format: date-time */
+            announcedAt: string;
+        };
         AssignedInterview: {
             /** Format: uuid */
             stageId: string;
@@ -4298,9 +4324,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            headerName: string;
             parameterName: string;
             token: string;
+            headerName: string;
         };
         CsrfResponse: {
             token: string;
@@ -7902,6 +7928,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": string;
+                };
+            };
+        };
+    };
+    results: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                postingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["AnnouncedResult"][];
                 };
             };
         };

@@ -9,5 +9,7 @@ public interface NoticeDeliveryRepository extends JpaRepository<NoticeDelivery, 
 
     List<NoticeDelivery> findByNoticeId(UUID noticeId);
 
+    List<NoticeDelivery> findByApplicationId(UUID applicationId);
+
     Optional<NoticeDelivery> findByNoticeIdAndApplicationId(UUID noticeId, UUID applicationId);
 }

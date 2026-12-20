@@ -81,6 +81,9 @@ src/main/java/com/hiremate/
   한 계층의 클래스만 보는 테스트는 그 하위 패키지(`ai/infra/AiServerClientTests`)에 둔다. 여러 모듈 테스트가 같이 쓰는
   도구(`IntegrationTest`, `TestApi`, `TestFixtures`)와 앱 전체 테스트(`ModularityTests`)는 최상위 `com.hiremate`에 둔다.
 - DB나 Redis가 필요한 테스트는 `TestcontainersConfiguration`을 `@Import`한다.
+- 지원자는 다시 연 지원서에서 자기 전형 결과를 본다 (`notice.AnnouncedResult`, `/api/public/postings/{postingId}/applications/mine/results`).
+  담당자가 안내 메일을 보낸 전형의 결과만 준다. 확정만 하고 안내 전인 결과, 분석 결과, 판정, 순서는 주지 않는다.
+  지원자 세션은 `apply.ApplicantSession`으로만 확인한다.
 - 회원가입은 새 기업과 그 기업의 첫 HR을 만든다. 같은 기업의 HR 담당자는 HR이 기업 설정에서 만든다
   (`auth/application/HrAccountService`, `/api/companies/me/hr-members`, 면접관 계정과 같은 방식). 담당자 계정은 그 기업의
   HR 권한을 모두 가진다. 다른 기업에 들어가는 경로를 만들지 않는다.
