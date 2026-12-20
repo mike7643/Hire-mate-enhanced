@@ -58,7 +58,16 @@ export function useNotices(stageId: string, enabled = true) {
     enabled,
     queryFn: () =>
       unwrap(api.GET('/api/stages/{stageId}/notices', { params: { path: { stageId } } })),
+    // 받는 사람이 많으면 발송이 요청 뒤에서 이어진다. 보내는 중인 안내가 있으면 끝날 때까지 다시 읽는다
+    refetchInterval: (query) => (query.state.data?.some(isSending) ? SENDING_POLL_MS : false),
   })
+}
+
+export const SENDING_POLL_MS = 2000
+
+/** 메일을 아직 보내는 중인 안내. 끝나면 발송 완료나 일부 실패가 된다 */
+export function isSending(notice: Pick<Notice, 'status'>) {
+  return notice.status === 'SENDING'
 }
 
 /** AI 초안을 아직 쓰지 않은 안내. 보낼 사람이 있는데 본문이 비어 있다 */
@@ -181,6 +190,7 @@ export function useFinishStage(stageId: string) {
 
 export const NOTICE_STATUS: Record<Notice['status'], { label: string; className: string }> = {
   DRAFT: { label: '초안 확인 중', className: 'bg-amber-100 text-amber-700' },
+  SENDING: { label: '보내는 중', className: 'bg-amber-100 text-amber-700' },
   SENT: { label: '발송 완료', className: 'bg-pass text-pass-foreground' },
   PARTIAL: { label: '일부 실패', className: 'bg-fail text-fail-foreground' },
   EMPTY: { label: '대상 없음', className: 'bg-muted text-muted-foreground' },

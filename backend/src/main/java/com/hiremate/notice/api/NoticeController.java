@@ -4,6 +4,7 @@ import com.hiremate.global.ApiException;
 import com.hiremate.global.AuthenticatedMember;
 import com.hiremate.mail.MailPreview;
 import com.hiremate.notice.NoticeGroup;
+import com.hiremate.notice.NoticeSending;
 import com.hiremate.notice.NoticeService;
 import com.hiremate.notice.NoticeView;
 import com.hiremate.notice.NotifiedInterview;
@@ -31,10 +32,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class NoticeController {
 
     private final NoticeService notices;
+    private final NoticeSending sending;
     private final ScreeningService screening;
 
-    public NoticeController(NoticeService notices, ScreeningService screening) {
+    public NoticeController(NoticeService notices, NoticeSending sending, ScreeningService screening) {
         this.notices = notices;
+        this.sending = sending;
         this.screening = screening;
     }
 
@@ -74,10 +77,13 @@ public class NoticeController {
         return notices.preview(member.companyId(), stageId, group);
     }
 
-    /** HR이 확인한 뒤 직접 발송한다. */
+    /**
+     * HR이 확인한 뒤 직접 발송한다. 발송은 뒤에서 하고 잠깐만 기다린다. 그 안에 끝나면 결과(SENT, PARTIAL)를, 아직이면
+     * 보내는 중(SENDING)을 돌려준다. 보내는 중이면 안내 목록을 다시 읽어 결과를 본다.
+     */
     @PostMapping("/notices/{group}/send")
     public NoticeView send(AuthenticatedMember member, @PathVariable UUID stageId, @PathVariable NoticeGroup group) {
-        return notices.send(member.companyId(), stageId, group, member.memberId());
+        return sending.send(member.companyId(), stageId, group, member.memberId());
     }
 
     /** 안내 발송까지 끝나면 전형을 종료하고 합격자로 다음 전형을 시작한다. 마지막 전형이면 채용이 끝난다. */

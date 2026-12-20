@@ -205,6 +205,8 @@ function CloseSteps({ overview, notices }: { overview: StageOverview; notices?: 
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {notice.group === 'PASS' ? '합격' : '불합격'} {notice.recipientCount}명
+                    {notice.status === 'SENDING' &&
+                      ` · ${notice.sentCount + notice.failedCount}명째 보내는 중`}
                     {notice.group === 'PASS' &&
                       notice.recipientCount > 0 &&
                       (next ? ` · ${next.name} 안내` : ' · 최종 합격 안내')}
