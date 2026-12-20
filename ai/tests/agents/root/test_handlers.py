@@ -4,9 +4,11 @@ from uuid import UUID
 
 from root_context import Recorder, make_context
 
+from hiremate_ai.agents.generation.interview import topic_focus
 from hiremate_ai.agents.guardrails import BLOCKED_REPLY, ORIGIN_BLOCKED_REPLY
 from hiremate_ai.agents.root.find import LOCKED, RecheckItem, RecheckResult, SearchQuery
 from hiremate_ai.agents.root.handlers import (
+    AI_WRITING_REPLY,
     DECISION_REPLY,
     INTERVIEWER_LOCKED,
     NOT_INTERVIEW,
@@ -179,6 +181,24 @@ def test_questions_none_sets_targets_and_replace(
     assert handled.plan.message == "1명의 면접 질문 생성을 요청했어요."
 
 
+def test_questions_carry_the_requested_topic(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(
+        sample_applicants,
+        sample_company,
+        sample_posting,
+        stage_type=StageType.INTERVIEW,
+        message="정유민 질문을 장애 대응 중심으로 바꿔줘",
+    )
+    rows = rows_of(context, "정유민")
+    form = QuestionsPlan(scope=Scope(names=["정유민"]), checks="none", replace=True, topic="장애 대응")
+
+    handled = handle_questions(context, form, rows)
+
+    assert handled.plan.question_focus == {rows[0].application_id: topic_focus("장애 대응", context.message)}
+
+
 def test_questions_with_origin_are_not_made_without_the_request(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
@@ -207,7 +227,10 @@ def test_reply_kinds(
     blocked = handle_reply(context, RootPlan(kind="blocked", form=BlockedPlan()))
     clarify = handle_reply(context, RootPlan(kind="clarify", form=ClarifyPlan(message="C1 님을 말씀하시나요?")))
 
+    writing = handle_reply(context, RootPlan(kind="blocked", form=BlockedPlan(reason="ai_writing")))
+
     assert decision.plan.message == DECISION_REPLY
+    assert (writing.plan.intent, writing.plan.message) == (Intent.BLOCKED, AI_WRITING_REPLY)
     assert (blocked.plan.intent, blocked.plan.message) == (Intent.BLOCKED, BLOCKED_REPLY)
     assert clarify.plan.intent is Intent.CLARIFY and clarify.plan.message == "정유민 님을 말씀하시나요?"
 

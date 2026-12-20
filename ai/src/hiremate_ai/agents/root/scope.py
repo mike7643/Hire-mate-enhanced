@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hiremate_ai.agents.root.toolkit import resolve_ref
 from hiremate_ai.agents.root.types import CandidateRow, ChatContext, ChatTab
@@ -17,7 +17,7 @@ type Source = Literal["mentions", "checked", "selected", "result", "subject", "a
 
 NO_MENTIONS = "멘션한 지원자가 없어요. @로 지원자를 골라 다시 말씀해 주세요."
 NO_CHECKED = "체크한 지원자가 없어요. 목록에서 체크한 뒤 다시 말씀해 주세요."
-NO_SELECTED = "선택 지원자가 없어요."
+NO_SELECTED = "선택 지원자가 없어요. @로 지원자를 골라 다시 말씀해 주세요."
 NO_RESULT = "앞에서 찾은 지원자가 없어요. 찾을 조건을 말씀해 주세요."
 NO_SUBJECT = "앞에서 다룬 지원자가 없어요. @로 지원자를 골라 다시 말씀해 주세요."
 NOT_FOUND = "현재 전형에서 {names} 님을 찾을 수 없어요."
@@ -37,12 +37,13 @@ class Scope(BaseModel):
         default=[],
         description=(
             "멘션은 mentions, 체크한 사람은 checked, 선택 지원자는 selected, 앞 결과('그중')는 result, "
-            "생략된 주어가 직전 대상이면 subject, 전형 전체는 all"
+            "생략된 주어나 '그 사람', '방금 넣은 사람'이 직전 대상이면 subject, 전형 전체는 all"
         ),
     )
     names: list[str] = Field(default=[], description="요청 본문에 이름으로 가리킨 지원자")
     picks: list[str] = Field(
-        default=[], description="'두 번째 사람'처럼 순서로 가리킨 지원자의 C번호. 화면 요약에 나온 번호만"
+        default=[],
+        description="'두 번째 사람'처럼 순서로 가리킨 지원자의 C번호. 순서 숫자가 아니라 그 자리의 C번호를 C까지 쓴다",
     )
     tabs: list[str] = Field(
         default=[],
@@ -53,6 +54,12 @@ class Scope(BaseModel):
             "그런 탭이 정확히 그 수면 되묻지 않고 모두 쓰고, 더 많을 때만 clarify로 묻는다"
         ),
     )
+
+    @field_validator("picks", mode="before")
+    @classmethod
+    def number_as_text(cls, value: object) -> object:
+        """모델이 번호를 숫자로 적어도 형식 오류로 버리지 않는다. 맞는 번호인지는 계획 검사가 본다."""
+        return [str(pick) if isinstance(pick, int) else pick for pick in value] if isinstance(value, list) else value
 
     @property
     def empty(self) -> bool:

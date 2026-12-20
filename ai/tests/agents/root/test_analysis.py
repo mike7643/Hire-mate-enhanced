@@ -8,7 +8,9 @@ from hiremate_ai.agents.guardrails import BLOCKED_REPLY, ORIGIN_BLOCKED_REPLY
 from hiremate_ai.agents.root.analysis import (
     BAD_FIND,
     FOREIGN_REFS,
+    KEEP_SELECTION,
     NO_ITEMS,
+    NO_SCORES,
     SEARCH_BUDGET,
     UNKNOWN_REFS,
     AnalysisRun,
@@ -132,6 +134,42 @@ async def test_no_targets_get_stage_overview(
     await run_analysis(llm, toolkit_with_profiles(), run_of(context), task="answer", checks="none", progress=Recorder())
 
     assert "미결정 8명" in llm.calls[0].user and "결제 API 개발" not in llm.calls[0].user
+
+
+async def test_stage_without_scores_says_so_before_the_model_fills_them(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    document = context_of(sample_applicants, sample_company, sample_posting)
+    assessment = context_of(sample_applicants, sample_company, sample_posting, stage_type=StageType.ASSESSMENT)
+    asked = []
+    # 한 사람의 서류를 묻는 질문에는 넣지 않는다. 관계없는 줄 하나에 작은 모델이 확인할 점을 빠뜨렸다
+    everyone = run_of(document, *(row.name for row in document.candidates))
+    for run in (run_of(document), everyone, run_of(assessment), run_of(document, "정유민")):
+        llm = FakeLlm(answer("E1"))
+        await run_analysis(llm, toolkit_with_profiles(), run, task="answer", checks="none", progress=Recorder())
+        asked.append(llm.calls[0].user)
+
+    assert [NO_SCORES in user for user in asked] == [True, True, False, False]
+
+
+async def test_comparison_before_selecting_cannot_end_with_find(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    llm = FakeLlm(answer("E1"))
+
+    await run_analysis(
+        llm,
+        toolkit_with_profiles(),
+        run_of(context, "정유민"),
+        task="answer",
+        checks="none",
+        progress=Recorder(),
+        keep_selection=True,
+    )
+
+    assert KEEP_SELECTION in llm.calls[0].user
+    assert "answer, clarify 중 하나의 도구" in llm.calls[0].system
 
 
 async def test_many_targets_get_one_line_summaries(
@@ -276,7 +314,7 @@ async def test_foreign_ref_is_rewritten(
         progress=Recorder(),
     )
 
-    assert FOREIGN_REFS in llm.calls[1].user
+    assert FOREIGN_REFS in llm.calls[1].user and "C1 정유민 항목의 E4는" in llm.calls[1].user
 
 
 async def test_common_item_can_cite_candidate_lines(

@@ -22,7 +22,7 @@ from hiremate_ai.agents.root.graph import (
     run_plan,
     stream_plan,
 )
-from hiremate_ai.agents.root.handlers import DECISION_REPLY
+from hiremate_ai.agents.root.handlers import DECISION_REPLY, NOT_INTERVIEW, SELECTION_KEPT
 from hiremate_ai.agents.root.review import ClaimJudgement, ClaimVerdict
 from hiremate_ai.agents.root.toolkit import RootToolkit, keyword_search, profile_toolkit
 from hiremate_ai.agents.root.types import (
@@ -72,6 +72,35 @@ def analysis_answer(candidate: str | None = "C1", *refs: str) -> ToolCall:
     return form_call("answer", conclusion="정리했어요.", items=[item])
 
 
+async def test_questions_outside_interview_stage_say_so_before_asking_for_people(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting, message="면접 질문 만들어줘")
+    llm = FakeLlm(form_call("questions", scope={"sources": ["selected"]}, checks="none"))
+
+    plan = await run_plan(llm, context)
+
+    assert (plan.intent, plan.message) == (Intent.CLARIFY, NOT_INTERVIEW)
+
+
+async def test_comparison_asked_with_selection_says_selection_is_kept(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(
+        sample_applicants, sample_company, sample_posting, message="둘을 비교하고 나은 사람을 선택에 넣어줘"
+    )
+    llm = FakeLlm(
+        form_call("answer", scope={"names": ["정유민", "김하늘"]}, select_after=True),
+        analysis_answer("C1", "E1"),
+        supported("I1", "M"),
+    )
+
+    plan = await run_plan(llm, context)
+
+    assert plan.intent is Intent.ANSWER and plan.targets == []
+    assert plan.message == f"정리했어요. {SELECTION_KEPT}"
+
+
 async def test_blocked_skips_model(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
@@ -108,7 +137,7 @@ async def test_repeated_invalid_plan_ends_with_validation_message(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
     context = context_of(sample_applicants, sample_company, sample_posting)
-    bad = form_call("answer", scope={"picks": ["C99"]})
+    bad = form_call("edit", action="ADD", scope={})
 
     plan = await run_plan(FakeLlm(bad, bad), context)
 
