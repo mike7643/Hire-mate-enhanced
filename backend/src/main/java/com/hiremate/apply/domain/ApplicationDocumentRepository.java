@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -34,4 +35,17 @@ public interface ApplicationDocumentRepository extends JpaRepository<Application
     @Query("select distinct d.applicationId from ApplicationDocument d, JobApplication a where a.id = d.applicationId"
             + " and a.recruitmentId = ?1 and a.companyId = ?2 and lower(d.text) like lower(concat('%', ?3, '%'))")
     List<UUID> searchText(UUID recruitmentId, UUID companyId, String keyword);
+
+    /** 서류에 출신 학교를 다닌 문맥으로 쓴 지원서. */
+    @Query("select distinct d.applicationId from ApplicationDocument d, JobApplication a where a.id = d.applicationId"
+            + " and a.recruitmentId = ?1 and a.companyId = ?2 and d.schoolMentioned = true")
+    List<UUID> findSchoolMentioners(UUID recruitmentId, UUID companyId);
+
+    /** 출신 학교 표시를 아직 채우지 못한 예전 서류. */
+    @Query("select d from ApplicationDocument d, JobApplication a where a.id = d.applicationId"
+            + " and a.recruitmentId = ?1 and a.companyId = ?2 and d.schoolMentioned is null")
+    List<ApplicationDocument> findSchoolUnchecked(UUID recruitmentId, UUID companyId);
+
+    @Query("select d from ApplicationDocument d where d.schoolMentioned is null")
+    List<ApplicationDocument> findSchoolUnchecked(Pageable pageable);
 }

@@ -1030,6 +1030,21 @@ class ScreeningTests extends IntegrationTest {
                 .extracting(JsonNode::asString).containsExactly(attended);
         assertThat(json(expect(hr.get(stage + "/candidates/" + attended), 200)).path("schoolCleared").asBoolean())
                 .isFalse();
+
+        // 표시가 생기기 전에 저장한 서류도 같은 목록을 내고, 표시를 채운 뒤에도 같다
+        jdbc.update("update application_documents set school_mentioned = null");
+        assertThat(json(expect(hr.get(stage + "/candidates"), 200)).path("schoolSuspects"))
+                .extracting(JsonNode::asString).containsExactly(attended);
+        int filled;
+        do {
+            filled = applications.fillSchoolMentions();
+        } while (filled > 0);
+        assertThat(jdbc.queryForObject("select count(*) from application_documents where school_mentioned is null",
+                Long.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from application_documents where school_mentioned",
+                Long.class)).isPositive();
+        assertThat(json(expect(hr.get(stage + "/candidates"), 200)).path("schoolSuspects"))
+                .extracting(JsonNode::asString).containsExactly(attended);
     }
 
     private Stage startDocumentStage(int applicants) throws Exception {

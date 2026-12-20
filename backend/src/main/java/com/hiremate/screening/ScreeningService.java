@@ -363,12 +363,11 @@ public class ScreeningService {
         if (!checksSchools(context)) {
             return Set.of();
         }
-        Map<UUID, List<ApplicantDocument>> documents = applications.documents(context.companyId(),
-                context.recruitmentId());
+        Set<UUID> mentioners = applications.schoolMentioners(context.companyId(), context.recruitmentId());
         return all.stream()
                 .filter(candidate -> !candidate.isSchoolCleared())
                 .map(StageCandidate::getApplicationId)
-                .filter(id -> !schoolMentions(documents.getOrDefault(id, List.of())).isEmpty())
+                .filter(mentioners::contains)
                 .collect(Collectors.toSet());
     }
 

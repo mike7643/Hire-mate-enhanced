@@ -187,31 +187,41 @@ public class JobApplication {
     }
 
     public List<String> shortfalls() {
-        return qualificationShortfalls.isEmpty() ? List.of() : List.of(qualificationShortfalls.split("\n"));
+        return lines(qualificationShortfalls);
     }
 
     public Map<String, CriterionMark> criterionMarks() {
+        return marks(criterionMarks);
+    }
+
+    public List<String> highTalents() {
+        return lines(highTalents);
+    }
+
+    public List<String> midTalents() {
+        return lines(midTalents);
+    }
+
+    /** 줄바꿈으로 이어 저장한 값을 나눈다. */
+    public static List<String> lines(String stored) {
+        return stored.isEmpty() ? List.of() : List.of(stored.split("\n"));
+    }
+
+    /** "Q-01=MET"처럼 한 줄에 하나씩 저장한 판정을 나눈다. */
+    public static Map<String, CriterionMark> marks(String stored) {
         Map<String, CriterionMark> marks = new LinkedHashMap<>();
-        Arrays.stream(criterionMarks.split("\n")).map(line -> line.split("=", 2)).filter(pair -> pair.length == 2)
+        Arrays.stream(stored.split("\n")).map(line -> line.split("=", 2)).filter(pair -> pair.length == 2)
                 .forEach(pair -> marks.put(pair[0], CriterionMark.valueOf(pair[1])));
         return marks;
     }
 
-    public List<String> highTalents() {
-        return highTalents.isEmpty() ? List.of() : List.of(highTalents.split("\n"));
-    }
-
-    public List<String> midTalents() {
-        return midTalents.isEmpty() ? List.of() : List.of(midTalents.split("\n"));
-    }
-
     /** 인재상 판정 결과. 판정할 때마다 통째로 바꾼다. */
     public void recordTalents(List<String> high, List<String> mid) {
-        this.highTalents = lines(high);
-        this.midTalents = lines(mid);
+        this.highTalents = joined(high);
+        this.midTalents = joined(mid);
     }
 
-    private static String lines(List<String> titles) {
+    private static String joined(List<String> titles) {
         return titles.stream().map(String::strip).filter(text -> !text.isEmpty()).collect(Collectors.joining("\n"));
     }
 

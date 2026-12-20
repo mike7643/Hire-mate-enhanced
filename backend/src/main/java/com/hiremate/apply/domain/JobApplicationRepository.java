@@ -23,6 +23,12 @@ public interface JobApplicationRepository extends JpaRepository<JobApplication, 
 
     List<JobApplication> findByRecruitmentIdAndCompanyId(UUID recruitmentId, UUID companyId);
 
+    @Query("select new com.hiremate.apply.domain.ApplicantSummary(a.id, a.recruitmentId, a.applicationNo, a.name,"
+            + " a.email, a.careerYears, a.lastCompany, a.qualificationShortfalls, a.analysisStatus, a.submittedAt,"
+            + " a.criterionMarks, a.highTalents, a.midTalents)"
+            + " from JobApplication a where a.recruitmentId = ?1 and a.companyId = ?2")
+    List<ApplicantSummary> findSummaries(UUID recruitmentId, UUID companyId);
+
     List<JobApplication> findByIdInAndCompanyId(List<UUID> ids, UUID companyId);
 
     long countByRecruitmentIdAndCompanyId(UUID recruitmentId, UUID companyId);
