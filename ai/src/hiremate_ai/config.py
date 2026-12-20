@@ -139,8 +139,10 @@ class Settings(BaseSettings):
     worker_job_stream: str = "hiremate:jobs"
     worker_result_stream: str = "hiremate:job-results"
     worker_group: str = "ai-worker"
-    # 동시에 처리하는 작업 수. 요청을 하나씩 처리하는 로컬 모델(llama.cpp -np 1)은 1, vLLM은 모델 용량에 맞춘다
-    worker_concurrency: int = 1
+    # 동시에 처리하는 작업 수. 비워 두면(0) 프로필에 맞춘다: 요청을 하나씩 처리하는 로컬 모델(local)과 서버 용량을
+    # 모르는 custom은 1, 요청을 동시에 받는 openai는 4. vLLM처럼 동시에 받는 custom 서버는 모델 용량에 맞춰 적는다.
+    # 1이면 지원서 수백 건의 분석이 한 줄로 서서 오래 걸린다
+    worker_concurrency: int = Field(default=0, ge=0)
     # 작업 하나를 처리하는 시도 횟수. 모두 실패하면 FAILED 결과를 보내고 담당자가 다시 요청한다
     worker_attempts: int = 2
     # 작업을 가진 워커가 이 시간 동안 소식이 없으면(멈췄으면) 다른 워커가 가져간다. 처리 중에는 주기적으로 알린다
@@ -189,6 +191,8 @@ class Settings(BaseSettings):
             self.llm_reasoning_effort = "none"
             self.llm_structured_output = "function_calling"
             self.poster_local_release_ollama = False
+        if self.worker_concurrency == 0:
+            self.worker_concurrency = 4 if self.llm_profile == "openai" else 1
         return self
 
     @field_validator("llm_temperature", mode="before")
