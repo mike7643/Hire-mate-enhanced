@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ApplicantIcon } from '@/components/ApplicantIcon'
-import { careerYearsLabel, type CandidateRow } from '@/features/screening/api'
+import { analysisFailed, careerYearsLabel, type CandidateRow } from '@/features/screening/api'
 import { cn } from '@/lib/utils'
 
 /**
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
  * 이름 앞에 지원자 아이콘을 둔다. 이름은 네 글자까지 잘리지 않게 글자를 조금 줄이고, 오른쪽 위 버튼 자리만 비운다.
  * 합격은 초록, 불합격은 빨강 배경이고, AI가 고른 지원자는 보라 테두리다.
  * 서류 전형에서 필수 조건을 못 채운 지원자(선 아래)는 회색이다. 카드를 누르면 지원자 카드가 열리고,
+ * 분석에 실패한 미결정 지원자는 빨간 테두리와 '분석 실패' 글자로 알린다. 담당자가 보지 못한 채 확정되지 않게 한다.
  * 넣기 · 빼기 · ↑는 오른쪽 위 버튼으로 한다. 평가 전형은 경력 옆에 평가 점수(외부 평가 결과)를 붙인다.
  */
 export function CandidateTile({
@@ -34,6 +35,7 @@ export function CandidateTile({
 }) {
   const gray = documentStage && !row.aboveLine && !suspect
   const missing = documentStage ? row.missingRequired.length : 0
+  const failed = analysisFailed(row)
   return (
     // 카드 어디를 눌러도 지원자 카드가 열린다. 키보드는 이름 버튼으로 연다
     <div
@@ -49,6 +51,7 @@ export function CandidateTile({
         row.decision === 'FAIL' && 'border-fail-foreground/30 bg-fail',
         gray && row.decision === 'PENDING' && 'border-dashed bg-muted/50',
         suspect && row.decision === 'PENDING' && 'border-amber-200 bg-amber-50',
+        failed && 'border-solid border-destructive',
         row.aiSelected && 'border-ai shadow-[0_3px_10px_-4px_var(--ai)] ring-1 ring-ai/30',
         active && !row.aiSelected && 'border-foreground/40',
       )}
@@ -68,7 +71,11 @@ export function CandidateTile({
         <span className="truncate">{row.name}</span>
       </button>
       <span className={cn('truncate text-xs text-muted-foreground', gray && 'opacity-80')}>
-        {careerYearsLabel(row)}
+        {failed ? (
+          <span className="font-semibold text-destructive">분석 실패</span>
+        ) : (
+          careerYearsLabel(row)
+        )}
         {scoreStage && (
           <span className="ml-1 font-semibold text-foreground tabular-nums">
             {row.score !== null ? Number(row.score) : '결과 없음'}

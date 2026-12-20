@@ -147,6 +147,8 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY_REQUESTS: '요청이 너무 많아요. 1분쯤 뒤에 다시 시도해 주세요.',
   ANALYSIS_NOT_FAILED: '이미 분석 중이거나 분석이 끝난 지원자예요.',
   NOTICES_NOT_SENT: '합격·불합격 안내를 모두 먼저 보내 주세요.',
+  ANALYSIS_INCOMPLETE:
+    '분석이 끝나지 않은 미결정 지원자가 있어요. 빨간 테두리 카드를 열어 다시 분석하거나 직접 결정한 뒤 확정해 주세요.',
   REPORT_DOCUMENT_ONLY:
     '비교 · 전형 결과 리포트는 서류 전형에서만 만들어요. 전형 흐름은 채용 최종 리포트에서 볼 수 있어요.',
 }

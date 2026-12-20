@@ -79,6 +79,24 @@ class ScreeningTests extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("분석에 실패한 미결정 지원자가 있으면 서류 전형을 확정하지 못하고, 담당자가 결정하면 확정한다")
+    void confirmWaitsForFailedAnalysis() throws Exception {
+        Stage stage = startDocumentStage(2);
+        UUID failed = UUID.fromString(stage.ids().get(0));
+        applications.markAnalysisFailed(failed);
+
+        JsonNode blocked = json(expect(stage.hr().post(stage.path() + "/confirm", null), 409));
+        assertThat(blocked.path("code").asString()).isEqualTo("ANALYSIS_INCOMPLETE");
+        assertThat(json(expect(stage.hr().get(stage.path()), 200)).path("status").asString()).isEqualTo("ACTIVE");
+
+        expect(stage.hr().post(stage.path() + "/candidates/" + failed + "/promote", null), 204);
+        expect(stage.hr().post(stage.tabPath() + "/selection/add", Map.of("applicationIds", List.of(failed))), 204);
+        expect(stage.hr().post(stage.path() + "/decisions",
+                Map.of("applicationIds", List.of(failed), "decision", "FAIL")), 204);
+        expect(stage.hr().post(stage.path() + "/confirm", null), 200);
+    }
+
+    @Test
     @DisplayName("비중이 생기기 전에 게시한 공고는 필수 자격요건, 충족 개수에 상인 인재상 개수를 더한 값, 이름 순으로 세운다")
     void documentStageSortsByCountThenName() throws Exception {
         Stage stage = startDocumentStage(5);

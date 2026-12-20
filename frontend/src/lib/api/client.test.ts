@@ -9,6 +9,10 @@ describe('errorMessage', () => {
     expect(message).toContain('관리자')
   })
 
+  it('분석이 끝나지 않아 확정하지 못하면 할 일을 알려 준다', () => {
+    expect(errorMessage(new ApiError(409, 'ANALYSIS_INCOMPLETE', ''))).toContain('다시 분석')
+  })
+
   it('접수 기간이 아닌 공고에 지원하면 그 이유를 알려 준다', () => {
     expect(errorMessage(new ApiError(409, 'POSTING_NOT_OPEN', ''))).toContain('접수 기간')
   })
