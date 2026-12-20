@@ -69,7 +69,11 @@ SUPPORT_SYSTEM = (
     """너는 채용 담당자에게 보여 줄 공고 줄과 그 줄에 붙은 NCS 원문 출처가 맞는지 확인한다.
 항목마다 원문 문장이 공고 줄의 업무 내용을 직접 받쳐 주면 supports, 업무가 다르거나 일부 낱말만 겹치거나
 줄의 핵심을 설명하지 못하면 unrelated로 판정한다.
-원문이 다른 직무 분야의 문장이어도 같은 업무를 설명하면 supports다.
+job은 공고의 직무이고, ncs는 원문이 나온 NCS 분야와 능력단위다.
+원문만 보면 같은 업무 같아도 ncs를 보고 무엇을, 누구를 위해 하는 일인지 확인한다.
+하는 일의 대상이 공고 줄과 다르면 낱말이 같아도 unrelated다.
+  예: 공고 줄 '사내 게시판 관리', 원문 '게시판을 만들고 관리 한다'(음악 › 팬 관리) → unrelated
+분야가 달라도 대상과 하는 일이 같으면 supports다.
 기술이나 지식 이름만 있는 원문은 그 업무를 수행한다는 줄의 근거가 아니므로 unrelated다.
 모든 항목에 판정을 하나씩 남긴다.
 """
@@ -157,13 +161,19 @@ def cite_lines(
     return cited
 
 
-async def keep_supported(llm: LlmClient, cited: list[Cited], sources: NcsSources) -> tuple[list[Cited], str | None]:
-    """원문이 받쳐 준다고 판정한 출처만 남긴다. 뺀 출처가 있으면 알리고, 판정에 실패하면 모두 뺀다."""
+async def keep_supported(
+    llm: LlmClient, cited: list[Cited], sources: NcsSources, job: str
+) -> tuple[list[Cited], str | None]:
+    """원문이 받쳐 준다고 판정한 출처만 남긴다. 뺀 출처가 있으면 알리고, 판정에 실패하면 모두 뺀다.
+
+    원문만 보면 다른 산업의 비슷한 업무도 맞아 보여, 공고 직무(job)와 원문이 나온 NCS 분야를 함께 준다.
+    """
     if not cited:
         return [], None
     payload = [
-        {"index": index, "line": entry.line, "source": sources.items[entry.source][1]}
+        {"index": index, "line": entry.line, "job": job, "ncs": _path(task), "source": sentence}
         for index, entry in enumerate(cited)
+        for task, sentence in [sources.items[entry.source]]
     ]
     try:
         review = await llm.structured(
@@ -222,7 +232,8 @@ async def with_sources(
     """
     if sources is None:
         return ("\n".join([reply, search_notice]) if use == "REQUESTED" and search_notice else reply), []
-    kept, notice = await keep_supported(llm, cite_lines(citations, content, changed, sources, clean), sources)
+    cited = cite_lines(citations, content, changed, sources, clean)
+    kept, notice = await keep_supported(llm, cited, sources, content.job_category or content.title)
     if use == "REQUESTED" and not kept and notice != NCS_REVIEW_FAILED:
         notice = NCS_NOT_FOUND
     return ("\n".join([reply, notice]) if notice else reply), ncs_sources(kept, sources)
