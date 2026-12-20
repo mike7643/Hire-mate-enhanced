@@ -107,7 +107,12 @@ async def test_requested_ncs_cites_existing_sentences() -> None:
             assert source.line in getattr(result.suggestion.content, source.field), source
             assert getattr(result.suggestion.content, source.field)[source.number - 1] == source.line, source
             exists = await session.scalar(
-                text("SELECT count(*) FROM ai.ncs_tasks WHERE unit_code = :unit AND :sentence = ANY(sentences)"),
+                # 전체 직무 자료(ncs_reference_chunks)가 있으면 거기서 찾고, 없으면 ncs_tasks에서 찾는다
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM ai.ncs_reference_chunks"
+                    " WHERE unit_code = :unit AND :sentence = ANY(sentences))"
+                    " OR EXISTS (SELECT 1 FROM ai.ncs_tasks WHERE unit_code = :unit AND :sentence = ANY(sentences))"
+                ),
                 {"unit": source.unit_code, "sentence": source.sentence},
             )
             assert exists, source

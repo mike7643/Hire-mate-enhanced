@@ -68,9 +68,14 @@ NCS_ANSWER_RULES = """- 담당자가 NCS를 묻거나 참고해 달라고 하면
   실질적으로 도움이 될 때도 참고할 수 있지만 모든 요청에 검색하지 않는다. NCS는 일반 직무 참고자료이며
   지원자가 그 일을 했다는 근거가 아니다. 지원자 경험은 그 사람의 근거를 따로 인용한다.
 - NCS 자료를 찾지 못하거나 검색할 수 없으면 그 사실을 알리고 NCS 내용을 추측해 쓰지 않는다."""
+NCS_TASKS_RULE = (
+    "\n- 요청한 직무의 업무, 지식, 기술, 자격 등 확인할 내용을 tasks에 1개에서 3개 쓴다. "
+    "없는 사실이나 수치는 추가하지 않는다."
+)
 NCS_QUERY_SYSTEM = (
-    """요청에 맞는 NCS 직무 자료를 찾을 검색어와 능력단위를 고른다.
-- 요청한 직무의 업무, 지식, 기술, 자격 등 확인할 내용을 tasks에 1개에서 3개 쓴다. 없는 사실이나 수치는 추가하지 않는다.
+    """요청에 맞는 NCS 직무 자료를 찾을 검색어와 능력단위를 고른다."""
+    + NCS_TASKS_RULE
+    + """
 - units에는 목록에서 그 직무와 업무를 직접 다루는 능력단위 코드만 최대 5개 고른다.
 - 낱말만 같고 직무나 산업이 다른 단위는 고르지 않는다. 관련 단위가 없으면 빈 목록으로 둔다.
 """
@@ -364,7 +369,14 @@ def _tools(llm: LlmClient, toolkit: RootToolkit, progress: Progress, *, include_
         progress.status("NCS 직무 자료를 찾고 있어요")
         with reserve_model_calls(KEEP_CALLS):
             sources, miss = await find_sources(
-                llm, toolkit.ncs, query, "", agent="root", system=NCS_QUERY_SYSTEM, strict_units=True
+                llm,
+                toolkit.ncs,
+                query,
+                "",
+                agent="root",
+                system=NCS_QUERY_SYSTEM,
+                tasks_rule=NCS_TASKS_RULE,
+                strict_units=True,
             )
         if miss == "UNAVAILABLE":
             return "NCS 검색에 문제가 있어 참고자료를 확인하지 못했어요."
