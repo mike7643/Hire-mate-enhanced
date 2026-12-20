@@ -1731,10 +1731,15 @@ async def write(state: State) -> dict[str, Any]:
 
 
 def _ncs_gaps(state: State) -> list[Gap]:
-    """찾은 NCS 묶음마다 개념 빈틈 하나 (검색 순서, 요청한 질문 수까지). 이미 물은 묶음은 다음 묶음에 자리를 준다."""
+    """찾은 NCS 묶음마다 개념 빈틈 하나 (검색 순서, 요청한 질문 수까지). 이미 물은 묶음은 다음 묶음에 자리를 준다.
+
+    지식, 기술, 태도 묶음은 업무 이름이 없어 능력단위 이름을 주제로 쓴다.
+    """
     reasons = [question.reason for question in state["interview"].questions if question.reason]
     gaps = [
-        Gap("", CONCEPT, task.task_name, "NCS 직무 업무의 원리 · 판단 확인", mode=CONCEPT, ncs=numbers)
+        Gap(
+            "", CONCEPT, task.task_name or task.unit_name, "NCS 직무 업무의 원리 · 판단 확인", mode=CONCEPT, ncs=numbers
+        )
         for task, numbers in tasks_of(state["ncs"])
         if not asked_task(task, reasons)
     ]
@@ -1760,10 +1765,10 @@ def _ncs_problem(gap: Gap, item: _DraftQuestion) -> str | None:
 
 
 async def _check_ncs(state: State, result: dict[str, Any]) -> dict[str, Any]:
-    """이번에 통과한 NCS 질문을 모델 한 번으로 판정한다.
+    """이번에 통과한 NCS 질문을 하나씩 판정한다.
 
-    받쳐 주면 인용을 남기고, 무관하거나 판정이 빠지면 질문만 두고 인용은 뺀다. 지원자가 그 일을 했다고 전제했으면
-    질문을 빼고 다시 쓰게 한다. 판정에 실패하면 경험 전제를 확인하지 못했으므로 이번 NCS 질문을 모두 빼고 다시 쓰게 한다
+    받쳐 주면 인용을 남기고, 무관하면 질문만 두고 인용은 뺀다. 지원자가 그 일을 했다고 전제했으면 질문을 빼고
+    다시 쓰게 한다. 판정하지 못한 질문도 경험 전제를 확인하지 못했으므로 빼고 다시 쓰게 한다
     (다시 써도 안 되면 기본 질문으로 채운다).
     """
     new: dict[str, str] = result.pop("ncs_new", {})
@@ -1774,18 +1779,12 @@ async def _check_ncs(state: State, result: dict[str, Any]) -> dict[str, Any]:
     sources = state["ncs"]
     verdicts = await check_cited(state["llm"], [(result["kept"][key], sources.items[new[key]][1]) for key in ids])
     kept, purposes, errors = dict(result["kept"]), dict(result["purposes"]), list(result["errors"])
-    if verdicts is None:
-        for key in ids:
+    for key, verdict in zip(ids, verdicts, strict=True):
+        if verdict is None:
             kept.pop(key, None)
             purposes.pop(key, None)
             errors.append(f"{key}: NCS 출처 판정을 마치지 못해 다시 쓴다")
-        return {**result, "kept": kept, "purposes": purposes, "errors": errors, "ncs_cited": cited}
-    by_index = {verdict.index: verdict for verdict in verdicts}
-    for index, key in enumerate(ids):
-        verdict = by_index.get(index)
-        if verdict is None:
-            continue
-        if verdict.assumes_experience:
+        elif verdict.assumes_experience:
             kept.pop(key, None)
             purposes.pop(key, None)
             errors.append(f"{key}: 지원자가 그 일을 했다고 전제하지 않고 원리 · 판단을 묻는다")
@@ -2480,17 +2479,24 @@ def _grounding_problem(text: str, evidence: list[str]) -> str | None:
 
 
 def _checked(
-    text: str, kind: str, others: list[str], evidence: list[str] | None = None
+    text: str, kind: str, others: list[str], evidence: list[str] | None = None, *, same_experience: bool = True
 ) -> tuple[str | None, str | None]:
     """검사하고, 걸리면 잘라서 한 번 더 본다. 반환: (쓸 질문 또는 None, 걸린 이유 또는 None).
 
     evidence: 확인 필요 · 본인 역할 확인 빈틈의 근거 문장. 주면 질문이 그 문장과 이어지는지도 본다.
+    same_experience: 낱말이 겹치면 같은 경험을 묻는 것으로 볼지. NCS 질문은 경험을 묻지 않고,
+    '구현하기'와 '설계하기'처럼 이름이 비슷한 다른 업무일 수 있어 문장이 비슷한지만 본다.
     """
 
     def problem_of(candidate: str) -> str | None:
         found = _problem(candidate, others) or _style_problem(candidate, kind)
         # 이전 면접 질문을 이어서 묻는 FOLLOW_UP 은 원래 같은 경험을 묻는 자리라 보지 않는다
-        if found is None and kind != FOLLOW_UP and any(_same_topic(candidate, other) for other in others):
+        if (
+            found is None
+            and same_experience
+            and kind != FOLLOW_UP
+            and any(_same_topic(candidate, other) for other in others)
+        ):
             found = "다른 질문과 같은 경험을 다시 물음 (서류의 다른 경험을)"
         if found is None and evidence:
             found = _grounding_problem(candidate, evidence)
@@ -2853,6 +2859,7 @@ def _validate(
             gap.mode or kinds[gap_id],
             _gap_others(state, gap, kept, item.purpose, purposes),
             evidence,
+            same_experience=not gap.ncs,
         )
         if (
             text is not None
@@ -2874,6 +2881,8 @@ def _validate(
                 text, problem = None, "이미 확인된 부분 대신 target의 남은 확인 사항을 물어야 함"
         if text is not None and item.purpose.strip():
             for prior in state["gaps"]:
+                if gap.ncs and prior.ncs:
+                    continue  # 서로 다른 업무다. 모델이 확인 목적을 같은 말로 적어도 질문은 다르다.
                 prior_purpose = purposes.get(prior.gap_id, "")
                 shared = set(_words(gap.topic)) & set(_words(prior.topic)) - _QUESTION_WORDS
                 duplicate = (
@@ -3099,6 +3108,9 @@ def route_after_write(state: State) -> str:
     )
     # 질문이 부족할 때만 최대 4회 호출한다. 표현 실패만으로 원래 목표를 폐기하지 않는다.
     retry_limit = MAX_RETRY + 2 if repairable else MAX_RETRY
+    if any(gap.ncs and gap.gap_id not in state["kept"] for gap in state["gaps"]):
+        # 고쳐 쓴 NCS 질문이 다른 이유로 또 걸리면 출처 없는 기본 질문이 되므로 한 번 더 쓰게 한다.
+        retry_limit = max(retry_limit, MAX_RETRY + 1)
     return "retry" if state["retry"] < retry_limit else "finalize"
 
 
@@ -3452,7 +3464,12 @@ def finalize(state: State) -> dict[str, Any]:
                     if text is None:
                         continue  # 검증된 구체적 소재가 없으면 포괄적 기본 질문으로 채우지 않는다.
                 # 모델이 실패해도 템플릿이 내부 판단·중복·금지 내용을 우회하지 않게 같은 검사를 거친다.
-                text, _ = _checked(text or _template(gap), fallback_kind, _gap_others(state, gap, accepted))
+                text, _ = _checked(
+                    text or _template(gap),
+                    fallback_kind,
+                    _gap_others(state, gap, accepted),
+                    same_experience=not gap.ncs,
+                )
             elif text is None:
                 text = _template(gap)
             if text:
@@ -3494,6 +3511,7 @@ def finalize(state: State) -> dict[str, Any]:
             reasons[text] = _gap_reason(state, state["spare"][0], text)
             roles[text] = state["spare"][0].interviewer_role
         limit = MAX_QUESTIONS if state.get("balanced") else _additional_count(state)
+    ncs_texts = {state["kept"][gap.gap_id] for gap in state["gaps"] if gap.ncs and gap.gap_id in state["kept"]}
     result: list[str] = []
     for text in questions:
         if state.get("balanced"):
@@ -3503,7 +3521,8 @@ def finalize(state: State) -> dict[str, Any]:
         if not text or any(_similar(text, other) for other in others + result):
             continue
         # 같은 서류 경험을 다시 묻는 질문은 뺀다 (예: 자동 생성으로 이미 물은 경험을 AI Chat 요청이 템플릿으로 또 물음)
-        if text != follow_up and any(_same_topic(text, other) for other in others + result):
+        # NCS 질문은 경험을 묻지 않으므로 위에서 문장이 비슷한지만 본다
+        if text != follow_up and text not in ncs_texts and any(_same_topic(text, other) for other in others + result):
             continue
         result.append(text)
     result = result[:limit]

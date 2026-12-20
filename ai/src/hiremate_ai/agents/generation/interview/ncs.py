@@ -3,11 +3,12 @@
 1. 검색: 요청이나 Root가 정리한 확인할 점을 NCS식 업무 문장으로 바꿔 직무 자료 묶음을 찾는다(번호 N1부터).
    같은 요청을 여러 지원자에게 하면 검색어와 결과를 잠깐 기억해 다시 쓴다.
 2. 질문 쓰기: 찾은 묶음마다 개념 빈틈 하나를 두고, 모델은 그 빈틈의 질문에 인용한 번호를 적는다(agent.py).
-3. 판정: 인용한 질문마다 원문이 질문을 받쳐 주는지, 지원자가 그 일을 했다고 전제했는지를 모델 한 번으로 본다.
+3. 판정: 인용한 질문마다 원문이 질문을 받쳐 주는지, 지원자가 그 일을 했다고 전제했는지를 질문마다 따로 본다.
 
 NCS 문장은 직무의 일반적인 업무이지 이 지원자가 한 일이 아니다. 출처는 질문의 생성 근거에만 남긴다.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -59,7 +60,7 @@ CHECK_SYSTEM = (
 
 NCS_RULES = (
     "ncs_rules: ncs 블록이 붙은 빈틈은 그 NCS 직무 문장의 원리와 판단 기준을 묻는 CONCEPT 질문으로 쓴다. "
-    "source_id에는 그 빈틈의 ncs 블록에 있는 번호(N1 등) 하나를 그대로 적는다. "
+    "source_id에는 그 빈틈의 ncs 블록에서 인용한 문장 앞 대괄호의 번호를 그대로 적는다. 번호는 빈틈마다 다르다. "
     "질문 문장에는 번호와 'NCS'라는 말을 쓰지 않는다. "
     "NCS 문장은 직무의 일반적인 업무이지 이 지원자가 한 일이 아니므로, 지원자가 그 일을 했다고 전제하지 않는다. "
     "문장을 그대로 읽지 말고 실제 업무를 묻는 말로 풀어 쓰며, 자료에 없는 수치나 도구 이름을 만들지 않는다."
@@ -73,7 +74,7 @@ class NcsVerdict(BaseModel):
 
 
 class NcsCheck(BaseModel):
-    """항목마다 하나의 판정. 판정이 빠진 항목은 출처에서 뺀다."""
+    """항목마다 하나의 판정."""
 
     verdicts: list[NcsVerdict]
 
@@ -155,11 +156,16 @@ def ncs_block(sources: NcsSources, numbers: list[str]) -> str:
     )
 
 
-async def check_cited(llm: LlmClient, items: list[tuple[str, str]]) -> list[NcsVerdict] | None:
-    """(질문, 인용한 원문) 목록의 판정. 실패하면 None이다."""
-    payload = [
-        {"index": index, "question": question, "source": source} for index, (question, source) in enumerate(items)
-    ]
+async def check_cited(llm: LlmClient, items: list[tuple[str, str]]) -> list[NcsVerdict | None]:
+    """(질문, 인용한 원문) 목록의 판정을 같은 순서로 돌려준다. 판정하지 못한 항목은 None이다.
+
+    여러 질문을 함께 물으면 옆 질문에 따라 판정이 흔들려 하나씩 묻는다.
+    """
+    return list(await asyncio.gather(*(_check_one(llm, question, source) for question, source in items)))
+
+
+async def _check_one(llm: LlmClient, question: str, source: str) -> NcsVerdict | None:
+    payload = [{"index": 0, "question": question, "source": source}]
     try:
         review = await llm.structured(
             NcsCheck,
@@ -170,7 +176,7 @@ async def check_cited(llm: LlmClient, items: list[tuple[str, str]]) -> list[NcsV
     except Exception as error:
         logger.warning("면접 질문 NCS 출처 판정 실패: %s", type(error).__name__)
         return None
-    return review.verdicts
+    return next(iter(review.verdicts), None)
 
 
 def ncs_reason(task: NcsTask, sentence: str) -> str:
