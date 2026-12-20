@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from hiremate_ai.agents.analysis.application.router import get_store
 from hiremate_ai.agents.analysis.application.types import ApplicationReview
 from hiremate_ai.agents.generation.interview import ncs as interview_ncs
+from hiremate_ai.agents.generation.interview import topic_focus
 from hiremate_ai.agents.generation.interview.agent import QuestionDraft, _DraftQuestion
 from hiremate_ai.agents.generation.interview.ncs import NcsCheck, NcsVerdict
 from hiremate_ai.contract import ApplicantDetail, CandidateAnalysis, Finding, InterviewView, PostingContent
@@ -145,7 +146,26 @@ async def test_requested_without_match_marks_none(
     )
 
     assert response.status_code == 200
-    assert response.json() and not any(item.get("ncsCited") for item in response.json())
+    # backend는 NCS를 참고한 요청의 답에서 ncsCited가 빠지면 읽지 못한다
+    assert response.json() and all(item["ncsCited"] is False for item in response.json())
+
+
+async def test_request_without_topic_searches_posting_duties(
+    sample_applicants: dict[str, ApplicantDetail], sample_posting: PostingContent
+) -> None:
+    """'NCS 참고해서 이도윤 면접 질문 만들어줘'만으로 찾으면 이름과 '면접'에 맞는 엉뚱한 직무가 나온다."""
+    interview = InterviewView(application_id=uuid4(), schedule=None, questions=[], previous=[])
+    plain, topic = FakeNcs(found=[]), FakeNcs(found=[])
+    request = "NCS 참고해서 이도윤 면접 질문 만들어줘"
+    applicant = sample_applicants["이도윤"]
+
+    await post(body(applicant, sample_posting, interview, ncs="REQUESTED", focus=request), plain)
+    await post(
+        body(applicant, sample_posting, interview, ncs="REQUESTED", focus=topic_focus("배치 처리", request)), topic
+    )
+
+    assert sample_posting.duties[0] in plain.searches[0][0] and "이도윤" not in plain.searches[0][0]
+    assert topic.searches[0][0] == "배치 처리"
 
 
 async def test_null_ncs_is_skip(sample_applicants: dict[str, ApplicantDetail], sample_posting: PostingContent) -> None:
