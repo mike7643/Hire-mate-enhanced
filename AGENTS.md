@@ -81,6 +81,9 @@ src/main/java/com/hiremate/
   한 계층의 클래스만 보는 테스트는 그 하위 패키지(`ai/infra/AiServerClientTests`)에 둔다. 여러 모듈 테스트가 같이 쓰는
   도구(`IntegrationTest`, `TestApi`, `TestFixtures`)와 앱 전체 테스트(`ModularityTests`)는 최상위 `com.hiremate`에 둔다.
 - DB나 Redis가 필요한 테스트는 `TestcontainersConfiguration`을 `@Import`한다.
+- 회원가입은 새 기업과 그 기업의 첫 HR을 만든다. 같은 기업의 HR 담당자는 HR이 기업 설정에서 만든다
+  (`auth/application/HrAccountService`, `/api/companies/me/hr-members`, 면접관 계정과 같은 방식). 담당자 계정은 그 기업의
+  HR 권한을 모두 가진다. 다른 기업에 들어가는 경로를 만들지 않는다.
 - `auth/config/SecurityConfig`는 인증 작업이 아니면 고치지 않는다. 업무 경로는 HR 역할에만 연다. 면접관 계정은
   `/api/interviewer/**`, 배정된 지원자의 지원 자료 읽기 경로(`INTERVIEWER_READS`)와 배정된 전형의 자기 Chat 탭
   경로(`INTERVIEWER_TABS`)만 쓴다(`InterviewerAccess`). 면접관 Chat은 배정된 지원자만 보고 선택 지원자를 바꾸지 않는다.
