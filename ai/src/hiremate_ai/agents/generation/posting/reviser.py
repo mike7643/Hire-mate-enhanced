@@ -836,6 +836,12 @@ def _headcount(text: str | None) -> int | None:
 _BULLET = re.compile(r"^(?:[-*•·▪●]|\d+[.)])\s+")
 
 
+# 모델이 공고 글에 옮겨 적은 NCS 문장 번호 (예: "(NCS S4, S15)", "[S4]"). "객체 저장소(S3)" 같은 기술 이름은 남긴다
+_NCS_MARK = re.compile(
+    r"\s*(?:\(\s*NCS\s*S\d+(?:[\s,/]+(?:NCS\s*)?S\d+)*\s*\)|\[\s*(?:NCS\s*)?S\d+(?:[\s,/]+(?:NCS\s*)?S\d+)*\s*\])"
+)
+
+
 def _clean(value: str | list[str]) -> str | list[str]:
     if isinstance(value, str):
         return _tidy(value)
@@ -848,8 +854,8 @@ def _clean_item(item: str) -> str:
 
 
 def _tidy(text: str) -> str:
-    """뜻이 바뀌지 않는 띄어쓰기만 고친다."""
-    return _PARTICLE_SPACE.sub("", _NUMBER_SPACE.sub(r"\1\2", text)).strip()
+    """NCS 문장 번호를 떼고, 뜻이 바뀌지 않는 띄어쓰기만 고친다."""
+    return _PARTICLE_SPACE.sub("", _NUMBER_SPACE.sub(r"\1\2", _NCS_MARK.sub("", text))).strip()
 
 
 def _result(before: PostingContent, draft: _Draft, edit: _Edit, locked: bool) -> RevisionResult:

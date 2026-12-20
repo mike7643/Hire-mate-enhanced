@@ -160,14 +160,14 @@ def cited(number: int = 1) -> Cited:
 async def test_keep_supported_without_citations_skips_model() -> None:
     llm = FakeLlm()
 
-    assert await keep_supported(llm, [], sources()) == ([], None)
+    assert await keep_supported(llm, [], sources(), "백엔드 개발") == ([], None)
     assert llm.calls == []
 
 
 async def test_keep_supported_keeps_supported() -> None:
     review = SupportReview(verdicts=[SupportVerdict(index=0, verdict="supports")])
 
-    assert await keep_supported(FakeLlm(review), [cited()], sources()) == ([cited()], None)
+    assert await keep_supported(FakeLlm(review), [cited()], sources(), "백엔드 개발") == ([cited()], None)
 
 
 async def test_keep_supported_drops_unrelated_with_notice() -> None:
@@ -175,14 +175,14 @@ async def test_keep_supported_drops_unrelated_with_notice() -> None:
         verdicts=[SupportVerdict(index=0, verdict="supports"), SupportVerdict(index=1, verdict="unrelated")]
     )
 
-    kept, notice = await keep_supported(FakeLlm(review), [cited(1), cited(2)], sources())
+    kept, notice = await keep_supported(FakeLlm(review), [cited(1), cited(2)], sources(), "백엔드 개발")
 
     assert kept == [cited(1)]
     assert notice == NCS_SOURCES_DROPPED
 
 
 async def test_keep_supported_drops_unjudged() -> None:
-    kept, notice = await keep_supported(FakeLlm(SupportReview(verdicts=[])), [cited()], sources())
+    kept, notice = await keep_supported(FakeLlm(SupportReview(verdicts=[])), [cited()], sources(), "백엔드 개발")
 
     assert (kept, notice) == ([], NCS_SOURCES_DROPPED)
 
@@ -190,16 +190,26 @@ async def test_keep_supported_drops_unjudged() -> None:
 async def test_keep_supported_failure_drops_all() -> None:
     llm = FakeLlm(Malformed())
 
-    assert await keep_supported(llm, [cited()], sources()) == ([], NCS_REVIEW_FAILED)
+    assert await keep_supported(llm, [cited()], sources(), "백엔드 개발") == ([], NCS_REVIEW_FAILED)
 
 
 async def test_keep_supported_shows_line_and_source_to_model() -> None:
     llm = FakeLlm(SupportReview(verdicts=[]))
 
-    await keep_supported(llm, [cited()], sources())
+    await keep_supported(llm, [cited()], sources(), "백엔드 개발")
 
     assert "1번 업무" in llm.calls[0].user
     assert "서버 프로그램을 구현 한다" in llm.calls[0].user
+
+
+async def test_keep_supported_shows_job_and_ncs_field_to_model() -> None:
+    """원문만 보면 게임 커뮤니티 운영이 사내 동호회 운영과 같아 보여, 공고 직무와 원문의 분야를 함께 준다."""
+    llm = FakeLlm(SupportReview(verdicts=[]))
+
+    await keep_supported(llm, [cited()], sources(), "백엔드 개발")
+
+    assert '"job": "백엔드 개발"' in llm.calls[0].user
+    assert '"ncs": "응용SW엔지니어링 › 서버프로그램 구현 › 서버 프로그램 구현하기"' in llm.calls[0].user
 
 
 def test_ncs_sources_keep_first_source_per_line() -> None:

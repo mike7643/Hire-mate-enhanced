@@ -1146,6 +1146,35 @@ async def test_requested_call_order_and_reply() -> None:
     assert "NCS" not in result.suggestion.content.model_dump_json()
 
 
+async def test_support_check_gets_posting_job() -> None:
+    llm = FakeLlm(route("CONTENT", ncs="REQUESTED"), NCS_QUERY, cited(), review("supports"))
+
+    await revise_posting(llm, posting(), "", "NCS 참고해서 주요 업무 추가해 줘", ncs=FakeNcs())
+
+    assert f'"job": "{CONTENT.job_category or CONTENT.title}"' in llm.calls[3].user
+
+
+@pytest.mark.parametrize("mark", [" (NCS S1)", " (NCS S1, S15)", "(NCS S1, NCS S2)", " [S1]", " [NCS S1]"])
+async def test_ncs_numbers_are_removed_from_posting(mark: str) -> None:
+    llm = FakeLlm(route("CONTENT", ncs="REQUESTED"), NCS_QUERY, cited(NEW_DUTY + mark), review("supports"))
+
+    result = await revise_posting(llm, posting(), "", "NCS 참고해서 주요 업무 추가해 줘", ncs=FakeNcs())
+
+    assert result.suggestion is not None
+    assert result.suggestion.content.duties == [*CONTENT.duties, NEW_DUTY]
+    assert result.ncs_sources == [NCS_SOURCE]
+
+
+async def test_product_name_like_ncs_number_is_kept() -> None:
+    duty = "객체 저장소(S3) 운영"
+    llm = FakeLlm(route("CONTENT"), content(duties=[*CONTENT.duties, duty]))
+
+    result = await revise_posting(llm, posting(), "", "주요 업무에 객체 저장소 운영 추가해 줘")
+
+    assert result.suggestion is not None
+    assert result.suggestion.content.duties == [*CONTENT.duties, duty]
+
+
 async def test_helpful_without_results_has_no_notice() -> None:
     llm = FakeLlm(route("CONTENT", ncs="HELPFUL"), NCS_QUERY, content(duties=[*CONTENT.duties, NEW_DUTY]))
 
