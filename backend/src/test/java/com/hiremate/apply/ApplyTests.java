@@ -25,12 +25,18 @@ import com.hiremate.TestMailConfiguration;
 import com.hiremate.apply.domain.JobApplicationRepository;
 import com.hiremate.file.application.FileStorage;
 import com.hiremate.posting.DocumentType;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -788,5 +794,48 @@ class ApplyTests extends IntegrationTest {
 
     private static Map<String, Object> withAnswers(Map<String, Object> content, Object answers) {
         return with(content, "answers", answers);
+    }
+
+    @Test
+    @DisplayName("같은 채용에 동시에 들어온 지원은 모두 접수하고 지원번호가 겹치지 않는다")
+    void acceptsSimultaneousApplicationsWithDistinctNumbers() throws Exception {
+        Posting posting = publish(newHr(), false);
+        List<Callable<HttpResponse<String>>> submissions = new ArrayList<>();
+        for (int index = 0; index < 8; index++) {
+            Map<String, Object> form = form("together-" + index + "@example.com", false);
+            submissions.add(() -> anonymous().multipart(posting.applyPath(), form));
+        }
+
+        List<Integer> numbers = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(submissions.size())) {
+            for (Future<HttpResponse<String>> response : pool.invokeAll(submissions)) {
+                numbers.add(json(expect(response.get(), 201)).path("applicationNo").asInt());
+            }
+        }
+
+        assertThat(numbers).containsExactlyInAnyOrder(1, 2, 3, 4, 5, 6, 7, 8);
+    }
+
+    @Test
+    @DisplayName("같은 이메일로 동시에 지원하면 하나만 접수하고 나머지는 이미 지원했다고 알린다")
+    void acceptsOnlyOneOfSimultaneousApplicationsWithTheSameEmail() throws Exception {
+        Posting posting = publish(newHr(), false);
+        Map<String, Object> form = form("twice@example.com", false);
+        List<Callable<HttpResponse<String>>> submissions = new ArrayList<>();
+        for (int index = 0; index < 4; index++) {
+            submissions.add(() -> anonymous().multipart(posting.applyPath(), form));
+        }
+
+        List<Integer> statuses = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(submissions.size())) {
+            for (Future<HttpResponse<String>> response : pool.invokeAll(submissions)) {
+                statuses.add(response.get().statusCode());
+                if (response.get().statusCode() != 201) {
+                    assertThat(json(response.get()).path("code").asString()).isEqualTo("ALREADY_APPLIED");
+                }
+            }
+        }
+
+        assertThat(statuses).containsExactlyInAnyOrder(201, 409, 409, 409);
     }
 }

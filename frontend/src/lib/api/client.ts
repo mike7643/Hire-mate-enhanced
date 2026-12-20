@@ -85,6 +85,7 @@ const MESSAGES: Record<string, string> = {
   ANSWER_CONFLICT:
     '다른 곳에서 답변이 변경됐어요. 작성한 내용을 보관하고 최신 답변을 다시 확인해 주세요.',
   UPDATE_CONFLICT: '기록이 변경됐어요. 최신 내용을 확인해 주세요.',
+  DUPLICATE_REQUEST: '같은 요청이 이미 처리됐어요. 최신 내용을 확인해 주세요.',
   CRITERIA_NOT_CONFIRMED:
     '평가 기준을 확인해야 게시할 수 있어요. 평가 기준 단계에서 확인해 주세요.',
   CRITERIA_INCOMPLETE: '기준을 쓰지 않은 줄이 있어요. 모든 줄의 기준을 써 주세요.',
