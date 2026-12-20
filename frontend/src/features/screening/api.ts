@@ -238,6 +238,16 @@ export function useConfirmStage(stageId: string) {
   )
 }
 
+/**
+ * 전형 결과 확정 취소. 전형이 진행 중으로 돌아가고 지원자는 확정 전 결정으로 돌아간다.
+ * 안내를 보냈거나 전형을 종료했으면 409다
+ */
+export function useCancelConfirmStage(stageId: string) {
+  return useStageMutation(stageId, () =>
+    unwrap(api.DELETE('/api/stages/{stageId}/confirm', path(stageId))),
+  )
+}
+
 /** 분석에 실패한 지원자를 다시 분석한다. 결과는 분석이 끝나면 리스트와 카드에 반영된다 */
 export function useRetryAnalysis(stageId: string, recruitmentId: string, applicationId: string) {
   return useStageMutation(stageId, () =>

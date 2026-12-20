@@ -110,6 +110,7 @@ const MESSAGES: Record<string, string> = {
   INTERVIEW_ASSIGNMENT_CONFLICT:
     '기존 지원자별 면접관 배정이 서로 달라요. 면접 기록을 확인한 뒤 전형 공통 면접관을 설정해 주세요.',
   STAGE_NOT_ACTIVE: '진행 중인 전형에서만 바꿀 수 있어요.',
+  NOTICE_ALREADY_SENT: '안내를 보낸 뒤에는 결과 확정을 취소할 수 없어요.',
   QUESTIONS_PREPARING: '질문 준비가 끝나면 면접을 시작할 수 있어요.',
   INTERVIEW_NOT_RUNNING: '면접 진행 중에만 기록할 수 있어요.',
   INTERVIEW_STARTED: '면접이 시작되어 배정, 질문 구성이나 일정을 바꿀 수 없어요.',
