@@ -25,6 +25,7 @@ export const companyKeys = {
   mailStyle: ['company', 'mail-style'] as const,
   receiptTemplate: ['company', 'receipt-template'] as const,
   interviewers: ['company', 'interviewers'] as const,
+  hrMembers: ['company', 'hr-members'] as const,
 }
 
 /** 기업 설정의 면접관 계정. HR만 연다. */
@@ -41,6 +42,23 @@ export function useCreateInterviewer() {
     mutationFn: (body: Schemas['InterviewerAccountRequest']) =>
       unwrap(api.POST('/api/companies/me/interviewers', { body })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: companyKeys.interviewers }),
+  })
+}
+
+/** 기업 설정의 HR 담당자 계정. 같은 기업의 HR을 더한다 */
+export function useHrMembers() {
+  return useQuery({
+    queryKey: companyKeys.hrMembers,
+    queryFn: () => unwrap(api.GET('/api/companies/me/hr-members')),
+  })
+}
+
+export function useCreateHrMember() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Schemas['HrAccountRequest']) =>
+      unwrap(api.POST('/api/companies/me/hr-members', { body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: companyKeys.hrMembers }),
   })
 }
 

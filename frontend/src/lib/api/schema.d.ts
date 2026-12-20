@@ -1284,6 +1284,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/companies/me/hr-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["members"];
+        put?: never;
+        post: operations["create_2"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/companies/me/files": {
         parameters: {
             query?: never;
@@ -3531,6 +3547,20 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        HrAccountRequest: {
+            name: string;
+            /** Format: email */
+            email: string;
+            password: string;
+        };
+        HrAccount: {
+            /** Format: uuid */
+            memberId: string;
+            name: string;
+            email: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         CompanyFileInfo: {
             /** Format: uuid */
             fileId: string;
@@ -4269,8 +4299,8 @@ export interface components {
         };
         CsrfToken: {
             headerName: string;
-            token: string;
             parameterName: string;
+            token: string;
         };
         CsrfResponse: {
             token: string;
@@ -6836,6 +6866,50 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["InterviewerAccount"];
+                };
+            };
+        };
+    };
+    members: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HrAccount"][];
+                };
+            };
+        };
+    };
+    create_2: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HrAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["HrAccount"];
                 };
             };
         };
