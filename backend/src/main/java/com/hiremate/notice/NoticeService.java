@@ -21,6 +21,7 @@ import com.hiremate.notice.domain.NoticeRepository;
 import com.hiremate.recruit.GuideMethod;
 import com.hiremate.recruit.RecruitService;
 import com.hiremate.recruit.RecruitmentInfo;
+import com.hiremate.recruit.StageConfirmCancelled;
 import com.hiremate.recruit.StageGuide;
 import com.hiremate.recruit.StageInfo;
 import com.hiremate.recruit.StageType;
@@ -45,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -117,6 +119,22 @@ public class NoticeService {
         return notices.findByStageIdAndCompanyIdOrderByGroupTypeDesc(stageId, companyId).stream()
                 .map(notice -> toView(notice, recruitment))
                 .toList();
+    }
+
+    /**
+     * 결과 확정 취소 트랜잭션 안에서 받는다. 안내를 보냈거나 보내는 중이면 지원자가 결과를 이미 받았으므로 취소를 막는다.
+     * 보내지 않은 초안은 취소한 결과의 받는 사람 수로 만든 것이라 지운다. 다시 확정하면 새로 만든다.
+     */
+    @EventListener
+    public void on(StageConfirmCancelled event) {
+        List<Notice> written = notices.findByStageIdAndCompanyIdOrderByGroupTypeDesc(event.stageId(),
+                event.companyId());
+        if (written.stream().anyMatch(notice -> notice.getStatus() != NoticeStatus.DRAFT
+                && notice.getStatus() != NoticeStatus.EMPTY)) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOTICE_ALREADY_SENT",
+                    "Results that were already announced cannot be reopened.");
+        }
+        notices.deleteAll(written);
     }
 
     /** Communication Agent에 넘길 정보. */

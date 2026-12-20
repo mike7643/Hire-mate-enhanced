@@ -130,6 +130,24 @@ public class InterviewScheduling {
         return new Status(job.getStatus(), next.id(), job.getErrorCode());
     }
 
+    /**
+     * 결과 확정 취소 트랜잭션 안에서 부른다. 취소한 결과의 합격자로 배정한 다음 면접 일시와 배정 작업을 지운다.
+     * 다시 확정하면 그때의 합격자로 새로 배정한다. 다음 전형은 아직 시작 전이라 진행한 면접은 없다.
+     */
+    @Transactional
+    public void cancel(UUID companyId, UUID previousStageId) {
+        RecruitmentInfo recruitment = recruits.getByStage(companyId, previousStageId);
+        StageInfo next = next(recruitment, recruitment.stage(previousStageId).orElseThrow());
+        if (next == null || next.type() != StageType.INTERVIEW) {
+            return;
+        }
+        for (InterviewSchedule schedule : schedules.findByStageIdAndCompanyId(next.id(), companyId)) {
+            attendance.clear(next.id(), schedule.getApplicationId());
+            schedules.delete(schedule);
+        }
+        jobs.findByPreviousStageIdAndCompanyId(previousStageId, companyId).ifPresent(jobs::delete);
+    }
+
     @Transactional(readOnly = true)
     public Status status(UUID companyId, UUID previousStageId) {
         RecruitmentInfo recruitment = recruits.getByStage(companyId, previousStageId);

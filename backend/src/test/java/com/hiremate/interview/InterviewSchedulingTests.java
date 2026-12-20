@@ -32,6 +32,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 /** 공고 날짜를 읽어 결과 확정 뒤 배정하며, 기존 메일 발송은 가로막지 않는다. */
@@ -56,6 +57,9 @@ class InterviewSchedulingTests extends IntegrationTest {
 
     @Autowired
     private TestMailConfiguration.RecordingMailClient mail;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     @DisplayName("메일 발송 없이 결과 확정만으로 평일 아홉 칸을 배정하며 주말과 재시도를 처리한다")
@@ -84,6 +88,34 @@ class InterviewSchedulingTests extends IntegrationTest {
         assertThat(json(expect(room.hr().get(card), 200)).path("schedule").path("scheduledAt").asString())
                 .isEqualTo(actual.get(9).toString());
         expect(room.hr().get("/api/stages/" + room.next() + "/candidates/" + room.ids().get(10) + "/interview"), 404);
+    }
+
+    @Test
+    @DisplayName("확정을 취소하면 다음 면접 배정을 지우고, 다시 확정하면 그때의 합격자만 배정한다")
+    void cancelledConfirmationDropsAssignmentsAndReassignsForNewResults() throws Exception {
+        Room room = room(3, false);
+        guide(room, room.next(), friday());
+        confirm(room, room.ids());
+        await(room, "READY");
+        assertThat(scheduled(room)).isEqualTo(3);
+
+        expect(room.hr().delete(room.path() + "/confirm"), 204);
+        assertThat(scheduled(room)).isZero();
+
+        UUID dropped = room.ids().get(2);
+        expect(room.hr().post(room.path() + "/decisions",
+                Map.of("applicationIds", List.of(dropped), "decision", "FAIL")), 204);
+        expect(room.hr().post(room.path() + "/confirm", null), 200);
+        await(room, "READY");
+        assertThat(scheduled(room)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "select count(*) from interview_schedules where stage_id = ? and application_id = ?", Long.class,
+                room.next(), dropped)).isZero();
+    }
+
+    private long scheduled(Room room) {
+        return jdbc.queryForObject("select count(*) from interview_schedules where stage_id = ?", Long.class,
+                room.next());
     }
 
     @Test

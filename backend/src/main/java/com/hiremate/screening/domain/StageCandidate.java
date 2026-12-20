@@ -106,6 +106,12 @@ public class StageCandidate {
         this.finalResult = decision == Decision.PASS ? Decision.PASS : Decision.FAIL;
     }
 
+    /** 확정을 취소한다. 확정 전의 결정(합격, 불합격, 미결정)은 그대로 남아 있다. */
+    public void cancelConfirm() {
+        this.undecidedAtConfirm = false;
+        this.finalResult = null;
+    }
+
     public void changeMemo(String memo) {
         this.memo = memo;
     }
