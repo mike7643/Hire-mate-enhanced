@@ -53,6 +53,7 @@ from hiremate_ai.agents.generation.interview.agent import (
     load_review,
     review_gaps,
     summary_gaps,
+    topic_focus,
 )
 from hiremate_ai.agents.generation.interview.types import InterviewQuestionDraft
 from hiremate_ai.contract import (
@@ -332,6 +333,42 @@ async def test_invalid_free_pick_falls_back_to_next_gap(
     assert len(questions) == 4
     assert not any(text.startswith("모의 결제 API") for text in questions)
     assert "S999" in llm.calls[1].user
+
+
+async def test_requested_topic_comes_before_document_gaps(
+    sample_applicants: dict[str, ApplicantDetail], sample_posting: PostingContent, newcomer_analysis: CandidateAnalysis
+) -> None:
+    scenario = "만약 결제 장애가 발생한다면 어떤 순서로 장애 대응을 하실지 설명해 주세요."
+    experience = "장애 대응 경험이 있다면 원인을 어떻게 찾았고 무엇이 달라졌는지 말해 주세요."
+
+    def answer(call: LlmCall) -> QuestionDraft:
+        return QuestionDraft.model_validate(
+            {
+                "questions": [
+                    {"gap_id": "G1", "question": scenario, "purpose": "장애 상황의 판단 순서"},
+                    {"gap_id": "G2", "question": experience, "purpose": "직접 해결한 장애"},
+                ]
+            }
+        )
+
+    llm = FakeLlm(answer, answer)
+    drafts: list[InterviewQuestionDraft] = []
+
+    questions = await generate_questions(
+        llm,
+        applicant=sample_applicants["이도윤"],
+        posting=sample_posting,
+        analysis=newcomer_analysis,
+        interview=view(),
+        focus=topic_focus("장애 대응", "이도윤 질문을 장애 대응 중심으로 바꿔줘"),
+        question_count=2,
+        drafts=drafts,
+    )
+
+    gap_lines = [line for line in llm.calls[0].user.splitlines() if "gap_id: " in line]
+    assert len(gap_lines) == 2 and all("장애 대응" in line for line in gap_lines)
+    assert [text for text in questions if text != INTRO] == [scenario, experience]
+    assert any("담당자 요청 주제" in (item.reason or "") for item in drafts)
 
 
 async def test_skips_questions_already_on_the_card(

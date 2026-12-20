@@ -16,9 +16,11 @@ from hiremate_ai.contract import (
     Condition,
     Finding,
     InterviewerMemo,
+    InterviewQuestion,
     InterviewView,
     NcsUse,
     PostingContent,
+    QuestionSource,
 )
 from hiremate_ai.llm.fake import FakeLlm, LlmCall
 from hiremate_ai.ncs_search.cite import NcsQuery
@@ -104,7 +106,7 @@ def model(
             return NcsCheck(verdicts=[NcsVerdict(index=0, verdict="supports", assumes_experience=False)])
         drafts = []
         for gap_id in re.findall(r"gap_id: (G\d+)", call.user):
-            if "[N1]" in call.user and gap_id == "G1":
+            if re.search(r"\[N\d\]", call.user) and gap_id == "G1":
                 source = sources.pop(0) if len(sources) > 1 else sources[0]
                 question = questions.pop(0) if len(questions) > 1 else questions[0]
                 drafts.append(_DraftQuestion(gap_id=gap_id, question=question, purpose="재처리 기준", source_id=source))
@@ -221,7 +223,54 @@ async def test_helpful_cites_ncs_in_reason(
     assert "출처: NCS 응용SW엔지니어링 › 서버프로그램 구현 › 배치 프로그램 구현하기" in question.reason
     assert f"원문: {SENTENCE}" in question.reason
     assert all(not getattr(draft, "ncs_cited", False) for draft in drafts if draft.text != GOOD)
-    assert reference.searches[0][0] == FOCUS
+    assert reference.searches[0][0].startswith(FOCUS)
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("PaaS 사용자 인터페이스 구현하기에서 중요한 원리 하나를 골라 설명해 주세요.", None),
+        # 모델이 풀어 쓴 질문에는 묶음 이름이 없다. 생성 근거에 남긴 출처로 안다
+        (
+            "저작도구를 고를 때 어떤 기준을 적용하는지 설명해 주세요.",
+            "질문 유형: 직무 개념과 적용 판단\n"
+            "출처: NCS 응용SW엔지니어링 › 서버프로그램 구현 › PaaS 사용자 인터페이스 구현하기\n원문: 구현 한다",
+        ),
+    ],
+)
+async def test_asked_ncs_topic_gives_its_place_to_the_next(
+    sample_applicants: dict[str, ApplicantDetail],
+    sample_posting: PostingContent,
+    analysis: CandidateAnalysis,
+    interview: InterviewView,
+    text: str,
+    reason: str | None,
+) -> None:
+    """앞선 부탁으로 첫 묶음을 이미 물었으면 다음 묶음으로 묻는다. NCS를 찾지 못했다고 알리지 않는다."""
+    asked = InterviewQuestion(
+        question_id=uuid4(),
+        text=text,
+        source=QuestionSource.AI,
+        answer="",
+        reason=reason,
+    )
+    first = BATCH.model_copy(update={"chunk_id": "chunk:asked", "task_name": "PaaS 사용자 인터페이스 구현하기"})
+    llm = fake(model(sources=["N2"]))
+
+    drafts = await run(
+        llm,
+        sample_applicants["이도윤"],
+        sample_posting,
+        analysis,
+        interview.model_copy(update={"questions": [asked]}),
+        ncs="REQUESTED",
+        reference=FakeNcs(found=[first, BATCH]),
+    )
+
+    [write] = [call for call in llm.calls if call.output is QuestionDraft]
+    assert "[N2]" in write.user and "[N1]" not in write.user
+    assert "'NCS'라는 말" in write.system + write.user
+    assert [draft.text for draft in cited(drafts)] == [GOOD]
 
 
 async def test_unknown_ncs_number_retries(

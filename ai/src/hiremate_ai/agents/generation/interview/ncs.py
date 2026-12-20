@@ -56,7 +56,8 @@ CHECK_SYSTEM = (
 
 NCS_RULES = (
     "ncs_rules: ncs 블록이 붙은 빈틈은 그 NCS 직무 문장의 원리와 판단 기준을 묻는 CONCEPT 질문으로 쓴다. "
-    "source_id에는 그 빈틈의 ncs 블록에 있는 번호(N1 등) 하나를 그대로 적는다. 질문 문장에는 번호를 쓰지 않는다. "
+    "source_id에는 그 빈틈의 ncs 블록에 있는 번호(N1 등) 하나를 그대로 적는다. "
+    "질문 문장에는 번호와 'NCS'라는 말을 쓰지 않는다. "
     "NCS 문장은 직무의 일반적인 업무이지 이 지원자가 한 일이 아니므로, 지원자가 그 일을 했다고 전제하지 않는다. "
     "문장을 그대로 읽지 말고 실제 업무를 묻는 말로 풀어 쓰며, 자료에 없는 수치나 도구 이름을 만들지 않는다."
 )
@@ -126,6 +127,12 @@ def tasks_of(sources: NcsSources) -> list[tuple[NcsTask, list[str]]]:
     for number, (task, _) in sources.items.items():
         grouped.setdefault(task.chunk_id, (task, []))[1].append(number)
     return list(grouped.values())
+
+
+def asked_task(task: NcsTask, reasons: list[str]) -> bool:
+    """이 묶음의 문장을 인용한 질문이 이미 있는가. 풀어 쓴 질문에는 묶음 이름이 없어 생성 근거의 출처로 본다."""
+    cited = f"출처: NCS {source_path(task)}"
+    return any(cited in reason.splitlines() for reason in reasons)
 
 
 def ncs_block(sources: NcsSources, numbers: list[str]) -> str:

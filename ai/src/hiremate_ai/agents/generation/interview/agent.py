@@ -59,6 +59,7 @@ from hiremate_ai.agents.analysis.application.types import VERDICT_LABEL, Applica
 from hiremate_ai.agents.analysis.interview.agent import CONFIRMED, NO_ANSWER, analyze_answers
 from hiremate_ai.agents.generation.interview.ncs import (
     NCS_RULES,
+    asked_task,
     check_cited,
     interview_sources,
     ncs_block,
@@ -102,6 +103,10 @@ MAX_RETRY = 1
 MAX_QUESTION_LENGTH = 160
 SIMILAR = 0.75
 PICK_DOCUMENTS = (DocumentType.RESUME, DocumentType.COVER_LETTER)
+
+# Chat 요청이 말한 질문 주제. Root가 범위 문장(focus) 앞에 적어 보내고 빈틈을 고를 때 읽는다
+TOPIC_FOCUS = "질문 주제: {topic} (담당자 요청: {request})"
+_TOPIC_FOCUS = re.compile(r"^질문 주제: (.+?) \(담당자 요청: ", re.DOTALL)
 
 INTRO = "1분 자기소개 부탁드립니다."  # 1차 · 최종 모두 맨 앞에 넣는 질문 (면접관이 지원자 강조점을 먼저 듣는 용도)
 
@@ -176,6 +181,7 @@ PICK_FALLBACK = "서류에 적어 주신 경험 중 가장 자신 있는 일 하
 FOLLOW_UP, REQUIRED, CHECK, PREFERRED, NOTABLE = "FOLLOW_UP", "REQUIRED", "CHECK", "PREFERRED", "NOTABLE"
 # 부분 충족: 서류에서 일부가 확인된 조건. '경험이 있다면'으로 묻지 않고 남은 부분의 본인 역할 · 결과를 묻는다
 REQUIRED_PARTIAL, PREFERRED_PARTIAL = "REQUIRED_PARTIAL", "PREFERRED_PARTIAL"
+TOPIC = "TOPIC"  # 담당자가 Chat에서 말한 질문 주제
 CLAIM = "CLAIM"  # 주장만 있음: 상세 판정에서 팀 성과로 적었거나 본인 역할 · 근거가 약한 경험 (데모의 '주장만')
 CONCEPT, SCENARIO, FACT = "CONCEPT", "SCENARIO", "FACT"
 # 🎤 경험 자리의 세부 유형. 서류 문장을 코드 규칙으로 읽어 정한다 (서류 평가 판정 · 점수는 바꾸지 않는다)
@@ -185,6 +191,7 @@ CONCEPT, SCENARIO, FACT = "CONCEPT", "SCENARIO", "FACT"
 RISK, OVERCLAIM, VAGUE = "RISK", "OVERCLAIM", "VAGUE"
 GAP_TYPES: dict[str, tuple[int, str]] = {
     FOLLOW_UP: (1, "이전 면접에서 확인 안 됨"),
+    TOPIC: (1, "담당자 요청 주제"),
     REQUIRED: (2, "필수 조건 근거 없음"),
     CHECK: (3, "확인 필요"),
     PREFERRED: (4, "우대 조건 근거 없음"),
@@ -216,6 +223,7 @@ TEMPLATES = {
     REQUIRED: "{topic}와 관련해 직접 해 본 경험이 있다면, 본인이 맡은 일과 결과를 구체적으로 말해 주세요.",
     CHECK: "{topic} 부분을 실제 경험을 예로 들어 구체적으로 설명해 주세요.",
     PREFERRED: "{topic}와 관련된 경험이 있다면, 그때 본인이 한 일을 사례로 말해 주세요.",
+    TOPIC: "{topic}와 관련된 경험이 있다면, 그때 본인이 한 일을 사례로 말해 주세요.",
     # 일부가 이미 확인됐으므로 경험 유무를 다시 묻지 않는다
     # 🎤 역할만 묻지 않는다: 맡은 부분과 함께 결과를 어떻게 확인했는지(근거)까지 묻는다
     REQUIRED_PARTIAL: "{topic}와 관련해 본인이 직접 맡은 부분과 그 결과를 어떻게 확인했는지 사례로 말해 주세요.",
@@ -254,6 +262,8 @@ SYSTEM = f"""너는 채용 면접 질문을 만드는 Interview Agent다. 두 �
 - "필수 조건 근거 없음" / "우대 조건 근거 없음": 경험이 있다고 전제하지 않고, 있다면 본인이 한 일을 묻는다.
 - "필수 조건 일부 확인" / "우대 조건 일부 확인": 서류에서 일부가 확인된 조건이다. 경험 유무를 다시 묻지 말고
   confirmed를 전제로 target의 남은 부분에서 본인이 직접 한 일과 결과를 묻는다.
+- "담당자 요청 주제": 담당자가 정한 주제다. 다른 주제로 바꾸지 말고 질문에 그 주제를 드러낸다.
+  경험이 있다고 전제하지 않고, 있다면 어떻게 판단했고 결과가 어땠는지 묻는다.
 - "확인 필요": 확인이 필요한 점을 실제 경험 사례로 묻는다.
 - "주장만 있음": 근거 문장을 인용하고, 팀 전체가 아니라 그중 본인이 직접 한 부분과 결과를 묻는다.
 - "본인 역할 확인": 근거 문장을 인용하고 본인 역할 · 판단 근거 · 결과를 묻는다.
@@ -628,6 +638,20 @@ def _similar(a: str, b: str) -> bool:
     return difflib.SequenceMatcher(None, _normalize(a), _normalize(b)).ratio() >= SIMILAR
 
 
+def _ncs_request(focus: str, applicant: ApplicantDetail, posting: PostingContent) -> str:
+    """NCS에서 찾을 말. 주제를 말했으면 그 주제, 아니면 이름을 뺀 요청에 담당 업무를 붙인다."""
+    if (topic := _TOPIC_FOCUS.match(focus)) is not None:
+        return topic.group(1)
+    request = focus.replace(applicant.info.name, "").strip()
+    duties = " / ".join(posting.duties)
+    return f"{request} (담당 업무: {duties})" if request and duties else request or duties
+
+
+def topic_focus(topic: str, request: str) -> str:
+    """Root가 요청의 질문 주제를 넘길 때 쓰는 범위 문장."""
+    return TOPIC_FOCUS.format(topic=" ".join(topic.split()), request=request)
+
+
 # ---------------------------------------------------------------- 노드
 async def load_context(state: State) -> dict[str, Any]:
     """이전 면접 답변을 분석(FR-28)해 확인 안 된 질문을 모으고, 중복 검사용 질문과 지원 문서 문장을 준비한다."""
@@ -814,6 +838,14 @@ def find_gaps(state: State) -> dict[str, Any]:
     if "확인 안" in focus or "아직" in focus:
         candidates = [gap for gap in candidates if gap.kind in (FOLLOW_UP, REQUIRED, REQUIRED_PARTIAL, CHECK, CLAIM)]
     candidates.sort(key=lambda gap: gap.priority)  # 같은 순위는 만든 순서 유지
+    if (topic := _TOPIC_FOCUS.match(focus)) is not None:
+        # 담당자가 주제를 말했으면 서류의 빈틈보다 먼저 묻는다. 한 질문은 실제 경험, 한 질문은 가상 상황이다
+        name = topic.group(1)
+        candidates = [
+            Gap("", TOPIC, name, "담당자가 요청한 주제의 상황 판단 확인", mode=SCENARIO),
+            Gap("", TOPIC, f"{name.removesuffix('경험').strip()} 경험", "담당자가 요청한 주제의 실제 경험 확인"),
+            *candidates,
+        ]
     if state.get("ncs") is not None:
         # HR이 직무 지식 · NCS 참고 질문을 요청했으므로 NCS 개념 빈틈을 앞자리에 둔다 (남은 자리는 기존 빈틈)
         candidates = _ncs_gaps(state) + candidates
@@ -1699,11 +1731,15 @@ async def write(state: State) -> dict[str, Any]:
 
 
 def _ncs_gaps(state: State) -> list[Gap]:
-    """찾은 NCS 묶음마다 개념 빈틈 하나 (검색 순서, 요청한 질문 수까지)."""
-    return [
+    """찾은 NCS 묶음마다 개념 빈틈 하나 (검색 순서, 요청한 질문 수까지). 이미 물은 묶음은 다음 묶음에 자리를 준다."""
+    reasons = [question.reason for question in state["interview"].questions if question.reason]
+    gaps = [
         Gap("", CONCEPT, task.task_name, "NCS 직무 업무의 원리 · 판단 확인", mode=CONCEPT, ncs=numbers)
-        for task, numbers in tasks_of(state["ncs"])[: _additional_count(state)]
+        for task, numbers in tasks_of(state["ncs"])
+        if not asked_task(task, reasons)
     ]
+    fresh = [gap for gap in gaps if not any(_asked_before(gap, text) for text in state["existing"])]
+    return fresh[: _additional_count(state)]
 
 
 # 질문 문장에 남은 NCS 원문 번호 (N1 등). 'N+1 쿼리'처럼 숫자가 바로 붙지 않은 말은 잡지 않는다
@@ -2268,7 +2304,7 @@ def _style_problem(text: str, kind: str) -> str | None:
     # ('저희 회사'는 면접관이 회사를 가리키는 말이라 허용한다)
     if _FIRST_PERSON.search(unquoted):
         return "지원자 문장의 1인칭('제가', '저는')을 그대로 씀 (지원자에게 묻는 말로 바꿔서)"
-    if kind in (REQUIRED, PREFERRED) and not any(word in text for word in _OPEN_WORDS):
+    if kind in (REQUIRED, PREFERRED, TOPIC) and not any(word in text for word in _OPEN_WORDS):
         return "근거 없는 조건인데 경험이 있다고 전제함 ('~경험이 있다면')"
     if kind == SCENARIO and not re.search(r"만약|가정|라면|다면|상황에서|(?:할|될|일|는|된|한|인|을)\s*경우", text):
         return "가상 상황이라는 표시가 없음"
@@ -2798,7 +2834,7 @@ def _validate(
             else [_reasoning_material(state, item) or item.anchor]
             if reasoning
             else [gap.topic]
-            if gap.targets or gap.mode
+            if gap.targets or gap.mode or gap.kind == TOPIC
             else gap.evidence
             if gap.kind in QUOTED_KINDS
             else None
@@ -3528,10 +3564,10 @@ def _template(gap: Gap) -> str:
     if gap.kind == NOTABLE and gap.evidence and _ROLE.search(gap.evidence[0]):
         key = NOTABLE + "_ROLE"
         return _fix_josa(TEMPLATES[key].format(topic=_question_topic(gap.topic), detail=""))
-    if gap.kind in (REQUIRED, PREFERRED, REQUIRED_PARTIAL, PREFERRED_PARTIAL):
+    if gap.kind in (REQUIRED, PREFERRED, REQUIRED_PARTIAL, PREFERRED_PARTIAL, TOPIC):
         # 판정 문장 조각보다 공고 문장이 질문 문장에 자연스럽다 ('…근거가 있다.와 관련해' 방지)
         topic = re.sub(r"\d+\s*(?:년|개월)\s*이상", "", _question_topic(gap.title or gap.topic)).strip()
-        if gap.kind in (REQUIRED, PREFERRED) and topic.endswith("경험"):
+        if gap.kind in (REQUIRED, PREFERRED, TOPIC) and topic.endswith("경험"):
             # '…경험과 관련해 직접 해 본 경험이 있다면'처럼 '경험'이 겹치지 않게 주제를 그대로 묻는다
             tail = (
                 "본인이 맡은 일과 결과를 구체적으로 말해 주세요."
@@ -3752,13 +3788,14 @@ async def generate_questions(
     }
     if question_count is not None and ncs != "SKIP" and ncs_reference is not None:
         # Root 계획이 NCS를 참고하기로 정한 Chat 요청만. 찾지 못하면 키를 두지 않아 지금처럼 만든다
-        sources = await interview_sources(llm, ncs_reference, safe_focus or " / ".join(posting.duties), posting)
+        sources = await interview_sources(llm, ncs_reference, _ncs_request(safe_focus, applicant, posting), posting)
         if sources is not None:
             state["ncs"] = sources
     out = cast(State, await interview_graph.ainvoke(state))
     if out.get("single"):
         out.update(await _complete_single(out))
-    if drafts is not None and "ncs" in state:
+    if drafts is not None and question_count is not None and ncs != "SKIP":
+        # NCS를 참고한 요청이면 찾지 못했어도 질문마다 인용 여부를 낸다. backend는 빠진 값을 읽지 못한다
         cited = {out["kept"][key] for key in out.get("ncs_cited", {}) if key in out["kept"]}
         drafts.extend(
             CitedQuestionDraft(
