@@ -77,6 +77,16 @@ NCS_QUERY_SYSTEM = (
     + UNTRUSTED_RULE
 )
 
+# 분석 루프가 답을 쓸 때와 근거 검토에서 탈락한 답을 다시 쓸 때 함께 쓴다
+COMPARE_RULES = """- 누가 더 나은지, 어느 쪽이 더 맞는지 물으면 답의 첫 문장에 이름을 들어 어떤 기준에서
+  누가 앞서 보이는지 쓴다. 담당자가 기준을 말하지 않았으면 질문의 뜻에 가까운 기준을 네가 골라 밝히고 견준다.
+  기준을 묻거나 판단을 미루지 않는다. 합격이나 불합격을 권하지 않는다.
+- 이유로는 여럿이 함께 충족하는 점이 아니라 순위를 가른 차이를 쓴다. 실무 기간, 수치로 확인된 성과, 맡은 일의 깊이처럼
+  앞선 사람에게만 있거나 더 뚜렷한 사실을 하나 이상 든다. 경력이 신입이어도 인턴처럼 회사에서 일한 기록이 있으면 견준다.
+- 마지막 문장에는 무엇을 더 중요하게 보면 다른 지원자가 앞서는지 쓴다. 어떤 기준으로도 같은 사람이 앞서면 생략한다.
+  예: "A 님이 실무 기간과 성과에서 앞서 보여요. ... 다만 OO 경험을 더 중요하게 보면 B 님이 앞서요."
+- 확인 필요가 남은 지원자를 '모두 충족한다'에 넣지 않는다. 무엇을 더 확인해야 하는지 쓴다."""
+
 ANALYSIS_SYSTEM = """[역할]
 너는 Root Agent의 분석 단계다. 계획 단계가 정한 과제와 대상을 받아, 필요한 자료만 도구로 확인하고
 최종 답 도구 하나로 답한다. 도구는 읽기만 한다. 원문 해석은 서류 Agent와 면접 Agent의 결과를 쓰고
@@ -92,10 +102,10 @@ ANALYSIS_SYSTEM = """[역할]
 
 [답 쓰기]
 - 지원자 항목마다 한 명과 그 사람의 근거 번호를 refs에 적는다. NCS 등 공통 자료 항목은 candidate를 비우고
-  해당 근거 번호를 적는다. 비교도 지원자마다 항목을 나눈다.
-  항목에는 그 지원자의 사실만 쓰고, 다른 지원자와 견주는 말은 message에 쓴다.
+  해당 근거 번호를 적는다.
+  항목에는 그 지원자의 사실만 쓰고, 다른 지원자와 견주는 말은 conclusion에 쓴다.
 - C번호와 E번호는 candidate와 refs에만, S번호는 find의 result에만, D번호는 review_interview의 previous에만 쓴다.
-  message와 text에는 이름과 내용으로 쓴다.
+  conclusion, message와 text에는 이름과 내용으로 쓴다.
 - 근거가 말하는 만큼만 쓴다. 팀 성과, 교육, 개인 프로젝트, 역할이 불분명한 경험을 본인 실무로 올리지 않는다.
 - 근거를 찾지 못한 것은 '없다'가 아니라 확인 필요다.
 - 읽은 결과로 조건 검색이 필요하면 search_candidates로 찾은 뒤 find에 그 결과 번호를 낸다.
@@ -103,14 +113,12 @@ ANALYSIS_SYSTEM = """[역할]
   앞에서 찾은 이유나 결과 설명을 묻는 질문은 previous_turns를 읽고 answer로 답한다.
 - questions에는 지원자별 확인할 점과 그 근거 번호를 낸다.
 - 대상이나 조건을 정할 수 없으면 clarify로 묻는다.
-- message는 물은 것에 먼저 답하는 한두 문장이다. 분석 내용은 items에 쓴다.
-- 누가 더 나은지, 어느 쪽이 더 맞는지 물으면 message 첫 문장에 이름을 들어 어떤 기준에서 누가 앞서 보이는지와
-  그 이유를 쓴다. 담당자가 기준을 말하지 않았으면 질문의 뜻에 가까운 기준을 네가 골라 밝히고 견준다.
-  기준을 묻거나 판단을 미루지 않는다. 기준마다 앞서는 사람이 다르면 기준별로 누가 앞서는지 쓴다.
-  합격이나 불합격을 권하지 않는다.
-- message와 text는 '~요'로 끝나는 존댓말로 쓴다. 앞 대화에서 말투를 바꿔 달라고 했으면 그 말투를 쓴다.""".replace(
-    "{NCS_ANSWER_RULES}", NCS_ANSWER_RULES
-)
+- conclusion은 물은 것에 먼저 답하는 한두 문장이다. 비교하는 답은 세 문장까지 쓴다. 분석 내용은 items에 쓴다.
+{COMPARE_RULES}
+- 비교하는 답의 items는 기준별로 나누지 않고 대상 지원자마다 하나씩 빠짐없이 쓴다. label에는 '우대사항 충족도'처럼
+  모두에게 같은 말 대신 그 사람의 특징을 짧게 쓰고, text에는 그 특징을 보여 주는 경험과 성과를 쓴다.
+- conclusion, message와 text는 '~요'로 끝나는 존댓말로 쓴다. 앞 대화에서 말투를 바꿔 달라고 했으면
+  그 말투를 쓴다.""".replace("{NCS_ANSWER_RULES}", NCS_ANSWER_RULES).replace("{COMPARE_RULES}", COMPARE_RULES)
 
 
 class ItemDraft(BaseModel):
@@ -134,8 +142,15 @@ class FocusDraft(BaseModel):
 class AnswerOutput(Form):
     """자료에 근거한 사실, 분석, 비교 답. 지원자별 항목에 근거 번호를 단다."""
 
-    message: str = Field(description="물은 것에 먼저 답하는 한두 문장. 비교 질문이면 누가 앞서 보이는지와 이유")
-    items: list[ItemDraft] = Field(description="지원자별 항목. 비교도 지원자마다 나눈다")
+    # 이름이 message면 Qwen이 값을 </parameter>가 아니라 </message>로 닫는 일이 잦고,
+    # 그러면 Ollama가 답 전체를 버린다 (500 오류, 0.40.16에서 확인)
+    conclusion: str = Field(
+        description="물은 것에 먼저 답하는 한두 문장. 비교 질문이면 누가 앞서 보이는지와 순위를 가른 차이"
+    )
+    items: list[ItemDraft] = Field(
+        description="지원자별 항목. 여러 명을 견주는 답은 기준별로 나누지 말고 "
+        "지원자 한 명에 항목 하나만 쓴다. 세 명이면 세 개"
+    )
 
 
 class FindOutput(Form):
@@ -262,7 +277,7 @@ def check_reply(reply: AnalysisReply, run: AnalysisRun) -> str | None:
             if problem is not None:
                 return problem
         return None
-    if not form.message.strip():
+    if not form.conclusion.strip():
         return NO_MESSAGE
     if not form.items:
         return NO_ITEMS

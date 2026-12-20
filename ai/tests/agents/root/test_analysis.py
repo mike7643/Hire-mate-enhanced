@@ -50,7 +50,7 @@ def answer(*refs: str, candidate: str | None = "C1") -> ToolCall:
         "status": "OK",
         "refs": list(refs),
     }
-    return ToolCall("answer", {"message": "정리했어요.", "items": [item]})
+    return ToolCall("answer", {"conclusion": "정리했어요.", "items": [item]})
 
 
 def run_of(context: ChatContext, *names: str) -> AnalysisRun:
@@ -324,7 +324,7 @@ async def test_message_only_answer_is_rewritten_once(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:
     context = context_of(sample_applicants, sample_company, sample_posting, message="미결정 몇 명 남았어?")
-    llm = FakeLlm(ToolCall("answer", {"message": "미결정 8명이에요.", "items": []}), answer("E1", candidate=None))
+    llm = FakeLlm(ToolCall("answer", {"conclusion": "미결정 8명이에요.", "items": []}), answer("E1", candidate=None))
 
     reply = await run_analysis(
         llm, toolkit_with_profiles(), run_of(context), task="answer", checks="none", progress=Recorder()

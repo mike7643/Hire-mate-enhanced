@@ -244,7 +244,7 @@ NO_INTERVIEW_STAGE = "이 채용에는 면접 전형이 없어요."
 EARLIER_SCORE = "앞 평가 전형의 점수는 이 전형에서 불러오지 않았어요. 점수가 없다는 뜻은 아니에요."
 NO_ANSWER = "(답변 기록 없음)"
 NOT_ANSWERED = "(답변 아직 입력하지 않음)"
-_REF = re.compile(r"^\s*[Cc]?(\d+)\s*$")
+_REF = re.compile(r"^\s*[Cc]?(\d+)(?:\s+(\S.*?))?\s*$")
 
 
 def candidate_ref(context: ChatContext, application_id: UUID) -> str:
@@ -256,12 +256,16 @@ def candidate_ref(context: ChatContext, application_id: UUID) -> str:
 
 
 def resolve_ref(context: ChatContext, ref: str) -> CandidateRow | None:
-    """지원자 번호(C3, c3, 3)를 지원자로 바꾼다. 없는 번호면 None."""
+    """지원자 번호(C3, c3, 3)를 지원자로 바꾼다. 없는 번호면 None.
+
+    모델이 자료처럼 "C3 김하늘"로 쓰기도 한다. 번호와 이름이 같은 사람일 때만 받는다.
+    """
     match = _REF.match(ref)
     if match is None:
         return None
     index = int(match.group(1))
-    return context.candidates[index - 1] if 1 <= index <= len(context.candidates) else None
+    row = context.candidates[index - 1] if 1 <= index <= len(context.candidates) else None
+    return row if row is None or match.group(2) in (None, row.name) else None
 
 
 def stage_result_text(chat: ChatContext, row: CandidateRow) -> str:

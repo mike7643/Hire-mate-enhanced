@@ -2,6 +2,7 @@
 
 코드: 항목 상태는 인용한 근거의 최고 상태 이하다.
 모델: 지원자나 NCS 항목이 있을 때 한 번 부른다. 과장은 확인 필요로 낮추고 관계없는 항목은 버린다.
+답 문장이 탈락하면 검토를 통과한 항목으로 한 번 다시 쓰고 다시 판정한다.
 """
 
 from collections.abc import Sequence
@@ -9,11 +10,11 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from hiremate_ai.agents.root.analysis import FocusDraft, ItemDraft
+from hiremate_ai.agents.root.analysis import COMPARE_RULES, FocusDraft, ItemDraft
 from hiremate_ai.agents.root.answer import FOCUS_WITH_REQUEST, INTERVIEW_AGENT, QUESTIONS_REQUESTED, one_line, readable
-from hiremate_ai.agents.root.ledger import Evidence, Ledger
+from hiremate_ai.agents.root.ledger import CAP_LABELS, Evidence, Ledger
 from hiremate_ai.agents.root.plan import QuestionsPlan
 from hiremate_ai.agents.root.stages import without_later_gaps
 from hiremate_ai.agents.root.toolkit import resolve_ref
@@ -26,6 +27,7 @@ from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 MESSAGE_FALLBACK = "확인한 내용을 정리했어요."
 REVIEW_INCOMPLETE = "근거 검토를 끝내지 못해 일부 항목을 확인 필요로 표시했어요."
 NO_EVIDENCE = "근거를 확인하지 못했어요. 조건을 좁혀 다시 말씀해 주세요."
+DROPPED_CANDIDATES = "{names}은 답을 받쳐 줄 근거를 확인하지 못해 항목에서 뺐어요."
 FOCUS_LABEL = "확인할 점"
 
 REVIEW_SYSTEM = """채용 담당자에게 보여 줄 답의 문장이 함께 적은 근거로 뒷받침되는지 판정한다.
@@ -36,7 +38,21 @@ REVIEW_SYSTEM = """채용 담당자에게 보여 줄 답의 문장이 함께 적
 - OVERSTATED: 근거와 같은 내용이지만 문장이 더 세게 말한다. 팀 성과를 본인 성과로, 참여를 주도로,
   계획을 실적으로, 확인 필요를 확정으로 쓴 경우다.
 - UNRELATED: 근거가 문장의 내용과 관계없다. 견준 판단의 이유로 근거에 없는 사실을 든 경우도 여기다.
+근거 한 줄은 '지원자 이름 [근거 확인 또는 확인 필요] 정리한 내용, 원문, 출처' 순서다.
+정리한 내용에 공고 기준을 충족한다고 적혀 있으면 그 원문으로 그 기준을 이미 판정한 것이다.
+[확인 필요] 근거로 충족했다고 말하는 문장은 OVERSTATED이고, 확인이 필요하다고 말하는 문장은 SUPPORTED다.
 문장마다 id와 판정 하나를 낸다."""
+
+REWRITE_SYSTEM = f"""채용 담당자의 질문에 답하는 문장을 다시 쓴다.
+앞서 쓴 답은 근거보다 세게 말했거나 앞뒤가 맞지 않아 쓰지 못한다.
+- 검토를 마친 항목과 그 근거에 있는 내용만 쓴다. 없는 사실이나 수치를 더하지 않는다.
+- 물은 것에 먼저 답한다. 한두 문장으로 쓰고, 비교하는 답은 세 문장까지 쓴다.
+- 확인 필요 항목은 확인이 필요하다고 쓴다. 항목이 없는 지원자는 말하지 않는다.
+{COMPARE_RULES}
+- '~요'로 끝나는 존댓말로 쓴다. 근거 번호나 지원자 번호는 쓰지 않는다."""
+
+
+_PASSED = ("SUPPORTED", "COMPARED")
 
 
 class ClaimVerdict(BaseModel):
@@ -46,6 +62,10 @@ class ClaimVerdict(BaseModel):
 
 class ClaimJudgement(BaseModel):
     verdicts: list[ClaimVerdict]
+
+
+class RewrittenMessage(BaseModel):
+    message: str = Field(description="검토를 마친 항목만으로 다시 쓴 답")
 
 
 @dataclass(frozen=True)
@@ -70,33 +90,77 @@ async def review_items(
         return message, checked
     keys = {index: f"I{number}" for number, index in enumerate(claimed, start=1)}
     listing = [
-        f"{keys[index]}. 문장: {checked[index].item.text}\n   근거: {_quotes(checked[index].evidence)}"
+        f"{keys[index]}. 문장: {checked[index].item.text}\n   근거: {_quotes(context, checked[index].evidence)}"
         for index in claimed
     ]
-    listing.append(f"M. 문장: {message}\n   근거: {_quotes([e for each in checked for e in each.evidence])}")
-    claims_text = data_block("claims", "\n".join(listing))
+    listing.append(_message_claim(context, message, checked))
     try:
-        judgement = await llm.structured(
-            ClaimJudgement,
-            agent="root",
-            system=f"{REVIEW_SYSTEM}\n\n{UNTRUSTED_RULE}",
-            user=f"{claims_text}\n\n문장마다 근거가 받쳐 주는지 판정해 줘.",
-        )
+        verdicts = await _judge(llm, listing)
     except LlmOutputError:
         lowered = [_lowered(each) if index in keys else each for index, each in enumerate(checked)]
         return f"{MESSAGE_FALLBACK} {REVIEW_INCOMPLETE}", lowered
-    # 판정이 빠진 문장은 받쳐 준다고 보지 않는다
-    verdicts = {verdict.id: verdict.verdict for verdict in judgement.verdicts}
     kept: list[Checked] = []
     for index, each in enumerate(checked):
+        # 판정이 빠진 문장은 받쳐 준다고 보지 않는다
         verdict = verdicts.get(keys[index], "OVERSTATED") if index in keys else "SUPPORTED"
         if verdict == "UNRELATED":
             continue
         # 견준 판단은 근거에서 나왔어도 확인된 사실이 아니라 항목에서는 확인 필요로 둔다
         kept.append(_lowered(each) if verdict in ("OVERSTATED", "COMPARED") else each)
-    if verdicts.get("M") not in ("SUPPORTED", "COMPARED"):
-        message = MESSAGE_FALLBACK
-    return message, kept
+    if not kept:
+        return MESSAGE_FALLBACK, kept
+    if verdicts.get("M") not in _PASSED:
+        message = await _rewritten(llm, context, message, kept) or MESSAGE_FALLBACK
+    return _with_dropped(context, message, checked, kept), kept
+
+
+async def _judge(llm: LlmClient, listing: Sequence[str]) -> dict[str, str]:
+    claims = data_block("claims", "\n".join(listing))
+    judgement = await llm.structured(
+        ClaimJudgement,
+        agent="root",
+        system=f"{REVIEW_SYSTEM}\n\n{UNTRUSTED_RULE}",
+        user=f"{claims}\n\n문장마다 근거가 받쳐 주는지 판정해 줘.",
+    )
+    return {verdict.id: verdict.verdict for verdict in judgement.verdicts}
+
+
+async def _rewritten(llm: LlmClient, context: ChatContext, rejected: str, kept: Sequence[Checked]) -> str | None:
+    """탈락한 답을 남은 항목으로 한 번 다시 쓴다. 다시 쓴 답도 탈락하거나 호출 예산이 모자라면 None이다."""
+    items = "\n".join(
+        f"- {item.label} [{'근거 확인' if item.status == 'OK' else '확인 필요'}]: {item.text}\n"
+        f"  근거: {_quotes(context, each.evidence)}"
+        for each in kept
+        for item in [_named(context, each.item)]
+    )
+    parts = [
+        data_block("items", items),
+        data_block("rejected-answer", rejected),
+        f"[담당자 질문] {context.message}",
+        "검토를 마친 항목만으로 답을 다시 써 줘.",
+    ]
+    try:
+        output = await llm.structured(
+            RewrittenMessage,
+            agent="root",
+            system=f"{REWRITE_SYSTEM}\n\n{UNTRUSTED_RULE}",
+            user="\n\n".join(parts),
+        )
+        message = without_later_gaps(context, readable(output.message, context))
+        if not message:
+            return None
+        verdicts = await _judge(llm, [_message_claim(context, message, kept)])
+    except LlmOutputError:
+        return None
+    return message if verdicts.get("M") in _PASSED else None
+
+
+def _with_dropped(context: ChatContext, message: str, checked: Sequence[Checked], kept: Sequence[Checked]) -> str:
+    """항목이 모두 빠진 지원자를 답에서 알린다. 견주어 달라고 한 사람이 말없이 사라지지 않게 한다."""
+    left = {each.item.application_id for each in kept}
+    dropped = {each.item.application_id for each in checked} - left
+    names = [f"{row.name} 님" for row in context.candidates if row.application_id in dropped]
+    return f"{message} {DROPPED_CANDIDATES.format(names=', '.join(names))}" if names else message
 
 
 def cap_items(context: ChatContext, ledger: Ledger, drafts: Sequence[ItemDraft]) -> list[Checked]:
@@ -200,8 +264,19 @@ def _lowered(each: Checked) -> Checked:
     return Checked(each.item.model_copy(update={"status": "CHECK"}), each.evidence)
 
 
-def _quotes(evidence: Sequence[Evidence]) -> str:
-    return " / ".join(f"{each.quote or each.text} ({each.source})" for each in evidence) or "(근거 없음)"
+def _message_claim(context: ChatContext, message: str, checked: Sequence[Checked]) -> str:
+    return f"M. 문장: {message}\n   근거: {_quotes(context, [e for each in checked for e in each.evidence])}"
+
+
+def _quotes(context: ChatContext, evidence: Sequence[Evidence]) -> str:
+    """누구의 근거인지와 정리한 내용(공고 기준 판정 등)을 원문과 함께 적는다. 원문만으로는 받치는 내용을 알 수 없다."""
+    names = {row.application_id: row.name for row in context.candidates}
+    lines = []
+    for each in evidence:
+        owner = f"{names[each.application_id]} " if each.application_id in names else ""
+        quote = f' 원문: "{each.quote}"' if each.quote and each.quote != each.text else ""
+        lines.append(f"{owner}[{CAP_LABELS[each.cap]}] {each.text}{quote} ({each.source})")
+    return " / ".join(lines) or "(근거 없음)"
 
 
 def _sources(checked: Sequence[Checked]) -> list[str]:

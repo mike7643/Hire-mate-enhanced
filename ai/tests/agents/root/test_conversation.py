@@ -185,7 +185,7 @@ async def test_rejected_conversation_is_repaired_using_the_same_react_loop(
         form_call("answer", scope={}),
         form_call(
             "answer",
-            message="현재 지원자는 8명이에요.",
+            conclusion="현재 지원자는 8명이에요.",
             items=[
                 {
                     "candidate": None,

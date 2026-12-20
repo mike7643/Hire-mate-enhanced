@@ -19,7 +19,7 @@ COMPANY_SOURCE = "회사 소개"
 POSTING_SOURCE = "공고"
 TURN_SOURCE = "앞 대화 답변"
 
-_CAP_LABELS: dict[Cap, str] = {"OK": "근거 확인", "CHECK": "확인 필요"}
+CAP_LABELS: dict[Cap, str] = {"OK": "근거 확인", "CHECK": "확인 필요"}
 
 
 @dataclass(frozen=True)
@@ -69,4 +69,4 @@ class Ledger:
         """E1 [근거 확인] 내용 — 근거: "원문" (출처)"""
         evidence = self._items[ref]
         quoted = f' — 근거: "{evidence.quote}"' if evidence.quote else ""
-        return f"{ref} [{_CAP_LABELS[evidence.cap]}] {evidence.text}{quoted} ({evidence.source})"
+        return f"{ref} [{CAP_LABELS[evidence.cap]}] {evidence.text}{quoted} ({evidence.source})"

@@ -36,6 +36,7 @@ from hiremate_ai.agents.root.toolkit import (
     origin_companies,
     profile_block,
     profile_toolkit,
+    resolve_ref,
     scope_of,
     stage_block,
     turns_block,
@@ -674,3 +675,15 @@ async def test_merged_search_preserves_more_than_one_quote_from_each_search() ->
 
     assert len(result.sentences) == 6
     assert "프로필 근거 2" in [sentence.sentence for sentence in result.sentences]
+
+
+def test_ref_written_with_the_name(
+    sample_applicants: dict[str, ApplicantDetail], sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = make_context(sample_applicants, sample_company, sample_posting, message="요청")
+    first, second = context.candidates[0], context.candidates[1]
+
+    assert resolve_ref(context, f"C1 {first.name}") == first
+    assert resolve_ref(context, f"c2 {second.name}") == second
+    # 번호와 이름이 어긋나면 어느 쪽인지 알 수 없다
+    assert resolve_ref(context, f"C2 {first.name}") is None

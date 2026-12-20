@@ -79,7 +79,7 @@ def answer(
     ]
     return [
         form_call("answer", scope=scope or {"sources": ["all"]}),
-        form_call("answer", message=message, items=items),
+        form_call("answer", conclusion=message, items=items),
         supported(len(candidates)),
     ]
 

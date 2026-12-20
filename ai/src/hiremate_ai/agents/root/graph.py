@@ -247,7 +247,7 @@ def build_root_graph(
         progress.status(REVIEWING)
         with using_model_call_budget(run.budget):
             if isinstance(output, AnswerOutput):
-                message, checked = await review_items(llm, context, ledger, output.message, output.items)
+                message, checked = await review_items(llm, context, ledger, output.conclusion, output.items)
                 reviewed = answer_plan(context, message, checked)
             elif isinstance(output, QuestionsOutput) and isinstance(run.plan.form, QuestionsPlan):
                 # 확인할 점은 사실 주장이 아니라 물어볼 점이라 판정 모델 없이 근거 상태만 맞춘다.

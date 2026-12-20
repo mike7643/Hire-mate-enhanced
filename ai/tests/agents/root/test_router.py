@@ -119,7 +119,7 @@ def test_plan_without_thread_does_not_remember() -> None:
         form_call("answer", scope={}),
         form_call(
             "answer",
-            message="현재 지원자는 2명이에요.",
+            conclusion="현재 지원자는 2명이에요.",
             items=[
                 {
                     "candidate": None,
