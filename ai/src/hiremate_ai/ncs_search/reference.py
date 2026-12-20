@@ -13,9 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from hiremate_ai.config import settings
 from hiremate_ai.db.ncs import NcsReferenceRow
 from hiremate_ai.db.session import session_factory
-from hiremate_ai.ncs_search.search import search_reference, search_tasks
+from hiremate_ai.ncs_search.search import TOP_K, fuse, lead_with_each_unit, search_reference, search_tasks
 from hiremate_ai.ncs_search.store import load_units
 from hiremate_ai.ncs_search.types import NcsTask, NcsUnit, QueryVectors
+
+SHORTLIST_DEPTH = 100
+"""문장마다 찾는 묶음 수. 단위별 첫 묶음을 고를 때도 이만큼 본다."""
+SHORTLIST_SIZE = 50
+"""후보 능력단위를 뽑을 묶음 수."""
 
 
 class NcsUnavailable(Exception):
@@ -50,6 +55,21 @@ class NcsReference(Protocol):
         """모델이 고를 능력단위 목록. 표가 비어 있으면 빈 목록이다."""
         ...
 
+    async def has_full_table(self) -> bool:
+        """전체 직무 자료가 있는가. 있으면 units 대신 units_for로 후보를 추린다."""
+        ...
+
+    async def units_for(self, request: str, tasks: list[str], job: str) -> list[NcsUnit]:
+        """전체 직무 자료에서 요청이나 업무 문장(tasks, 비어 있을 수 있다)과 가까운 능력단위.
+
+        임베딩 실패는 NcsUnavailable이다.
+        """
+        ...
+
+    async def unit_for_job(self, job: str, units: list[str]) -> str | None:
+        """전체 직무 자료의 units 가운데 직무 이름에 가장 가까운 단위. 임베딩 실패는 NcsUnavailable이다."""
+        ...
+
     async def search(self, request: str, tasks: list[str], units: list[str]) -> list[NcsTask]:
         """원문 요청, NCS식 업무 문장, 고른 능력단위로 찾은 묶음. 임베딩 실패는 NcsUnavailable이다."""
         ...
@@ -72,16 +92,30 @@ class DbNcsReference:
                 raise NcsUnavailable(type(error).__name__) from error
         return self._units
 
-    async def units_for(self, request: str, job: str) -> list[NcsUnit]:
-        """전체 자료가 있으면 관련 능력단위만 골라 모델에 전달한다."""
+    async def has_full_table(self) -> bool:
         try:
             async with self._sessions() as session:
-                if not await session.scalar(select(exists().select_from(NcsReferenceRow))):
-                    return await self.units()
-                query = (await self._embed.embed([f"{job} {request}".strip()]))[0]
-                found = await search_reference(session, query, top_k=50)
+                return bool(await session.scalar(select(exists().select_from(NcsReferenceRow))))
         except SQLAlchemyError as error:
             raise NcsUnavailable(type(error).__name__) from error
+
+    async def units_for(self, request: str, tasks: list[str], job: str) -> list[NcsUnit]:
+        """요청, 업무 문장, 직무 이름을 뺀 업무 문장으로 각각 찾아 합친다.
+
+        업무 문장은 모델이 쓸 때마다 달라지므로 요청으로도 찾는다. 직무 이름을 뺀 문장은 직무 이름에 끌려
+        다른 업무의 단위만 남지 않게 한다.
+        """
+        joined = " ".join(tasks)
+        texts = [f"{job} {request}", f"{job} {joined}", joined] if joined else [f"{job} {request}"]
+        vectors = await self._embed.embed(list(dict.fromkeys(text.strip() for text in texts)))
+        try:
+            async with self._sessions() as session:
+                lists = [await search_reference(session, vector, top_k=SHORTLIST_DEPTH) for vector in vectors]
+        except SQLAlchemyError as error:
+            raise NcsUnavailable(type(error).__name__) from error
+        by_id = {task.chunk_id: task for ranked in lists for task in ranked}
+        ranking = fuse([[task.chunk_id for task in ranked] for ranked in lists], depth=SHORTLIST_DEPTH)
+        found = [by_id[chunk] for chunk in ranking[:SHORTLIST_SIZE]]
         result: dict[str, NcsUnit] = {}
         for task in found:
             if task.unit_code not in result:
@@ -91,6 +125,15 @@ class DbNcsReference:
             if task.task_name and task.task_name not in result[task.unit_code].task_names:
                 result[task.unit_code].task_names.append(task.task_name)
         return list(result.values())
+
+    async def unit_for_job(self, job: str, units: list[str]) -> str | None:
+        vector = (await self._embed.embed([job]))[0]
+        try:
+            async with self._sessions() as session:
+                found = await search_reference(session, vector, units=units, top_k=1)
+        except SQLAlchemyError as error:
+            raise NcsUnavailable(type(error).__name__) from error
+        return found[0].unit_code if found else None
 
     async def search(self, request: str, tasks: list[str], units: list[str]) -> list[NcsTask]:
         converted_text = " ".join(tasks) or request
@@ -103,7 +146,8 @@ class DbNcsReference:
         try:
             async with self._sessions() as session:
                 if await session.scalar(select(exists().select_from(NcsReferenceRow))):
-                    return await search_reference(session, original, converted, units)
+                    found = await search_reference(session, original, converted, units, top_k=SHORTLIST_DEPTH)
+                    return lead_with_each_unit(found, units)[:TOP_K]
                 return await search_tasks(session, original, converted, units)
         except (SQLAlchemyError, KeyError) as error:
             raise NcsUnavailable(type(error).__name__) from error

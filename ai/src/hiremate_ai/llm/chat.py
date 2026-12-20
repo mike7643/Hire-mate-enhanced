@@ -118,6 +118,13 @@ def reserve_model_calls(count: int) -> Iterator[None]:
         _RESERVED_MODEL_CALLS.reset(token)
 
 
+@contextmanager
+def reserve_more_model_calls(count: int) -> Iterator[None]:
+    """이미 예약된 수에 count를 더해 보호한다. 없어도 되는 호출이 같은 도구의 다음 호출 몫을 쓰지 못하게 한다."""
+    with reserve_model_calls(_RESERVED_MODEL_CALLS.get() + count):
+        yield
+
+
 def interrupted_model_tools() -> tuple[str, ...]:
     """이번 요청에서 호출 예산으로 끝내지 못한 도구. 원문과 모델 출력은 보관하지 않는다."""
     budget = _MODEL_CALL_BUDGET.get()

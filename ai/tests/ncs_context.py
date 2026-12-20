@@ -35,6 +35,7 @@ class FakeNcs:
     """단위 목록과 검색 결과를 정해 두고, 검색에 받은 인자를 기록한다.
 
     unavailable이면 검색이, units_unavailable이면 단위 목록이 실패한다. delay만큼 검색이 늦다.
+    full_table이면 전체 직무 자료가 있는 것처럼 요청마다 후보 단위를 찾게 한다. job_unit은 직무에 가장 가까운 단위다.
     """
 
     def __init__(
@@ -45,13 +46,30 @@ class FakeNcs:
         unavailable: bool = False,
         units_unavailable: bool = False,
         delay: float = 0,
+        full_table: bool = False,
+        job_unit: str | None = None,
     ) -> None:
         self.found = [task()] if found is None else found
         self.unit_list = units() if unit_list is None else unit_list
         self.unavailable = unavailable
         self.units_unavailable = units_unavailable
         self.delay = delay
+        self.full_table = full_table
+        self.job_unit = job_unit
         self.searches: list[tuple[str, list[str], list[str]]] = []
+        self.shortlists: list[tuple[str, list[str], str]] = []
+
+    async def has_full_table(self) -> bool:
+        return self.full_table
+
+    async def units_for(self, request: str, tasks: list[str], job: str) -> list[NcsUnit]:
+        self.shortlists.append((request, tasks, job))
+        return await self.units()
+
+    async def unit_for_job(self, job: str, units: list[str]) -> str | None:
+        if self.unavailable:
+            raise NcsUnavailable("down")
+        return self.job_unit
 
     async def units(self) -> list[NcsUnit]:
         if self.units_unavailable:
