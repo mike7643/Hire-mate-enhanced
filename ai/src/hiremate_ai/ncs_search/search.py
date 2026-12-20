@@ -33,6 +33,16 @@ def fuse(lists: Sequence[Sequence[str]], *, k: int = RRF_K, depth: int = CANDIDA
     return [chunk for chunk, _ in sorted(scores.items(), key=lambda item: (-item[1], item[0]))]
 
 
+def lead_with_each_unit(found: list[NcsTask], units: Sequence[str]) -> list[NcsTask]:
+    """고른 단위마다 가장 가까운 묶음 하나를 고른 순서로 앞에 둔다. 한 단위가 앞자리를 다 채우지 않게 한다."""
+    best: dict[str, NcsTask] = {}
+    for task in found:
+        best.setdefault(task.unit_code, task)
+    leads = [best[unit] for unit in units if unit in best]
+    led = {task.chunk_id for task in leads}
+    return leads + [task for task in found if task.chunk_id not in led]
+
+
 async def search_reference(
     session: AsyncSession,
     query: QueryVectors,
