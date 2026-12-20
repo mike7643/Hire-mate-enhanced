@@ -1,5 +1,6 @@
 package com.hiremate.apply;
 
+import com.hiremate.apply.domain.ApplicantSummary;
 import com.hiremate.apply.domain.ApplicationDocument;
 import com.hiremate.apply.domain.ApplicationDocumentRepository;
 import com.hiremate.apply.domain.JobApplication;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -372,9 +374,9 @@ public class ApplicationService {
 
     @Transactional(readOnly = true)
     public List<ApplicantInfo> applicants(UUID companyId, UUID recruitmentId) {
-        Identity identity = new Identity(companyId);
-        return applications.findByRecruitmentIdAndCompanyId(recruitmentId, companyId).stream()
-                .map(identity::info)
+        boolean hidden = hidesIdentity(companyId, recruitmentId);
+        return applications.findSummaries(recruitmentId, companyId).stream()
+                .map(summary -> toInfo(summary, hidden))
                 .toList();
     }
 
@@ -384,6 +386,29 @@ public class ApplicationService {
         return applications.findByIdInAndCompanyId(applicationIds, companyId).stream()
                 .map(identity::info)
                 .toList();
+    }
+
+    /**
+     * 서류에 출신 학교를 다닌 문맥으로 쓴 지원서. 블라인드 채용 서류 전형이 위반 의심 지원자를 모을 때 쓴다.
+     * 서류를 저장할 때 표시해 둔 값을 읽고 본문은 읽지 않는다.
+     */
+    @Transactional(readOnly = true)
+    public Set<UUID> schoolMentioners(UUID companyId, UUID recruitmentId) {
+        Set<UUID> found = new HashSet<>(documents.findSchoolMentioners(recruitmentId, companyId));
+        // 표시가 생기기 전에 저장한 서류는 표시를 채울 때까지 본문으로 확인한다
+        documents.findSchoolUnchecked(recruitmentId, companyId).stream()
+                .filter(ApplicationDocument::mentionsSchool)
+                .map(ApplicationDocument::getApplicationId)
+                .forEach(found::add);
+        return found;
+    }
+
+    /** 출신 학교 표시가 없는 예전 서류를 한 묶음 채우고 채운 개수를 돌려준다. */
+    @Transactional
+    public int fillSchoolMentions() {
+        List<ApplicationDocument> unchecked = documents.findSchoolUnchecked(PageRequest.of(0, 200));
+        unchecked.forEach(ApplicationDocument::checkSchoolMention);
+        return unchecked.size();
     }
 
     /**
@@ -707,6 +732,14 @@ public class ApplicationService {
     /** 블라인드 채용에서 보이는 서류 파일 이름. 지원자가 올린 파일 이름에는 이름이 들어 있곤 하다 (예: 김가온_이력서.pdf). */
     private static String blindFileName(JobApplication application, DocumentType type) {
         return ApplicantInfo.blindName(application.getApplicationNo()) + "_" + type.label() + ".pdf";
+    }
+
+    private static ApplicantInfo toInfo(ApplicantSummary summary, boolean hidden) {
+        return new ApplicantInfo(summary.id(), summary.recruitmentId(), summary.applicationNo(),
+                hidden ? ApplicantInfo.blindName(summary.applicationNo()) : summary.name(), summary.email(),
+                summary.careerYears(), summary.lastCompany(), JobApplication.lines(summary.qualificationShortfalls()),
+                summary.analysisStatus(), summary.submittedAt(), JobApplication.marks(summary.criterionMarks()),
+                JobApplication.lines(summary.highTalents()), JobApplication.lines(summary.midTalents()));
     }
 
     private static ApplicantInfo toInfo(JobApplication application, boolean hidden) {

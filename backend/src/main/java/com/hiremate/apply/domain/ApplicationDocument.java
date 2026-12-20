@@ -2,6 +2,7 @@ package com.hiremate.apply.domain;
 
 import com.hiremate.apply.DocumentNormalizationStatus;
 import com.hiremate.apply.NormalizedDocument;
+import com.hiremate.posting.BlindMask;
 import com.hiremate.posting.DocumentType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -71,6 +72,20 @@ public class ApplicationDocument {
     @Column(nullable = false)
     private Instant normalizationUpdatedAt = Instant.now();
 
+    /**
+     * 본문에 출신 학교를 다닌 문맥으로 썼는가. 본문이 바뀔 때마다 다시 본다. 이 표시가 생기기 전의 서류는 null이다.
+     * 블라인드 채용의 본문만 학교 이름을 가려 저장하므로 다른 채용의 서류는 늘 false다.
+     */
+    private Boolean schoolMentioned;
+
+    public boolean mentionsSchool() {
+        return schoolMentioned != null ? schoolMentioned : !BlindMask.attendedSentences(readingText()).isEmpty();
+    }
+
+    public void checkSchoolMention() {
+        schoolMentioned = !BlindMask.attendedSentences(readingText()).isEmpty();
+    }
+
     /** AI가 읽는 본문. 정제를 마쳤으면 정제 문서를 펼친 글이고, 정제 전이거나 정제에 실패했으면 PDF에서 추출한 본문이다. */
     public String readingText() {
         return normalizationStatus == DocumentNormalizationStatus.COMPLETED && normalizedDocument != null
@@ -102,6 +117,7 @@ public class ApplicationDocument {
         indexStatus = DocumentNormalizationStatus.PENDING;
         indexJobId = null;
         indexUpdatedAt = Instant.now();
+        checkSchoolMention();
     }
 
     /**
@@ -115,6 +131,7 @@ public class ApplicationDocument {
         normalizationUpdatedAt = Instant.now();
         indexStatus = document == null ? null : DocumentNormalizationStatus.PENDING;
         indexUpdatedAt = Instant.now();
+        checkSchoolMention();
     }
 
     /**
@@ -171,5 +188,6 @@ public class ApplicationDocument {
         this.fileName = fileName;
         this.sizeBytes = sizeBytes;
         this.text = text;
+        checkSchoolMention();
     }
 }
