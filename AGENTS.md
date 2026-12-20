@@ -101,6 +101,11 @@ src/main/java/com/hiremate/
   모든 줄을 확인해야 게시할 수 있고 게시하면 공고와 함께 잠긴다. 줄 글을 고치면 그 줄은 다시 확인을 받는다.
   확인한 기준은 `ScreeningRubric`의 유형과 판정 기준이 되고 평가 기준 버전에 들어간다. 확인한 기준이 없는 예전 게시
   공고는 지금처럼 AI가 분석 때 초안을 써서 판정한다. 기준은 지원자용 공고(`PublicPostingView`)에 넣지 않는다.
+- 전형 결과 확정은 전형을 종료하기 전이고 안내를 하나도 보내지 않았을 때만 담당자가 취소한다
+  (`ScreeningService.cancelConfirm`, `DELETE /api/stages/{stageId}/confirm`). 전형은 진행 중으로, 지원자는 확정 전 결정으로
+  돌아간다. 확정을 보고 만든 것은 그 모듈이 `recruit.StageConfirmCancelled`를 확정 취소 트랜잭션 안에서 받아 지우고
+  (안내 초안, 다음 면접 일시와 배정 작업), 되돌릴 수 없으면 예외로 취소를 막는다(안내를 보냈거나 보내는 중).
+  확정으로 새로 만드는 것이 생기면 이 이벤트도 함께 받는다.
 - AI Agent 구현은 `ai/infra`에 둔다. stub은 `@ConditionalOnAiMode(agent = ..., mode = AiMode.STUB)`,
   ai 서버를 부르는 구현은 `mode = AiMode.REMOTE`로 달고 `AiServerClient`로만 호출한다.
   연동 방식은 `hiremate.ai.agents.{key}`로 Agent마다 바꾼다(없으면 `hiremate.ai.mode`).
