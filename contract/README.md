@@ -125,3 +125,9 @@ HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 �
 답이 될 수 있어 화면이 다시 보내지 않는다.
 변경 명령의 `index`는 `addCard`, `addLine`, `addSkill`, `moveLine`이 들어갈 자리(0부터)다. `null`이거나 음수이거나 길이를 넘으면
 맨 뒤다. `setAnswer`의 `text`가 빈 글이면 답을 비운다(이미 빈 답이면 적용하지 않는다).
+
+`RubricDrafts`는 게시 전에 담당자가 확인할 판정 기준 초안이다(`candidate-analyst/rubric`). 요청은 공고 본문(`posting`)과
+초안을 쓸 줄(`lines`, 영역과 줄 글)이다. 초안을 쓰지 못한 줄은 `items`에서 빠지고 담당자가 직접 쓴다.
+`partial`은 복합 경험형(`COMPOSITE`)에만 있다. `confirm`은 초안이 고른 해석 가운데 담당자가 확정할 점이고 없으면 빈 글이다.
+`blocked`가 `true`면 채용 판단에 쓰면 안 되는 조건이라 초안을 쓰지 않았고 판정도 하지 않는다.
+backend는 초안을 공고에 남기지만 담당자가 확인하기 전에는 `ScreeningRubric`에 넣지 않는다.

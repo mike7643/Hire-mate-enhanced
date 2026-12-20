@@ -150,6 +150,20 @@ def publish(api: Api, posting: dict[str, object]) -> tuple[str, str]:
     api.post(f"{base}/ai-requests", {"message": STAGE_PLAN})
     api.post(f"{base}/suggestion/apply")
     api.put(base, posting)
+    # 평가 기준을 확인해야 게시할 수 있다. AI 초안을 받아 그대로 확인한다. 초안을 못 받은 줄은 공고 문장으로 채운다
+    view = api.post(f"{base}/criteria/draft").json()
+    lines = [
+        {
+            "category": line["category"],
+            "text": line["text"],
+            "criterionType": line["criterionType"],
+            "met": line["met"] or f"서류에서 '{line['text']}'을 확인할 수 있다",
+            "partial": line["partial"],
+            "unmet": line["unmet"] or f"서류에서 '{line['text']}'이 확인되지 않는다",
+        }
+        for line in view["lines"]
+    ]
+    api.put(f"{base}/criteria", {"lines": lines})
     now = datetime.now(UTC)
     api.post(
         f"{base}/publish",

@@ -64,6 +64,7 @@ const posting: Posting = {
   poster: { ...initialPoster(), enabled: true, color: '#116644' },
   required: { qualifications: [], preferred: [] },
   applicationForm: null,
+  criteriaConfirmed: true,
   evaluation: {
     areas: null,
     companyAreas: { qualification: 50, preference: 20, talent: 30 },
@@ -123,16 +124,16 @@ function editor(fail = false) {
 
 describe('게시 형식 선택', () => {
   it.each([
-    ['글 공고 선택', false, 'publish'],
-    ['포스터 공고 선택', true, 'poster'],
-  ] as const)('%s을 저장한 뒤 해당 단계로 이동한다', async (label, enabled, step) => {
+    ['글 공고 선택', false],
+    ['포스터 공고 선택', true],
+  ] as const)('%s을 저장한 뒤 평가 기준 단계로 이동한다', async (label, enabled) => {
     const { router, saved } = editor()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '선택' })).toBeDisabled()
     expect(screen.getAllByText(posting.content.title)).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: label }))
     fireEvent.click(screen.getByRole('button', { name: '선택' }))
-    await waitFor(() => expect(router.state.location.pathname).toMatch(new RegExp(`/${step}$`)))
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/\/criteria$/))
     expect(saved).toEqual([{ ...posting.poster, enabled }])
   })
 

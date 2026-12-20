@@ -80,6 +80,7 @@ class PostingTests extends IntegrationTest {
         JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
         String draftBase = "/api/recruitments/" + draft.path("recruitmentId").asString() + "/posting";
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, draftBase);
         JsonNode rejected = json(expect(hr.post(draftBase + "/publish", Map.of("openAt",
                 now.minus(3, ChronoUnit.DAYS).toString(), "closeAt", now.minus(1, ChronoUnit.HOURS).toString())), 400));
         assertThat(rejected.path("code").asString()).isEqualTo("INVALID_PERIOD");
@@ -258,6 +259,7 @@ class PostingTests extends IntegrationTest {
         assertThat(applied.path("salary").asString()).isEqualTo("회사 내규에 따름");
 
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         JsonNode careers = json(expect(anonymous().get("/api/public/postings/" + draft.path("postingId").asString()),
@@ -291,12 +293,14 @@ class PostingTests extends IntegrationTest {
         Instant now = Instant.now();
         Map<String, Object> period = Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString());
+        TestFixtures.confirmCriteria(hr, base);
         assertThat(json(expect(hr.post(base + "/publish", period), 409)).path("code").asString())
                 .isEqualTo("BLIND_CONDITION");
 
         // 직무와 관련된 전공은 블라인드여도 쓸 수 있다
         content.put("qualifications", List.of("Java 기초 지식"));
         expect(hr.put(base, content), 200);
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", period), 200);
         JsonNode careers = json(expect(anonymous().get("/api/public/postings/" + draft.path("postingId").asString()),
                 200));
@@ -344,6 +348,7 @@ class PostingTests extends IntegrationTest {
         content.put("requiredPreferred", List.of());
         expect(hr.put(base, content), 200);
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         JsonNode careers = json(expect(anonymous().get("/api/public/postings/" + draft.path("postingId").asString()),
@@ -500,6 +505,7 @@ class PostingTests extends IntegrationTest {
 
     private static void publish(TestApi hr, String base) throws Exception {
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
     }
@@ -555,6 +561,7 @@ class PostingTests extends IntegrationTest {
         expect(newHr().put(base + "/stages", Map.of("stages", List.of(stage("서류", "DOCUMENT")))), 404);
 
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         expect(hr.put(base + "/stages", Map.of("stages", List.of(stage("서류 전형", "DOCUMENT")))), 409);
@@ -573,6 +580,7 @@ class PostingTests extends IntegrationTest {
         expect(hr.put(base + "/stages", Map.of("stages", List.of(stage("서류 전형", "DOCUMENT"),
                 stage("1차 면접", "INTERVIEW")))), 200);
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
 
@@ -720,6 +728,7 @@ class PostingTests extends IntegrationTest {
                 "홍길동님, 결제 백엔드 개발자 지원번호는 1번입니다.", "본 메일은 발신 전용입니다.");
 
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         expect(hr.put(settings, Map.of("subject", "[{회사명}] {지원자명}님 지원 확인",
@@ -766,6 +775,7 @@ class PostingTests extends IntegrationTest {
 
         expect(anonymous().get("/api/public/postings/" + postingId), 404);
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         JsonNode published = json(expect(hr.post(base + "/publish", Map.of(
                 "openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(7, ChronoUnit.DAYS).toString())), 200));
@@ -953,6 +963,7 @@ class PostingTests extends IntegrationTest {
         content.put("applicationForm", form(false, "NONE", question("q1", "지원 동기", 800)));
         JsonNode saved = json(expect(hr.put(base, content), 200)).path("applicationForm");
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
 

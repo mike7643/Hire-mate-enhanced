@@ -11,7 +11,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** 공고 편집 화면에 필요한 공고 전체. applicationForm이 null이면 지금까지의 PDF 지원서를 쓰는 공고다. */
+/**
+ * 공고 편집 화면에 필요한 공고 전체. applicationForm이 null이면 지금까지의 PDF 지원서를 쓰는 공고다.
+ * criteriaConfirmed는 자격요건 · 우대사항의 모든 줄에 담당자가 확인한 판정 기준이 있는지다. false면 게시할 수 없다.
+ */
 public record PostingView(UUID postingId, UUID recruitmentId, String companyName, RecruitmentStatus status,
         PostingContent content, List<String> notices, List<PostingStage> stages, List<RequiredDocument> documents,
         @Schema(nullable = true) Instant openAt, @Schema(nullable = true) Instant closeAt,
@@ -19,7 +22,7 @@ public record PostingView(UUID postingId, UUID recruitmentId, String companyName
         @Schema(nullable = true) PostingSuggestionView suggestion,
         @Schema(nullable = true) PosterDesign poster, RequiredCriteria required,
         @Schema(nullable = true) ApplicationFormSpec applicationForm,
-        @Schema(nullable = true) EvaluationView evaluation) {
+        @Schema(nullable = true) EvaluationView evaluation, boolean criteriaConfirmed) {
 
     /**
      * 서류 평가 비중과 중요도. 중요도가 생기기 전에 게시한 공고면 evaluation 자체가 null이다.

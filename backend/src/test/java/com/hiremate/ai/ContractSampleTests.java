@@ -23,6 +23,7 @@ import com.hiremate.ai.application.InterviewQuestionsRequest;
 import com.hiremate.ai.application.InterviewerMemo;
 import com.hiremate.ai.application.PostingAgent;
 import com.hiremate.ai.application.ReportBundle;
+import com.hiremate.ai.application.RubricDrafts;
 import com.hiremate.ai.application.TalentFit;
 import com.hiremate.ai.application.TalentFitRequest;
 import com.hiremate.apply.ApplicantDetail;
@@ -73,6 +74,7 @@ class ContractSampleTests {
     /** 샘플 파일 이름 → 타입. ai의 tests/test_contract.py SAMPLES와 같게 유지한다. */
     private static final Map<String, Class<?>> SAMPLES = Map.ofEntries(
             Map.entry("ApplicantDetail", ApplicantDetail.class),
+            Map.entry("RubricDrafts", RubricDrafts.class),
             Map.entry("ApplicationAnalysis", ApplicationAnalysis.class),
             Map.entry("DocumentIndexRequest", DocumentIndexRequest.class),
             Map.entry("DocumentIndexResult", DocumentIndexResult.class),

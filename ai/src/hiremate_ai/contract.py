@@ -504,6 +504,43 @@ class FeatureLabels(ContractModel):
     labels: list[str]
 
 
+class RubricDraftLine(ContractModel):
+    """판정 기준 초안을 쓸 공고 줄 하나 (CandidateAnalyst.rubric의 매개변수 lines)."""
+
+    category: CriterionCategory
+    text: str
+
+
+class RubricDraftsRequest(ContractModel):
+    """게시 전에 판정 기준 초안을 쓸 공고와 줄들 (CandidateAnalyst.rubric의 매개변수)."""
+
+    posting: PostingContent
+    lines: list[RubricDraftLine]
+
+
+class RubricDraftItem(ContractModel):
+    """공고 줄 하나의 판정 기준 초안. 담당자가 보고 고친 뒤 확인해야 판정에 쓴다.
+
+    partial은 복합 경험형(COMPOSITE)에만 있다. confirm은 초안이 고른 해석 가운데 담당자가 확정할 점이다(없으면 빈 글).
+    blocked면 채용 판단에 쓰면 안 되는 조건이라 초안을 쓰지 않았고 판정도 하지 않는다 (규칙 6).
+    """
+
+    category: CriterionCategory
+    text: str
+    criterion_type: CriterionType
+    met: str
+    partial: str | None
+    unmet: str
+    confirm: str
+    blocked: bool
+
+
+class RubricDrafts(ContractModel):
+    """공고 줄들의 판정 기준 초안 (ai.application.RubricDrafts). 초안을 쓰지 못한 줄은 빠져 있다."""
+
+    items: list[RubricDraftItem]
+
+
 class CompanyFactorsRequest(ContractModel):
     """회사 소개 · 조직 문화 글 (CandidateAnalyst.factors의 매개변수)."""
 

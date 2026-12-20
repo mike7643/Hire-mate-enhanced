@@ -47,6 +47,7 @@ const posting: Posting = {
   poster: initialPoster(),
   required: { qualifications: [], preferred: [] },
   applicationForm: DEFAULT_APPLICATION_FORM,
+  criteriaConfirmed: true,
   evaluation: {
     areas: null,
     companyAreas: { qualification: 50, preference: 20, talent: 30 },

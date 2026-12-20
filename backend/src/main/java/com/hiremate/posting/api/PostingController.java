@@ -4,6 +4,7 @@ import com.hiremate.file.FileContent;
 import com.hiremate.global.AuthenticatedMember;
 import com.hiremate.mail.MailPreview;
 import com.hiremate.posting.PosterDesign;
+import com.hiremate.posting.PostingCriteria;
 import com.hiremate.posting.PostingService;
 import com.hiremate.posting.PostingView;
 import com.hiremate.posting.PublicPostingView;
@@ -91,6 +92,18 @@ public class PostingController {
     public PostingView applySuggestion(AuthenticatedMember member, @PathVariable UUID recruitmentId,
             @Valid @RequestBody(required = false) SuggestionFieldsRequest request) {
         return postings.applySuggestion(member.companyId(), recruitmentId, SuggestionFieldsRequest.fields(request));
+    }
+
+    @GetMapping("/api/recruitments/{recruitmentId}/posting/criteria")
+    public PostingCriteria.CriteriaView criteria(AuthenticatedMember member, @PathVariable UUID recruitmentId) {
+        return postings.criteria(member.companyId(), recruitmentId);
+    }
+
+    /** 담당자가 줄마다 본 판정 기준을 확인한다. 확인해야 게시할 수 있다. */
+    @PutMapping("/api/recruitments/{recruitmentId}/posting/criteria")
+    public PostingCriteria.CriteriaView confirmCriteria(AuthenticatedMember member, @PathVariable UUID recruitmentId,
+            @Valid @RequestBody CriteriaRequest request) {
+        return postings.confirmCriteria(member.companyId(), recruitmentId, request.lines());
     }
 
     @PostMapping("/api/recruitments/{recruitmentId}/posting/publish")

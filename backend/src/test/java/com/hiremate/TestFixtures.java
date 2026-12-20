@@ -6,6 +6,7 @@ import static com.hiremate.TestApi.json;
 import java.io.ByteArrayOutputStream;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +71,7 @@ public final class TestFixtures {
             expect(hr.post(base + "/suggestion/apply", null), 200);
         }
         Instant now = Instant.now();
+        confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         return new Posting(id, draft.path("postingId").asString());
@@ -182,5 +184,28 @@ public final class TestFixtures {
         public String applyPath() {
             return "/api/public/postings/" + postingId + "/applications";
         }
+    }
+
+    /**
+     * 게시 전에 평가 기준을 확인한다. 아직 기준이 없는 줄은 stub 초안을 받고, 모든 줄을 그대로 확인한다.
+     * 게시한 공고면 아무것도 하지 않는다.
+     */
+    public static void confirmCriteria(TestApi hr, String base) throws Exception {
+        JsonNode view = json(expect(hr.post(base + "/criteria/draft", null), 200));
+        if (view.path("locked").asBoolean()) {
+            return;
+        }
+        List<Map<String, Object>> lines = new ArrayList<>();
+        for (JsonNode line : view.path("lines")) {
+            Map<String, Object> input = new HashMap<>();
+            input.put("category", line.path("category").asString());
+            input.put("text", line.path("text").asString());
+            input.put("criterionType", line.path("criterionType").asString());
+            input.put("met", line.path("met").asString());
+            input.put("partial", line.path("partial").isNull() ? null : line.path("partial").asString());
+            input.put("unmet", line.path("unmet").asString());
+            lines.add(input);
+        }
+        expect(hr.put(base + "/criteria", Map.of("lines", lines)), 200);
     }
 }

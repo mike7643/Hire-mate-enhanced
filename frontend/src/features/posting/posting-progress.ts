@@ -1,6 +1,6 @@
 import type { Member } from '@/lib/auth'
 
-export type PostingStep = 'content' | 'poster' | 'publish'
+export type PostingStep = 'content' | 'criteria' | 'poster' | 'publish'
 type Owner = Pick<Member, 'companyId' | 'memberId'>
 
 function key(owner: Owner, recruitmentId: string) {
@@ -9,9 +9,10 @@ function key(owner: Owner, recruitmentId: string) {
 
 /** 공고 내용이 아닌 마지막 편집 위치만 계정·기업·공고별로 이 브라우저에 보관한다. */
 export function rememberPostingStep(owner: Owner, pathname: string): void {
-  const match = /^\/hr\/recruitments\/([^/]+)\/posting(?:\/(poster|publish|status))?\/?$/.exec(
-    pathname,
-  )
+  const match =
+    /^\/hr\/recruitments\/([^/]+)\/posting(?:\/(criteria|poster|publish|status))?\/?$/.exec(
+      pathname,
+    )
   if (!match) return
   try {
     if (match[2] === 'status') localStorage.removeItem(key(owner, match[1]))
@@ -28,7 +29,9 @@ export function lastPostingStep(
   if (!owner) return undefined
   try {
     const step = localStorage.getItem(key(owner, recruitmentId))
-    return step === 'content' || step === 'poster' || step === 'publish' ? step : undefined
+    return step === 'content' || step === 'criteria' || step === 'poster' || step === 'publish'
+      ? step
+      : undefined
   } catch {
     return undefined
   }

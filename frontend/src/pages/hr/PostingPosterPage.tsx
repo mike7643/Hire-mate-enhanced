@@ -805,7 +805,7 @@ function PosterEditor({ posting }: { posting: Posting }) {
           disabled={busy}
           onClick={() => {
             const back = () =>
-              void navigate('/hr/recruitments/' + posting.recruitmentId + '/posting')
+              void navigate('/hr/recruitments/' + posting.recruitmentId + '/posting/criteria')
             if (!editable) {
               back()
               return

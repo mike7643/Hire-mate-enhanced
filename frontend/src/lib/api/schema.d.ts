@@ -196,6 +196,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recruitments/{recruitmentId}/posting/criteria": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["criteria"];
+        put: operations["confirmCriteria"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/interviewer/sessions/{stageId}/{applicationId}/opinions/me": {
         parameters: {
             query?: never;
@@ -926,6 +942,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recruitments/{recruitmentId}/posting/criteria/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["draft"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2613,6 +2645,7 @@ export interface components {
             required: components["schemas"]["RequiredCriteria"];
             applicationForm: components["schemas"]["ApplicationFormSpec"] | null;
             evaluation: components["schemas"]["EvaluationView"] | null;
+            criteriaConfirmed: boolean;
         };
         RequiredCriteria: {
             qualifications: string[];
@@ -2634,6 +2667,39 @@ export interface components {
         };
         StagesRequest: {
             stages: components["schemas"]["StageItem"][];
+        };
+        CriteriaInput: {
+            /** @enum {string} */
+            category: "QUALIFICATION" | "PREFERENCE";
+            text: string;
+            /** @enum {string} */
+            criterionType: "CONDITION" | "SINGLE" | "COMPOSITE";
+            met: string;
+            partial: string | null;
+            unmet: string;
+        };
+        CriteriaRequest: {
+            lines: components["schemas"]["CriteriaInput"][];
+        };
+        CriteriaLineView: {
+            /** @enum {string} */
+            category: "QUALIFICATION" | "PREFERENCE";
+            text: string;
+            required: boolean;
+            drafted: boolean;
+            /** @enum {string} */
+            criterionType: "CONDITION" | "SINGLE" | "COMPOSITE";
+            met: string;
+            partial: string | null;
+            unmet: string;
+            confirm: string;
+            blocked: boolean;
+            confirmed: boolean;
+        };
+        CriteriaView: {
+            locked: boolean;
+            confirmed: boolean;
+            lines: components["schemas"]["CriteriaLineView"][];
         };
         OpinionRequest: {
             /** @enum {string} */
@@ -3622,11 +3688,12 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
+            number: boolean;
+            valueNode: boolean;
+            container: boolean;
             missingNode: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
-            valueNode: boolean;
-            container: boolean;
             string: boolean;
             integralNumber: boolean;
             pojo: boolean;
@@ -3641,7 +3708,6 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
-            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -4202,8 +4268,8 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            token: string;
             headerName: string;
+            token: string;
             parameterName: string;
         };
         CsrfResponse: {
@@ -4620,6 +4686,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PostingView"];
+                };
+            };
+        };
+    };
+    criteria: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recruitmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CriteriaView"];
+                };
+            };
+        };
+    };
+    confirmCriteria: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recruitmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriteriaRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CriteriaView"];
                 };
             };
         };
@@ -5987,6 +6101,28 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": components["schemas"]["ChatStatus"] | components["schemas"]["PosterProposal"] | components["schemas"]["ChatError"];
+                };
+            };
+        };
+    };
+    draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recruitmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CriteriaView"];
                 };
             };
         };

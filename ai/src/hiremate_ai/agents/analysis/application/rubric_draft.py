@@ -16,7 +16,14 @@ from pydantic import BaseModel, Field
 
 from hiremate_ai.agents.analysis.application.ask import ask
 from hiremate_ai.agents.analysis.application.types import Criterion, EvaluationRules, Note
-from hiremate_ai.contract import CriterionType, PostingContent
+from hiremate_ai.agents.guardrails import blocked_attribute
+from hiremate_ai.contract import (
+    CriterionType,
+    PostingContent,
+    RubricDraftItem,
+    RubricDraftLine,
+    RubricDrafts,
+)
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 from hiremate_ai.llm.recipe import analysis_recipe, fingerprint
@@ -144,6 +151,50 @@ async def draft_fallback_rules(
         if (item := drafted.get(criterion.criterion_id)) is not None and item.confirm.strip()
     }
     return applied, tuple(_with_confirm(note, confirms) for note in notes)
+
+
+async def draft_lines(llm: LlmClient, posting: PostingContent, lines: Sequence[RubricDraftLine]) -> RubricDrafts:
+    """게시 전에 담당자가 확인할 판정 기준 초안. 분석 때 쓰는 초안과 같은 지시문으로 쓴다.
+
+    채용 판단에 쓰면 안 되는 조건인 줄은 모델에게 묻지 않고 blocked로 돌려준다. 모델이 충족이나 미충족을 비운 줄은
+    돌려주지 않아 담당자가 직접 쓰게 한다. 물을 줄이 없으면 모델을 부르지 않는다.
+    """
+    items: dict[int, RubricDraftItem] = {}
+    targets: list[tuple[int, RubricDraftLine]] = []
+    for index, line in enumerate(lines):
+        if blocked_attribute(line.text, blind=posting.blind):
+            items[index] = RubricDraftItem(
+                category=line.category,
+                text=line.text,
+                criterion_type=CriterionType.SINGLE,
+                met="",
+                partial=None,
+                unmet="",
+                confirm="",
+                blocked=True,
+            )
+        else:
+            targets.append((index, line))
+    if targets:
+        draft = await _ask_draft(llm, [f"{line.category.value}: {line.text}" for _, line in targets], posting)
+        by_number = {item.number: item for item in draft.items}
+        for number, (index, line) in enumerate(targets, start=1):
+            written = by_number.get(number)
+            if written is None or not written.met.strip() or not written.unmet.strip():
+                continue
+            kind = CriterionType(written.criterion_type)
+            partial = written.partial.strip() if kind == CriterionType.COMPOSITE else ""
+            items[index] = RubricDraftItem(
+                category=line.category,
+                text=line.text,
+                criterion_type=kind,
+                met=written.met.strip(),
+                partial=partial or None,
+                unmet=written.unmet.strip(),
+                confirm=written.confirm.strip(),
+                blocked=False,
+            )
+    return RubricDrafts(items=[items[index] for index in sorted(items)])
 
 
 def _with_confirm(note: Note, confirms: dict[str, str]) -> Note:

@@ -91,6 +91,9 @@ function StatusView({ posting }: { posting: Posting }) {
         )}
         <div className="ml-auto flex gap-2">
           <Button variant="outline" asChild>
+            <Link to={`/hr/recruitments/${posting.recruitmentId}/posting/criteria`}>평가 기준</Link>
+          </Button>
+          <Button variant="outline" asChild>
             <Link to={`/hr/recruitments/${posting.recruitmentId}/posting`}>
               <Pencil />
               공고 수정

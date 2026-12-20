@@ -17,6 +17,8 @@ it('공고마다 마지막 방문 단계를 기억하고 이전으로 돌아간 
   rememberPostingStep(member, '/hr/recruitments/another/posting/publish')
   expect(lastPostingStep(member, 'draft-1')).toBe('poster')
   expect(lastPostingStep(member, 'another')).toBe('publish')
+  rememberPostingStep(member, `${base}/criteria`)
+  expect(lastPostingStep(member, 'draft-1')).toBe('criteria')
   rememberPostingStep(member, base)
   expect(lastPostingStep(member, 'draft-1')).toBe('content')
   rememberPostingStep(member, `${base}/status`)
