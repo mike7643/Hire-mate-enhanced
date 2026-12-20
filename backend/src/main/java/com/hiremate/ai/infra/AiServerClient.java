@@ -26,12 +26,16 @@ import tools.jackson.databind.json.JsonMapper;
  * 응답 본문은 메서드 반환 타입의 JSON이다. 연결 실패 · 시간 초과 · 오류 응답은 502 AI_UNAVAILABLE로 바꾼다.
  *
  * <p>Root plan은 SSE로 받는다({@link #stream}). status · item 이벤트는 진행 알림으로 넘기고 done 이벤트가 결과다.
- * hiremate.ai.timeout은 응답을 한 번에 받는 호출({@link #post})에만 쓴다.
+ * hiremate.ai.timeout은 응답을 한 번에 받는 호출({@link #post})에만 쓴다. 그 호출에는 기다리는 시간을 헤더로 알려
+ * ai 서버도 같은 시간에 처리를 멈추게 한다. 기다리는 시간은 이 설정 한 곳에서 정한다.
  *
  * <p>지원 접수 분석(Application Agent)은 이 클라이언트로 기다리지 않고 job 모듈의 대기열로 AI 워커에 맡긴다.
  */
 @Component
 class AiServerClient {
+
+    /** 이 요청을 기다리는 시간(초). ai 서버가 이 시간이 지나면 처리를 멈춘다 (ai api/deadline.py). */
+    static final String TIMEOUT_HEADER = "X-Hiremate-Timeout-Seconds";
 
     private static final Logger log = LoggerFactory.getLogger(AiServerClient.class);
     private static final ParameterizedTypeReference<ServerSentEvent<String>> EVENTS =
@@ -58,6 +62,7 @@ class AiServerClient {
         try {
             response = client.post()
                     .uri(path)
+                    .header(TIMEOUT_HEADER, String.valueOf(timeout.toSeconds()))
                     .bodyValue(body)
                     .retrieve()
                     .bodyToMono(type)
