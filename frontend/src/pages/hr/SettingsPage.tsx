@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { useCompanyProfile, usePostingSettings } from '@/features/company/api'
 import { CompanyProfileForm } from '@/features/company/CompanyProfileForm'
 import { EvaluationSettingsForm } from '@/features/company/EvaluationSettingsForm'
+import { HrAccounts } from '@/features/company/HrAccounts'
 import { InterviewerAccounts } from '@/features/company/InterviewerAccounts'
 import { MailStyleForm } from '@/features/company/MailStyleForm'
 import { NoticeTemplateForm } from '@/features/company/NoticeTemplateForm'
@@ -18,10 +19,11 @@ const SECTIONS = [
   { key: 'posting', label: '채용 공고', path: '/hr/settings/posting' },
   { key: 'evaluation', label: '평가 기준', path: '/hr/settings/evaluation' },
   { key: 'mail', label: '안내 메일', path: '/hr/settings/mail' },
+  { key: 'members', label: '담당자', path: '/hr/settings/members' },
   { key: 'interviewers', label: '면접관', path: '/hr/settings/interviewers' },
 ] as const
 
-// 설정: 회사 소개 · 채용 공고 · 안내 메일 (기획 v7 §6), 평가 기준, 면접관 계정 (면접관 모드)
+// 설정: 회사 소개 · 채용 공고 · 안내 메일 (기획 v7 §6), 평가 기준, 담당자 계정, 면접관 계정 (면접관 모드)
 export function SettingsPage() {
   const { section = 'company' } = useParams()
   const profile = useCompanyProfile()
@@ -75,6 +77,8 @@ export function SettingsPage() {
             <NoticeTemplateForm />
             <MailStyleForm />
           </>
+        ) : section === 'members' ? (
+          <HrAccounts />
         ) : section === 'interviewers' ? (
           <InterviewerAccounts />
         ) : (
