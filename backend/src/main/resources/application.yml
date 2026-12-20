@@ -70,11 +70,14 @@ hiremate:
     stream: hiremate:jobs
     result-stream: hiremate:job-results
     # 결과를 읽는 소비자 그룹과 이 서버의 이름. backend를 여러 대 띄우면 서버마다 consumer를 다르게 준다
+    # 이름이 바뀌거나 서버가 죽어도 남은 결과는 retry-interval 뒤에 다른 서버가 가져간다
     group: backend
     consumer: ${HOSTNAME:backend}
     # 결과 스트림을 읽는 간격과, 기록하지 못하고 남은 결과를 다시 읽는 간격
     poll-interval: 1s
     retry-interval: 1m
+    # 결과 하나를 이 횟수만큼 읽고도 기록하지 못하면 작업 실패로 알리고 result-stream + ':dead'로 옮긴다
+    max-deliveries: 5
     # 분석 중인 지원서가 이 시간이 지나도록 대기열에 없으면(Redis를 비웠거나 넣지 못했으면) 다시 넣는다
     recover-after: 10m
   report:
