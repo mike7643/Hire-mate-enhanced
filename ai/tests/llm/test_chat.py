@@ -287,12 +287,36 @@ async def test_tool_agent_records_each_model_call() -> None:
 
 
 async def test_tool_agent_reports_format_failure_when_final_answer_is_missing() -> None:
-    llm = chat_llm(["본문으로 온 답"], RecordingCallLog(), [])
+    llm = chat_llm(["본문으로 온 답", "또 본문으로 온 답"], RecordingCallLog(), [])
 
     with pytest.raises(LlmOutputError, match="형식") as failure:
-        await llm.tool_agent(Summary, agent="root", system="", tools=[career]).run("경력")
+        await llm.tool_agent(Summary, agent="root", system="", tools=[career]).run("경력", ask_again=True)
 
     assert failure.value.reason is chat.LlmFailureReason.FORMAT
+
+
+async def test_tool_agent_asks_again_when_rewrite_comes_as_text() -> None:
+    """작은 모델은 고쳐 쓰라고 하면 도구 대신 본문으로 답하기도 한다. 한 번은 도구로 다시 내게 한다."""
+
+    async def validate(result: Summary) -> str | None:
+        return "근거가 없다" if result.text == "미확인" else None
+
+    requests: list[dict[str, Any]] = []
+    llm = chat_llm(
+        [
+            tool_completion(("Summary", {"text": "미확인"})),
+            "본문으로 온 답",
+            tool_completion(("Summary", {"text": "확인"})),
+        ],
+        RecordingCallLog(),
+        requests,
+    )
+
+    agent = llm.tool_agent(Summary, agent="root", system="", tools=[])
+    result = await agent.run("확인", validate=validate, ask_again=True)
+
+    assert result.text == "확인"
+    assert requests[2]["messages"][-1]["content"] == chat.ANSWER_WITH_TOOL
 
 
 async def test_tool_agent_reports_validation_failure_after_unsuccessful_rewrite() -> None:

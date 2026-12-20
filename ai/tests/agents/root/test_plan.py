@@ -12,16 +12,19 @@ from hiremate_ai.agents.root.plan import (
     EMPTY_FIND,
     NO_MENTIONS_HINT,
     NO_SCOPE,
+    NO_TABS_HINT,
     PICKS_INVALID,
     PLAN_SYSTEM,
     TABS_INVALID,
     AnswerPlan,
+    ClarifyPlan,
     EditPlan,
     FindPlan,
     has_condition,
     make_plan,
     screen_text,
 )
+from hiremate_ai.agents.root.scope import NO_SUBJECT, UNKNOWN_PICK, Scope
 from hiremate_ai.agents.root.types import ChatContext, ChatTab
 from hiremate_ai.contract import ApplicantDetail, CompanyProfile, PostingContent
 from hiremate_ai.llm.fake import FakeLlm, ToolCall
@@ -61,7 +64,7 @@ def test_screen_lists_referable_people_only(
 
     assert "[멘션] C1 정유민" in text
     assert "[선택] C2 김하늘" in text
-    assert "[이전 결과] 1. C6 한예린" in text
+    assert "[이전 결과] 1번째 C6 한예린" in text
     assert "[현재 요청] 요청" in text
     assert "박서준" not in text
 
@@ -112,6 +115,81 @@ async def test_unknown_tab_is_rewritten_once(
 
     assert isinstance(plan.form, EditPlan) and plan.form.scope.tabs == ["T1", "T2"]
     assert TABS_INVALID in llm.calls[1].user
+
+
+async def test_tab_the_request_never_mentioned_is_rewritten_then_asked(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    # 새 대화의 '그 사람 어때?'에 다른 탭의 선택 지원자를 대신 넣지 않는다
+    context = tabbed(
+        context_of(sample_applicants, sample_company, sample_posting, message="그 사람 어때?"), sample_applicants
+    )
+    guess = ToolCall("answer", {"scope": {"tabs": ["T2"]}})
+    llm = FakeLlm(guess, guess)
+
+    plan = await make_plan(llm, context, [], None, [])
+
+    assert NO_TABS_HINT in llm.calls[1].user
+    assert isinstance(plan.form, ClarifyPlan) and plan.form.message == NO_SUBJECT
+
+
+async def test_tab_is_used_when_the_request_names_it(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = tabbed(
+        context_of(sample_applicants, sample_company, sample_posting, message="시스템 연동에 모은 사람들 비교해줘"),
+        sample_applicants,
+    )
+    llm = FakeLlm(ToolCall("answer", {"scope": {"tabs": ["T2"]}}))
+
+    plan = await make_plan(llm, context, [], None, [])
+
+    assert plan.scope is not None and plan.scope.tabs == ["T2"]
+
+
+async def test_pick_by_order_is_told_the_candidate_number(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting, message="두 번째 사람 자세히")
+    result = [str(sample_applicants[name].info.application_id) for name in ("김하늘", "한예린")]
+    llm = FakeLlm(
+        ToolCall("answer", {"scope": {"picks": [2]}}),
+        ToolCall("answer", {"scope": {"picks": ["C6"]}}),
+    )
+
+    plan = await make_plan(llm, context, [], result, [])
+
+    assert plan.scope is not None and plan.scope.picks == ["C6"]
+    assert "1번째 C2 김하늘, 2번째 C6 한예린" in llm.calls[1].user.split(PICKS_INVALID)[1]
+
+
+async def test_pick_still_unknown_after_rewrite_is_asked(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    wrong = ToolCall("answer", {"scope": {"picks": ["C99"]}})
+
+    plan = await make_plan(FakeLlm(wrong, wrong), context, [], None, [])
+
+    assert isinstance(plan.form, ClarifyPlan) and plan.form.message == UNKNOWN_PICK
+
+
+def test_number_picks_are_read_as_text() -> None:
+    assert Scope.model_validate({"picks": [2, "C3"]}).picks == ["2", "C3"]
+
+
+async def test_find_with_comparison_is_analyzed_instead(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    # 찾기는 조건에 맞는 사람을 모두 선택에 넣는다. 비교해 고르라는 부탁을 말없이 빠뜨리지 않는다
+    message = "Kafka 써 본 사람 찾아 비교하고 제일 나은 사람 넣어줘"
+    context = context_of(sample_applicants, sample_company, sample_posting, message=message)
+    llm = FakeLlm(ToolCall("find", {**FIND_KAFKA, "scope": {"sources": ["all"]}, "compare": True}))
+
+    plan = await make_plan(llm, context, [], None, [])
+
+    assert plan.kind == "answer" and isinstance(plan.form, AnswerPlan)
+    assert plan.form.select_after and plan.form.scope.sources == ["all"]
 
 
 async def test_unknown_pick_is_rewritten_once(

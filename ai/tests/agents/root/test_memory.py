@@ -181,7 +181,7 @@ async def test_applied_partial_search_updates_history_and_the_next_result(contex
     llm = FakeLlm(*answer("C1", scope={"picks": ["C1"]}))
     await run_plan(llm, ask(context, "그중 첫 번째 사람은?"), saver=saver, thread=thread)
     screen = plan_calls(llm)[0].user
-    assert "[이전 결과] 1. C1 정유민" in screen and "[직전 대상] C1 정유민" in screen
+    assert "[이전 결과] 1번째 C1 정유민" in screen and "[직전 대상] C1 정유민" in screen
 
 
 async def test_applied_empty_search_restores_the_subject_before_the_proposed_plan(context: ChatContext) -> None:
@@ -437,7 +437,7 @@ async def test_ordinal_from_previous_result(context: ChatContext) -> None:
     assert first.targets[1] == ids(context, "김하늘")[0]
     assert plan.items[0].application_id == first.targets[1]
     screen = plan_calls(llm)[-1].user
-    assert "[이전 결과] 1. C1 정유민 2. C2 김하늘 3. C6 한예린" in screen
+    assert "[이전 결과] 1번째 C1 정유민, 2번째 C2 김하늘, 3번째 C6 한예린" in screen
     assert "금융 경험 있는 사람 찾아줘" in screen.split('kind="history"', 1)[1]
 
 
@@ -512,6 +512,6 @@ async def test_questions_become_ordered_result_for_followup(interview: ChatConte
     await run_plan(llm, interview, saver=saver, thread=thread)
     await run_plan(llm, ask(interview, "방금 만든 질문은 왜 만든 거야?"), saver=saver, thread=thread)
     assert (await saved_values(saver, thread))["result"] == [str(ids(interview, "정유민")[0])]
-    assert "[이전 결과] 1. C1 정유민" in plan_calls(llm)[-1].user
+    assert "[이전 결과] 1번째 C1 정유민" in plan_calls(llm)[-1].user
     analysis = [call for call in llm.calls if call.output.__name__ == "AnalysisReply"][-1]
     assert FOCUS in analysis.user

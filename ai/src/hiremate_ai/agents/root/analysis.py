@@ -17,9 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hiremate_ai.agents.guardrails import blocked_attribute, blocked_reply
 from hiremate_ai.agents.root.delegation import KEEP_CALLS, Delegation
 from hiremate_ai.agents.root.find import SEARCH_STATUS, SearchQuery, plan_find, search_criteria
-from hiremate_ai.agents.root.ledger import Ledger
+from hiremate_ai.agents.root.ledger import RESULT_SOURCE, Ledger
 from hiremate_ai.agents.root.plan import EMPTY_FIND, NO_MESSAGE, Form, has_condition
 from hiremate_ai.agents.root.progress import Progress, names, nested
+from hiremate_ai.agents.root.stages import reached
 from hiremate_ai.agents.root.toolkit import (
     OUT_OF_SCOPE,
     RootToolContext,
@@ -38,12 +39,16 @@ from hiremate_ai.agents.root.toolkit import (
 )
 from hiremate_ai.agents.root.turns import Turn
 from hiremate_ai.agents.root.types import CandidateRow, ChatContext, ChatPlan
+from hiremate_ai.contract import StageType
 from hiremate_ai.llm.chat import LlmFailureReason, LlmOutputError, record_interrupted_model_tool, reserve_model_calls
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block
 from hiremate_ai.ncs_search.cite import find_sources, source_path
 
 FEW_TARGETS = 5
+KEEP_SELECTION = "찾은 사람을 비교해 누가 왜 앞서 보이는지 답한다. 선택 지원자는 담당자가 바꾼다."
+# 점수가 없는 전형에서 모델이 점수를 지어내지 않게, 전형이나 전체 지원자를 묻는 요청에 미리 넣는 사실
+NO_SCORES = "점수를 매기는 평가 전형을 아직 진행하지 않아 지원자별 점수와 점수 순서는 없다."
 THINKING = "요청에 맞는 답변을 준비하고 있어요"
 # 분석 루프의 도구가 내는 단계. Root 단계(THINKING) 아래 한 칸 들여 보인다
 READING = {
@@ -234,13 +239,19 @@ async def run_analysis(
     task: Literal["answer", "questions"],
     checks: Literal["none", "documents", "memos"],
     progress: Progress,
+    keep_selection: bool = False,
 ) -> AnalysisReply:
-    """모델 호출은 요청의 호출 예산을 같이 쓴다. 답이 검증에 실패하면 같은 자료로 한 번 고쳐 쓰게 한다."""
+    """모델 호출은 요청의 호출 예산을 같이 쓴다. 답이 검증에 실패하면 같은 자료로 한 번 고쳐 쓰게 한다.
+
+    keep_selection이면 찾은 사람을 모두 선택에 넣는 find로 끝내지 못하게 한다.
+    """
     # 도구와 하위 Agent의 일은 Root 단계 아래에 들여 보인다
     inner = nested(progress)
     delegation = Delegation(llm, inner, artifacts=toolkit.artifacts, ledger=run.ledger)
     tools = [*_tools(llm, toolkit, inner, include_ncs=task == "answer"), *delegation.review_tools()]
     forms = ANSWER_FORMS if task == "answer" else QUESTION_FORMS
+    if keep_selection:
+        forms = {kind: form for kind, form in forms.items() if kind != "find"}
     progress.status(THINKING)
     system = (
         ANALYSIS_SYSTEM
@@ -253,9 +264,11 @@ async def run_analysis(
         return check_reply(reply, run)
 
     user = await _prompt(toolkit, run, task, checks)
+    if keep_selection:
+        user = f"{user}\n\n{KEEP_SELECTION}"
     # 근거 검토가 쓸 호출 한 번은 남긴다. 루프와 하위 Agent는 그 전까지만 쓴다
     with reserve_model_calls(1):
-        return await agent.run(user, context=run, validate=validate)
+        return await agent.run(user, context=run, validate=validate, ask_again=True)
 
 
 def check_reply(reply: AnalysisReply, run: AnalysisRun) -> str | None:
@@ -296,9 +309,12 @@ def _refs_problem(run: AnalysisRun, row: CandidateRow | None, refs: Sequence[str
     for ref in refs:
         evidence = run.ledger.get(ref.strip().upper())
         if evidence is None:
-            return UNKNOWN_REFS
+            return f"{UNKNOWN_REFS} {ref}는 자료에 없는 번호예요."
         if row is not None and evidence.application_id not in (None, row.application_id):
-            return FOREIGN_REFS
+            return (
+                f"{FOREIGN_REFS} {candidate_ref(run.chat, row.application_id)} {row.name} 항목의 {evidence.ref}는 "
+                "다른 지원자의 근거예요. 그 번호와 그 번호로 쓴 내용을 빼거나 이 지원자의 번호로 바꾸세요."
+            )
     return None
 
 
@@ -320,6 +336,8 @@ async def _prompt(toolkit: RootToolkit, run: AnalysisRun, task: Literal["answer"
         parts.append(data_block("candidates", "\n".join(summary_line(chat, row) for row in rows)))
     if checks == "memos":
         parts += [memo_block(run.ledger, chat, row) for row in rows]
+    if len(rows) in (0, len(chat.candidates)) and not reached(chat, StageType.ASSESSMENT):
+        parts.append(run.ledger.line(run.ledger.add(None, NO_SCORES, source=RESULT_SOURCE, cap="OK")))
     history = turns_block(run.ledger, chat, run.turns)
     if history:
         parts.append(history)

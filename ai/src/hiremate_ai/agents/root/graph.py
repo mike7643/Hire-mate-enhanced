@@ -29,6 +29,7 @@ from hiremate_ai.agents.root.analysis import (
 )
 from hiremate_ai.agents.root.answer import readable
 from hiremate_ai.agents.root.handlers import (
+    SELECTION_KEPT,
     Handled,
     handle_edit,
     handle_find,
@@ -36,8 +37,9 @@ from hiremate_ai.agents.root.handlers import (
     handle_reply,
     handle_report,
     precheck,
+    unavailable,
 )
-from hiremate_ai.agents.root.plan import EditPlan, FindPlan, QuestionsPlan, ReportPlan, make_plan
+from hiremate_ai.agents.root.plan import AnswerPlan, EditPlan, FindPlan, QuestionsPlan, ReportPlan, make_plan
 from hiremate_ai.agents.root.progress import StepRecorder, step, writer_progress
 from hiremate_ai.agents.root.review import (
     NO_EVIDENCE,
@@ -134,6 +136,9 @@ def build_root_graph(
                 root_plan = await make_plan(llm, context, state.get("turns") or [], result, subject)
         except LlmOutputError as error:
             return _failed(error, progress)
+        stopped = unavailable(context, root_plan)
+        if stopped is not None:
+            return {"plan": stopped, "kind": "ANSWER", "steps": progress.steps}
         scope = root_plan.scope
         rows: list[CandidateRow] = []
         if scope is not None and not scope.empty:
@@ -222,6 +227,7 @@ def build_root_graph(
                     task="questions" if isinstance(form, QuestionsPlan) else "answer",
                     checks=checks,
                     progress=progress,
+                    keep_selection=isinstance(form, AnswerPlan) and form.select_after,
                 )
         except LlmOutputError as error:
             return _failed(error, progress)
@@ -248,6 +254,9 @@ def build_root_graph(
         with using_model_call_budget(run.budget):
             if isinstance(output, AnswerOutput):
                 message, checked = await review_items(llm, context, ledger, output.conclusion, output.items)
+                asked = run.plan.form
+                if isinstance(asked, AnswerPlan) and asked.select_after and not context.interviewer:
+                    message = f"{message} {SELECTION_KEPT}"
                 reviewed = answer_plan(context, message, checked)
             elif isinstance(output, QuestionsOutput) and isinstance(run.plan.form, QuestionsPlan):
                 # 확인할 점은 사실 주장이 아니라 물어볼 점이라 판정 모델 없이 근거 상태만 맞춘다.

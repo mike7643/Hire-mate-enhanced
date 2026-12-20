@@ -5,6 +5,7 @@
 답 문장이 탈락하면 검토를 통과한 항목으로 한 번 다시 쓰고 다시 판정한다.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -52,6 +53,9 @@ REWRITE_SYSTEM = f"""채용 담당자의 질문에 답하는 문장을 다시 �
 - '~요'로 끝나는 존댓말로 쓴다. 근거 번호나 지원자 번호는 쓰지 않는다."""
 
 
+# 'N점'으로 쓴 점수. '3점 차이'처럼 두 점수를 뺀 값은 근거에 그대로 있지 않으므로 보지 않는다
+_SCORE = re.compile(r"(\d+(?:\.\d+)?)\s*점(?!\s*차)")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _PASSED = ("SUPPORTED", "COMPARED")
 
 
@@ -78,7 +82,9 @@ async def review_items(
     llm: LlmClient, context: ChatContext, ledger: Ledger, message: str, drafts: Sequence[ItemDraft]
 ) -> tuple[str, list[Checked]]:
     """(보여 줄 답, 검토를 통과한 항목)을 돌려준다. 호출 예산이 남지 않았으면 지원자 항목을 확인 필요로 둔다."""
-    checked = cap_items(context, ledger, drafts)
+    drafted = cap_items(context, ledger, drafts)
+    # 판정 모델은 근거에 없는 점수도 받쳐 준다고 답하곤 한다. 숫자는 코드로 맞춰 지어낸 점수를 먼저 버린다
+    checked = [each for each in drafted if not _invents_score(context, each.item.text, each.evidence)]
     message = without_later_gaps(context, readable(message, context)) or MESSAGE_FALLBACK
     # 지원자에 대한 주장과 NCS 원문을 인용한 항목은 실제 근거가 문장을 받쳐 주는지 판정한다
     claimed = [
@@ -86,7 +92,10 @@ async def review_items(
         for index, each in enumerate(checked)
         if _about_candidates(each) or any(e.source.startswith("NCS ") for e in each.evidence)
     ]
-    if not claimed and not any(row.name in message for row in context.candidates):
+    if drafted and not checked:
+        return MESSAGE_FALLBACK, []
+    invented = _invents_score(context, message, [e for each in checked for e in each.evidence])
+    if not claimed and not invented and not any(row.name in message for row in context.candidates):
         return message, checked
     keys = {index: f"I{number}" for number, index in enumerate(claimed, start=1)}
     listing = [
@@ -109,9 +118,16 @@ async def review_items(
         kept.append(_lowered(each) if verdict in ("OVERSTATED", "COMPARED") else each)
     if not kept:
         return MESSAGE_FALLBACK, kept
-    if verdicts.get("M") not in _PASSED:
+    if invented or verdicts.get("M") not in _PASSED:
         message = await _rewritten(llm, context, message, kept) or MESSAGE_FALLBACK
-    return _with_dropped(context, message, checked, kept), kept
+    return _with_dropped(context, message, drafted, kept), kept
+
+
+def _invents_score(context: ChatContext, text: str, evidence: Sequence[Evidence]) -> bool:
+    """문장이 말한 점수가 인용한 근거에도 담당자 요청에도 없는가."""
+    sources = [context.message, *(part for each in evidence for part in (each.text, each.quote or ""))]
+    known = {float(number) for source in sources for number in _NUMBER.findall(source)}
+    return any(float(score) not in known for score in _SCORE.findall(text))
 
 
 async def _judge(llm: LlmClient, listing: Sequence[str]) -> dict[str, str]:
@@ -152,7 +168,8 @@ async def _rewritten(llm: LlmClient, context: ChatContext, rejected: str, kept: 
         verdicts = await _judge(llm, [_message_claim(context, message, kept)])
     except LlmOutputError:
         return None
-    return message if verdicts.get("M") in _PASSED else None
+    invented = _invents_score(context, message, [e for each in kept for e in each.evidence])
+    return message if verdicts.get("M") in _PASSED and not invented else None
 
 
 def _with_dropped(context: ChatContext, message: str, checked: Sequence[Checked], kept: Sequence[Checked]) -> str:

@@ -488,3 +488,49 @@ def test_old_turn_without_question_ncs() -> None:
     saved.pop("questionNcs", None)
 
     assert ChatPlan.model_validate(saved).question_ncs == "SKIP"
+
+
+async def test_invented_score_is_dropped_even_if_judged_supported(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    """서류 전형에는 점수가 없다. 모델이 지어낸 점수는 판정 모델이 받쳐 준다고 해도 내보내지 않는다."""
+    context = context_of(sample_applicants, sample_company, sample_posting, message="점수 순으로 보여줘")
+    ledger = Ledger()
+    first, second = (row.application_id for row in context.candidates[:2])
+    one = ledger.add(first, "결정: 미결정, 경력: 신입", source="전형 결과", cap="OK")
+    two = ledger.add(second, "본인, 결제 API 개발", quote="결제 API를 개발했다.", source="이력서", cap="OK")
+    drafts = [draft(one, text="총점 95점이에요."), draft(two, candidate="C2", text="결제 API를 개발했어요.")]
+    name = context.candidates[0].name
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "SUPPORTED")), REWRITTEN, judged(("M", "SUPPORTED")))
+
+    message, checked = await review_items(llm, context, ledger, f"{name} 님이 95점으로 가장 높아요.", drafts)
+
+    assert [each.item.application_id for each in checked] == [second]
+    assert "95" not in message and REWRITTEN.message in message
+
+
+async def test_score_in_evidence_or_request_stays(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting, message="90점 이상인 사람 있어?")
+    ledger = Ledger()
+    ref = ledger.add(context.candidates[0].application_id, "평가 점수: 95점", source="전형 결과", cap="OK")
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "SUPPORTED")))
+
+    message, checked = await review_items(
+        llm, context, ledger, "90점 이상은 95점을 받은 한 명이에요.", [draft(ref, text="95점을 받았어요.")]
+    )
+
+    assert message == "90점 이상은 95점을 받은 한 명이에요." and len(checked) == 1
+
+
+async def test_only_invented_scores_leave_nothing(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    ledger = Ledger()
+    ref = ledger.add(context.candidates[0].application_id, "결정: 미결정", source="전형 결과", cap="OK")
+
+    message, checked = await review_items(FakeLlm(), context, ledger, "95점이에요.", [draft(ref, text="95점이에요.")])
+
+    assert (message, checked) == (MESSAGE_FALLBACK, [])

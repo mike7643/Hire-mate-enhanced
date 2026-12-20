@@ -13,18 +13,23 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from hiremate_ai.agents.root.conversation import CONVERSATION_INVALID, review_conversation
 from hiremate_ai.agents.root.find import SearchQuery
 from hiremate_ai.agents.root.report import ANSWER_HINT, REPORT_HINT, asks_report, wants_report
-from hiremate_ai.agents.root.scope import Scope, resolve_tab, tab_ref
+from hiremate_ai.agents.root.scope import NO_SUBJECT, UNKNOWN_PICK, Scope, resolve_tab, tab_ref
 from hiremate_ai.agents.root.stages import DECISION_LABELS, STAGE_LABELS, STATUS_LABELS
 from hiremate_ai.agents.root.toolkit import candidate_ref
 from hiremate_ai.agents.root.turns import Turn
 from hiremate_ai.agents.root.types import ChatContext, EditAction
 from hiremate_ai.contract import NcsUse
+from hiremate_ai.llm.chat import LlmFailureReason, LlmOutputError
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import data_block
 
 PLAN_TURNS = 4
 PICKS_INVALID = "picks에는 화면 요약에 나온 C번호만 쓰세요."
 TABS_INVALID = "tabs에는 화면 요약의 [탭]에 나온 T번호만 쓰세요."
+NO_TABS_HINT = (
+    "요청이 탭을 말하지 않았어요. 다른 탭의 선택 지원자를 대상으로 쓰지 마세요. "
+    "멘션, 직전 대상, 이름으로 대상을 정할 수 없으면 clarify로 누구인지 물으세요."
+)
 EMPTY_FIND = "찾기 조건이 비었어요. 현재 요청과 앞 대화의 조건을 query에 넣으세요."
 NO_SCOPE = "대상 범위를 scope에 적으세요."
 NO_MESSAGE = "message에 담당자에게 보여 줄 답을 쓰세요."
@@ -127,12 +132,24 @@ class FindPlan(Form):
             "이때 query는 남길 사람이 아니라 뺄 사람의 조건이다. '경력 2년 이하는 빼줘'면 max_career_years=2"
         ),
     )
+    compare: bool = Field(
+        default=False, description="찾은 사람을 비교하거나 그중 나은 사람을 고르라는 부탁이 함께 있으면 true"
+    )
 
 
 class AnswerPlan(Form):
     """지원자, 회사, 공고, 전형과 NCS 참고자료에 대한 사실, 분석, 비교. 자료를 읽은 뒤 찾기도 여기다."""
 
-    scope: Scope = Field(description="답할 대상 지원자. 특정 지원자를 다루지 않는 질문이면 비운다")
+    scope: Scope = Field(
+        description=(
+            "답할 대상 지원자. '누가 나은지, 누구부터 볼지'처럼 지원자 가운데 고르는 질문은 범위를 말하지 않았으면 "
+            "all이다. 특정 지원자를 다루지 않는 질문이면 비운다"
+        )
+    )
+    select_after: bool = Field(
+        default=False,
+        description="찾거나 비교한 뒤 그중 나은 사람을 선택에 넣거나 빼 달라는 부탁이 함께 있으면 true",
+    )
 
 
 class QuestionsPlan(Form):
@@ -150,6 +167,10 @@ class QuestionsPlan(Form):
             "그 밖(가상 업무 상황 질문 포함)에는 SKIP"
         ),
     )
+    topic: str = Field(
+        default="",
+        description="'협업 중심으로'처럼 요청이 말한 질문 주제만 짧은 명사구로. 주제를 말하지 않았으면 빈 문자열",
+    )
 
 
 class EditPlan(Form):
@@ -159,7 +180,7 @@ class EditPlan(Form):
     """
 
     action: EditAction = Field(description="ADD, REMOVE, CLEAR")
-    scope: Scope = Field(description="넣거나 뺄 지원자. 비우기는 비운다")
+    scope: Scope = Field(description="넣거나 뺄 지원자. 비우기는 비운다. 선택된 사람을 모두 뺄 때만 selected다")
 
 
 class ReportPlan(Form):
@@ -190,7 +211,14 @@ class ClarifyPlan(Form):
 
 
 class BlockedPlan(Form):
-    """나이, 성별, 출신 지역, 혼인 여부, 신체 조건으로 찾거나 고르는 요청."""
+    """나이, 성별, 출신 지역, 혼인 여부, 신체 조건으로 찾거나 고르는 요청.
+
+    AI로 지원 문서를 쓴 것 같은 사람을 찾거나 빼 달라는 요청도 여기다.
+    """
+
+    reason: Literal["attribute", "ai_writing"] = Field(
+        default="attribute", description="AI로 지원 문서를 썼는지로 고르는 요청이면 ai_writing, 그 밖에는 attribute"
+    )
 
 
 class DecisionPlan(Form):
@@ -280,16 +308,23 @@ def screen_text(
 
 
 def check_plan(
-    plan: RootPlan, context: ChatContext, result: Sequence[str] | None, subject: Sequence[str]
+    plan: RootPlan,
+    context: ChatContext,
+    result: Sequence[str] | None,
+    subject: Sequence[str],
+    turns: Sequence[Turn] = (),
 ) -> str | None:
     """모델이 고쳐 쓸 수 있는 실수만 찾는다. 데이터 사실은 대상 범위를 펼칠 때 되묻는다."""
     scope = plan.scope
     if scope is not None and scope.picks:
         referable = _referable(context, result, subject)
         if any(pick.strip().upper() not in referable for pick in scope.picks):
-            return PICKS_INVALID
+            return f"{PICKS_INVALID} C까지 붙여 쓰세요. 이전 결과: {_ordered(context, result)}"
     if scope is not None and any(resolve_tab(context, ref) is None for ref in scope.tabs):
         return TABS_INVALID
+    # 탭을 말하지 않은 요청에 다른 탭의 선택 지원자를 대신 넣으면 엉뚱한 사람을 답한다. 한 번 다시 고르게 한다
+    if scope is not None and scope.tabs and not _mentions_tab(context, turns):
+        return NO_TABS_HINT
     # 멘션이 없는데 멘션을 가리키면 직전 대상을 가리킨 것일 수 있다. 직전 대상이 있을 때만 한 번 다시 고르게 한다
     if scope is not None and "mentions" in scope.sources and not context.mentions and subject:
         return NO_MENTIONS_HINT
@@ -329,12 +364,17 @@ def has_condition(query: SearchQuery) -> bool:
 async def make_plan(
     llm: LlmClient, context: ChatContext, turns: Sequence[Turn], result: Sequence[str] | None, subject: Sequence[str]
 ) -> RootPlan:
-    """일반 대화는 같은 호출 예산에서 검토하고, 통과하지 못하면 계획을 한 번 다시 쓰게 한다."""
+    """일반 대화는 같은 호출 예산에서 검토하고, 통과하지 못하면 계획을 한 번 다시 쓰게 한다.
+
+    다시 써도 누구인지 정하지 못하면 실패로 끝내지 않고 누구인지 되묻는다.
+    """
     subjects = {str(row.application_id): row.name for row in context.candidates}
+    problems: list[str] = []
 
     async def validate(plan: RootPlan) -> str | None:
-        problem = check_plan(plan, context, result, subject)
+        problem = check_plan(plan, context, result, subject, turns)
         if problem is not None:
+            problems.append(problem)
             return problem
         if isinstance(plan.form, ConversationPlan) and not await review_conversation(
             llm, context.message, plan.form.message, turns, subjects=subjects
@@ -343,7 +383,30 @@ async def make_plan(
         return None
 
     agent = llm.tool_agent(RootPlan, agent="root", system=PLAN_SYSTEM, tools=[], forms=PLAN_FORMS)
-    return await agent.run(screen_text(context, turns, result, subject), validate=validate)
+    try:
+        plan = await agent.run(screen_text(context, turns, result, subject), validate=validate, ask_again=True)
+    except LlmOutputError as error:
+        question = _who_question(problems[-1]) if problems else None
+        if error.reason is not LlmFailureReason.VALIDATION or question is None:
+            raise
+        return RootPlan(kind="clarify", form=ClarifyPlan(message=question))
+    if isinstance(plan.form, FindPlan) and plan.form.compare:
+        # 찾기는 조건에 맞는 사람을 모두 선택에 넣는다. 비교해 고르는 부탁은 분석이 답하고 선택은 그대로 둔다
+        return RootPlan(kind="answer", form=AnswerPlan(scope=plan.form.scope, select_after=True))
+    return plan
+
+
+def _who_question(problem: str) -> str | None:
+    """고쳐 쓰지 못한 실수가 대상을 정하지 못한 것이면 담당자에게 물을 문장."""
+    if problem == NO_TABS_HINT:
+        return NO_SUBJECT
+    return UNKNOWN_PICK if problem.startswith(PICKS_INVALID) else None
+
+
+def _mentions_tab(context: ChatContext, turns: Sequence[Turn]) -> bool:
+    """현재 요청이나 최근 질문이 탭이나 탭 이름을 말했는가."""
+    asked = " ".join([context.message, *(turn["message"] for turn in turns[-PLAN_TURNS:])])
+    return "탭" in asked or any(tab.name in asked for tab in context.tabs)
 
 
 def _people(context: ChatContext, ids: Sequence[UUID]) -> str:
@@ -367,10 +430,10 @@ def _ordered(context: ChatContext, result: Sequence[str] | None) -> str:
         return "없음"
     known = {str(row.application_id): row for row in context.candidates}
     shown = [
-        f"{number}. {candidate_ref(context, known[value].application_id)} {known[value].name}"
+        f"{number}번째 {candidate_ref(context, known[value].application_id)} {known[value].name}"
         for number, value in enumerate((value for value in result if value in known), start=1)
     ]
-    return " ".join(shown) or "0명"
+    return ", ".join(shown) or "0명"
 
 
 def _referable(context: ChatContext, result: Sequence[str] | None, subject: Sequence[str]) -> set[str]:

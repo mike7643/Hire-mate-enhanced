@@ -44,6 +44,8 @@ CUT = "출력 길이 상한에서 잘렸다"
 LAST_CALL = "자료를 더 읽을 수 없다. 지금까지 확인한 자료로 최종 답을 낸다. 확인하지 못한 점은 확인이 필요하다고 둔다."
 REUSED_READ = "동일한 조회 요청이 반복되어 기존 조회 결과를 재사용한다."
 REPEATED_BATCH = "모든 조회가 반복이다. 기존 조회 결과로 최종 답을 낸다. 확인하지 못한 점은 확인이 필요하다고 둔다."
+# 최종 답을 도구가 아니라 본문으로 냈을 때 한 번 더 묻는 지시
+ANSWER_WITH_TOOL = "본문 글은 답으로 받지 못한다. 같은 내용을 최종 답 도구의 인자로 다시 낸다."
 COALESCED_READ = "한 번에 요청한 동일한 조회는 한 번만 실행했다. 기존 조회 결과를 쓰고 필요한 다른 자료만 조회한다."
 
 
@@ -276,15 +278,19 @@ class ToolAgent[T: BaseModel]:
         context: object = None,
         validate: Callable[[T], Awaitable[str | None]] | None = None,
         rewrites: int = 1,
+        ask_again: bool = False,
     ) -> T:
         """user 지시로 실행해 output 형식의 답을 받는다.
 
         context는 도구가 ToolRuntime의 runtime.context로 읽는 값이다. 조회 범위(기업 · 채용 · 전형)는
         도구 인자가 아니라 여기에 넣어 모델이 바꿀 수 없게 한다 (아키텍처 규칙 4).
         validate가 오류를 돌려주면 같은 자료와 호출 예산 안에서 rewrites번까지 고쳐 쓴다.
+        ask_again이면 최종 답을 도구가 아니라 본문으로 냈을 때 실행마다 한 번은 도구로 다시 내게 한다.
+        고쳐 쓰기 횟수에 넣지 않는다. 본문 답을 따로 처리하는 Agent(지원서 확인 대화)는 켜지 않는다.
         """
         state: dict[str, Any] = {"messages": [HumanMessage(user)]}
-        for attempt in range(rewrites + 1):
+        attempt, asked_again = 0, False
+        while True:
             try:
                 state = await self._graph.ainvoke(
                     state,
@@ -303,6 +309,10 @@ class ToolAgent[T: BaseModel]:
                     result = self._output.model_validate({"kind": kind, **result.model_dump()})
                 except ValidationError as invalid:
                     raise LlmOutputError(f"{kind} 답을 {self._output.__name__}로 바꾸지 못했다: {invalid}") from invalid
+            if result is None and ask_again and not asked_again:
+                asked_again = True
+                state = {**state, "messages": [*state["messages"], HumanMessage(ANSWER_WITH_TOOL)]}
+                continue
             if not isinstance(result, self._output):
                 raise LlmOutputError(f"{self._output.__name__} 형식의 답을 받지 못했다 ({self._agent})")
             problem = await validate(result) if validate is not None else None
@@ -313,7 +323,7 @@ class ToolAgent[T: BaseModel]:
                     f"{self._output.__name__} 답을 검증하지 못했다: {problem}", reason=LlmFailureReason.VALIDATION
                 )
             state = {**state, "messages": [*state["messages"], HumanMessage(problem)], "structured_response": None}
-        raise AssertionError("도달할 수 없는 재작성 단계")
+            attempt += 1
 
 
 def final_answer_rule(names: Sequence[str]) -> str:
