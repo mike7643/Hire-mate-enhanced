@@ -2,6 +2,7 @@ package com.hiremate.auth.api;
 
 import com.hiremate.auth.AuthAccess;
 import com.hiremate.auth.MemberPrincipal;
+import com.hiremate.auth.application.LoginAttempts;
 import com.hiremate.auth.application.RegistrationService;
 import com.hiremate.global.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,14 +34,17 @@ public class AuthController {
     private final SessionAuthenticationStrategy sessionStrategy;
     private final SecurityContextRepository contexts;
     private final AuthAccess access;
+    private final LoginAttempts attempts;
 
     public AuthController(RegistrationService registrations, AuthenticationManager authenticationManager,
-            SessionAuthenticationStrategy sessionStrategy, SecurityContextRepository contexts, AuthAccess access) {
+            SessionAuthenticationStrategy sessionStrategy, SecurityContextRepository contexts, AuthAccess access,
+            LoginAttempts attempts) {
         this.registrations = registrations;
         this.authenticationManager = authenticationManager;
         this.sessionStrategy = sessionStrategy;
         this.contexts = contexts;
         this.access = access;
+        this.attempts = attempts;
     }
 
     @GetMapping("/csrf")
@@ -55,9 +59,16 @@ public class AuthController {
                 request.companyName(), request.name(), request.email(), request.password()));
     }
 
+    /**
+     * 틀리면 계정이 있든 없든 같은 401(INVALID_CREDENTIALS)이다. 같은 이메일을 같은 IP에서 5번 틀리면 15분 동안
+     * 429(LOGIN_LOCKED)이고, 그동안은 비밀번호가 맞아도 들어가지 못한다.
+     */
     @PostMapping("/login")
     public MemberResponse login(@Valid @RequestBody LoginRequest input, HttpServletRequest request,
             HttpServletResponse response) {
+        if (!attempts.allow(input.email(), request.getRemoteAddr())) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "LOGIN_LOCKED", "Too many failed logins.");
+        }
         Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(
@@ -65,6 +76,7 @@ public class AuthController {
         } catch (AuthenticationException exception) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid credentials.");
         }
+        attempts.reset(input.email(), request.getRemoteAddr());
         sessionStrategy.onAuthentication(authentication, request, response);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);

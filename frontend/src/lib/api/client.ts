@@ -128,6 +128,7 @@ const MESSAGES: Record<string, string> = {
     '면접관이 준비 완료해 질문을 다시 만들 수 없어요. 준비를 취소한 뒤 다시 요청해 주세요.',
 
   INVALID_CREDENTIALS: '이메일이나 비밀번호가 맞지 않아요.',
+  LOGIN_LOCKED: '로그인을 여러 번 틀렸어요. 15분쯤 뒤에 다시 시도해 주세요.',
   EMAIL_ALREADY_EXISTS: '이미 가입한 이메일이에요.',
   INVALID_INPUT: '입력한 내용을 다시 확인해 주세요.',
   INVALID_FILE: 'PDF 파일만 올릴 수 있어요.',
