@@ -35,6 +35,7 @@ from hiremate_ai.contract import (
     JobResult,
     NormalizedDocument,
     PostingContent,
+    RubricDrafts,
     TalentFit,
     TalentFitRequest,
 )
@@ -84,6 +85,7 @@ SAMPLES: dict[str, type[BaseModel]] = {
     "PostingFocus": PostingFocus,
     "PostingSuggestion": PostingSuggestion,
     "ReportBundle": ReportBundle,
+    "RubricDrafts": RubricDrafts,
     "ScreeningRubric": ScreeningRubric,
     "TalentFit": TalentFit,
     "TalentFitRequest": TalentFitRequest,

@@ -85,6 +85,10 @@ const MESSAGES: Record<string, string> = {
   ANSWER_CONFLICT:
     '다른 곳에서 답변이 변경됐어요. 작성한 내용을 보관하고 최신 답변을 다시 확인해 주세요.',
   UPDATE_CONFLICT: '기록이 변경됐어요. 최신 내용을 확인해 주세요.',
+  CRITERIA_NOT_CONFIRMED:
+    '평가 기준을 확인해야 게시할 수 있어요. 평가 기준 단계에서 확인해 주세요.',
+  CRITERIA_INCOMPLETE: '기준을 쓰지 않은 줄이 있어요. 모든 줄의 기준을 써 주세요.',
+  CRITERIA_CHANGED: '공고의 줄이 바뀌었어요. 새로고침한 뒤 다시 확인해 주세요.',
   BLIND_CONDITION:
     '블라인드 채용이라 자격 요건 · 우대 사항에 학력이나 출신 학교 조건을 쓸 수 없어요. 공고 작성에서 고쳐 주세요.',
   ANSWER_VERSION_REQUIRED: '최신 질문을 다시 불러온 뒤 저장해 주세요.',

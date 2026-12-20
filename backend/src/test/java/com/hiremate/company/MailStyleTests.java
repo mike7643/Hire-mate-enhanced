@@ -151,6 +151,7 @@ class MailStyleTests extends IntegrationTest {
                 "career", "", "location", "", "intro", "", "duties", List.of(), "qualifications", List.of(),
                 "preferred", List.of(), "benefits", List.of())), 200);
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, posting);
         expect(hr.post(posting + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         expect(anonymous().multipart("/api/public/postings/" + draft.path("postingId").asString() + "/applications",
@@ -205,6 +206,7 @@ class MailStyleTests extends IntegrationTest {
         assertThat(json(expect(hr.get(posting + "/receipt/preview"), 200)).path("html").asString())
                 .contains("background:#0055a4;", "data:image/png;base64,");
         Instant now = Instant.now();
+        TestFixtures.confirmCriteria(hr, posting);
         expect(hr.post(posting + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
 

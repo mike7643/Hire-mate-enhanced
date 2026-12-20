@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "category": "QUALIFICATION",
+      "text": "컴퓨터 관련 전공 학사 이상",
+      "criterionType": "CONDITION",
+      "met": "컴퓨터 관련 전공으로 학사 이상을 졸업했다고 적혀 있다.",
+      "partial": null,
+      "unmet": "졸업했다는 기록이 서류에서 확인되지 않는다.",
+      "confirm": "재학 중이나 수료는 미충족으로 봤어요.",
+      "blocked": false
+    },
+    {
+      "category": "PREFERENCE",
+      "text": "외부 시스템 연동 인터페이스를 설계한 경험",
+      "criterionType": "COMPOSITE",
+      "met": "연동 대상과 오류 시 처리 방안까지 본인이 설계했다.",
+      "partial": "인터페이스 설계의 일부만 본인이 했다.",
+      "unmet": "설계한 기록이 서류에서 확인되지 않는다.",
+      "confirm": "",
+      "blocked": false
+    }
+  ]
+}

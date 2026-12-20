@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.hiremate.IntegrationTest;
 import com.hiremate.TestApi;
+import com.hiremate.TestFixtures;
 import com.hiremate.company.CompanyService;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
@@ -41,6 +42,7 @@ class PosterTests extends IntegrationTest {
         assertThat(saved.path("poster").path("canvasJson").asString()).isEqualTo(canvas);
         assertThat(saved.path("poster").path("tagline").asString()).isEqualTo(design.tagline());
         assertThat(saved.path("poster").path("motion").asString()).isEqualTo("WAVE");
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", Instant.now().minusSeconds(60).toString(),
                 "closeAt", Instant.now().plusSeconds(3600).toString())), 200);
         JsonNode published = json(expect(anonymous().get("/api/public/postings/"
@@ -94,6 +96,7 @@ class PosterTests extends IntegrationTest {
         assertThat(saved.path("stages").get(0).path("icon").asString()).isEqualTo("CODE");
         expect(hr.put(base + "/stages", Map.of("stages", List.of(Map.of("name", "코딩테스트",
                 "type", "ASSESSMENT", "icon", "ARBITRARY_HTML")))), 400);
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", Instant.now().minusSeconds(60).toString(),
                 "closeAt", Instant.now().plusSeconds(3600).toString())), 200);
         JsonNode published = json(expect(anonymous().get("/api/public/postings/"
@@ -234,6 +237,7 @@ class PosterTests extends IntegrationTest {
         expect(hr.put(base + "/poster", design), 200);
         expect(anonymous().get(publicBase + "/poster/logo"), 404);
         expect(newHr().get(base), 404);
+        TestFixtures.confirmCriteria(hr, base);
         expect(hr.post(base + "/publish", Map.of("openAt", Instant.now().minusSeconds(60).toString(),
                 "closeAt", Instant.now().plusSeconds(3600).toString())), 200);
         expect(hr.delete("/api/companies/me/logo"), 204);

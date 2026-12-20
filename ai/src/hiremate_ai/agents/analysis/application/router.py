@@ -4,6 +4,7 @@
 - application/analyze: 지원 접수 때 분석해 저장하고 요약(ApplicationAnalysis)을 돌려준다. backend가 180초 기다린다.
 - candidate-analyst/labels · factors · talents: 표 보기의 열 이름, 회사 글의 인재상 요소,
   지원자별 인재상 판정 (table.py).
+- candidate-analyst/rubric: 게시 전에 공고 줄마다 판정 기준 초안을 쓴다. 담당자가 확인한 기준만 판정에 쓴다.
 - candidate-analyst/analyze: 카드를 열 때 부른다. 평가 기준이 같은 저장 결과가 있으면 날짜와 상관없이 바로 돌려주고,
   없으면 분석한다. 시간 안에 끝나지 않으면 지난 결과를 돌려주고, 그것도 없으면 503이다.
 """
@@ -15,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from hiremate_ai.agents.analysis.application.index import index_document
 from hiremate_ai.agents.analysis.application.normalize import normalize_document
 from hiremate_ai.agents.analysis.application.present import to_analysis, to_candidate_analysis
+from hiremate_ai.agents.analysis.application.rubric_draft import draft_lines
 from hiremate_ai.agents.analysis.application.service import RubricScopeError, analyze_application
 from hiremate_ai.agents.analysis.application.store import DbReviewStore, ReviewStore
 from hiremate_ai.agents.analysis.application.table import (
@@ -36,6 +38,8 @@ from hiremate_ai.contract import (
     FeatureLabels,
     FeatureLabelsRequest,
     NormalizedDocument,
+    RubricDrafts,
+    RubricDraftsRequest,
     TalentFit,
     TalentFitRequest,
 )
@@ -132,6 +136,15 @@ ArtifactsDep = Annotated[DbAnalysisArtifacts, Depends(get_artifacts)]
 async def labels(request: FeatureLabelsRequest, llm: LlmDep) -> FeatureLabels:
     """표 보기의 열 이름. 평가 기준 · 인재상 문장을 짧은 키워드로 바꾼다."""
     return FeatureLabels(labels=await feature_labels(llm, request.texts))
+
+
+@router.post("/agents/candidate-analyst/rubric")
+async def rubric(request: RubricDraftsRequest, llm: LlmDep) -> RubricDrafts:
+    """게시 전 판정 기준 초안. 저장하지 않는다. backend가 받아 두고 담당자가 확인한다."""
+    try:
+        return await draft_lines(llm, request.posting, request.lines)
+    except LlmOutputError as error:
+        raise HTTPException(status_code=503, detail="판정 기준 초안을 쓰지 못했습니다. 다시 요청해 주세요.") from error
 
 
 @router.post("/agents/candidate-analyst/factors")

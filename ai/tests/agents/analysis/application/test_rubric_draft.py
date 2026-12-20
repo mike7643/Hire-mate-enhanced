@@ -5,11 +5,12 @@ from hiremate_ai.agents.analysis.application.rubric_draft import (
     RubricDraft,
     _Draft,
     draft_fallback_rules,
+    draft_lines,
     fallback_rules,
     is_fallback,
 )
 from hiremate_ai.agents.analysis.application.types import Criterion, EvaluationRules, Note
-from hiremate_ai.contract import CriterionCategory, CriterionType, PostingContent
+from hiremate_ai.contract import CriterionCategory, CriterionType, PostingContent, RubricDraftLine
 from hiremate_ai.llm.fake import FakeLlm
 
 POSTING = PostingContent(
@@ -98,3 +99,57 @@ async def test_chosen_interpretation_is_attached_for_the_recruiter_to_confirm() 
     assert drafted.criterion_type == CriterionType.SINGLE
     assert notes[0].text == f"{notice.text}{CONFIRM_MARK}{draft.items[0].confirm}"
     assert notes[1] == other
+
+
+async def test_lines_get_drafts_before_publishing() -> None:
+    lines = [
+        RubricDraftLine(category=CriterionCategory.QUALIFICATION, text="위생 관리 자격증 보유"),
+        RubricDraftLine(category=CriterionCategory.PREFERENCE, text="재고 관리/발주 자동화 경험"),
+        RubricDraftLine(category=CriterionCategory.PREFERENCE, text="직원 교육 경험"),
+    ]
+    llm = FakeLlm(
+        RubricDraft(
+            items=[
+                _Draft(
+                    number=1,
+                    criterion_type="CONDITION",
+                    met=" 자격증을 보유했다고 적혀 있다 ",
+                    partial="조건형에는 쓰지 않는 글",
+                    unmet="자격증 기록이 없다",
+                    confirm="취득 예정은 미충족으로 봤다",
+                ),
+                _Draft(
+                    number=2,
+                    criterion_type="COMPOSITE",
+                    met="둘 다 본인이 했다",
+                    partial="둘 가운데 하나만 했다",
+                    unmet="둘 다 기록이 없다",
+                ),
+                # 충족을 비운 줄은 돌려주지 않는다. 담당자가 직접 쓴다
+                _Draft(number=3, criterion_type="SINGLE", met=" ", unmet="기록이 없다"),
+            ]
+        )
+    )
+
+    drafts = await draft_lines(llm, POSTING, lines)
+
+    assert [item.text for item in drafts.items] == ["위생 관리 자격증 보유", "재고 관리/발주 자동화 경험"]
+    first, second = drafts.items
+    assert (first.criterion_type, first.met, first.partial) == (
+        CriterionType.CONDITION,
+        "자격증을 보유했다고 적혀 있다",
+        None,
+    )
+    assert first.confirm == "취득 예정은 미충족으로 봤다"
+    assert (second.criterion_type, second.partial) == (CriterionType.COMPOSITE, "둘 가운데 하나만 했다")
+    assert len(llm.calls) == 1
+
+
+async def test_blocked_line_is_not_sent_to_the_model() -> None:
+    lines = [RubricDraftLine(category=CriterionCategory.QUALIFICATION, text="30세 이하 남성")]
+    llm = FakeLlm()
+
+    drafts = await draft_lines(llm, POSTING, lines)
+
+    assert [(item.blocked, item.met, item.unmet) for item in drafts.items] == [(True, "", "")]
+    assert llm.calls == []

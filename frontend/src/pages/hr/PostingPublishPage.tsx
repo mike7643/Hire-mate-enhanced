@@ -1,6 +1,6 @@
 import { ArrowLeft, Copy } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { DateTimePicker } from '@/components/DateTimePicker'
@@ -121,7 +121,7 @@ function PublishForm({ posting }: { posting: Posting }) {
           className="min-w-20"
           onClick={() =>
             void navigate(
-              `/hr/recruitments/${posting.recruitmentId}/posting${posterOnly ? '/poster' : ''}`,
+              `/hr/recruitments/${posting.recruitmentId}/posting/${posterOnly ? 'poster' : 'criteria'}`,
             )
           }
         >
@@ -131,6 +131,10 @@ function PublishForm({ posting }: { posting: Posting }) {
         <Button
           className="min-w-20"
           onClick={() => {
+            if (!posting.criteriaConfirmed) {
+              toast.error('평가 기준을 확인해야 게시할 수 있어요.')
+              return
+            }
             if (new Date(period.close) <= new Date()) {
               toast.error('접수 마감 시간이 이미 지났어요. 다시 골라 주세요.')
               return
@@ -287,6 +291,11 @@ function PublishForm({ posting }: { posting: Posting }) {
           </dl>
           <RequiredSummary lines={posting.required.qualifications} />
           {posting.evaluation && <EvaluationSummary evaluation={posting.evaluation} />}
+          <CriteriaSummary
+            confirmed={posting.criteriaConfirmed}
+            count={posting.content.qualifications.length + posting.content.preferred.length}
+            to={`/hr/recruitments/${posting.recruitmentId}/posting/criteria`}
+          />
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
             <AlertDialogAction
@@ -329,6 +338,34 @@ function RequiredSummary({ lines }: { lines: string[] }) {
           ))}
         </ul>
       )}
+    </div>
+  )
+}
+
+/** 줄마다 담당자가 확인한 판정 기준. 확인하지 않았으면 게시할 수 없다 */
+function CriteriaSummary({
+  confirmed,
+  count,
+  to,
+}: {
+  confirmed: boolean
+  count: number
+  to: string
+}) {
+  return (
+    <div className="space-y-1.5 rounded-lg bg-muted p-3 text-sm">
+      <p className="font-semibold">평가 기준</p>
+      <p>
+        {confirmed
+          ? `자격 요건과 우대 사항 ${count}줄의 기준을 확인했어요.`
+          : '아직 확인하지 않은 줄이 있어요. 확인해야 게시할 수 있어요.'}
+      </p>
+      <Link to={to} className="text-xs font-medium underline underline-offset-2">
+        평가 기준 보기
+      </Link>
+      <p className="text-xs text-muted-foreground">
+        게시하면 기준을 바꿀 수 없어요. 모든 지원자를 이 기준으로 판정해요.
+      </p>
     </div>
   )
 }

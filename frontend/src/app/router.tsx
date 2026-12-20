@@ -11,6 +11,7 @@ import { LoginPage } from '@/pages/hr/LoginPage'
 import { NoticeEditorPage } from '@/pages/hr/NoticeEditorPage'
 import { PostingEditorPage } from '@/pages/hr/PostingEditorPage'
 import { PostingPublishPage } from '@/pages/hr/PostingPublishPage'
+import { PostingCriteriaPage } from '@/pages/hr/PostingCriteriaPage'
 import { PostingPosterPage } from '@/pages/hr/PostingPosterPage'
 import { PostingStatusPage } from '@/pages/hr/PostingStatusPage'
 import { ReportPage } from '@/pages/hr/ReportPage'
@@ -34,6 +35,7 @@ export const routes: RouteObject[] = [
       { path: 'settings/:section?', element: <SettingsPage /> },
       { path: 'recruitments/new', element: <PostingEditorPage /> },
       { path: 'recruitments/:recruitmentId/posting', element: <PostingEditorPage /> },
+      { path: 'recruitments/:recruitmentId/posting/criteria', element: <PostingCriteriaPage /> },
       { path: 'recruitments/:recruitmentId/posting/poster', element: <PostingPosterPage /> },
       { path: 'recruitments/:recruitmentId/posting/publish', element: <PostingPublishPage /> },
       { path: 'recruitments/:recruitmentId/posting/status', element: <PostingStatusPage /> },

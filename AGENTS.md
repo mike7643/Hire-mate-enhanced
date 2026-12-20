@@ -90,6 +90,11 @@ src/main/java/com/hiremate/
   공고에서 정하고 게시하면 모두 고정한다. 값이 없는 예전 게시 공고는 충족 개수 순이다. 저장된 판정으로 순서만 계산하며
   합격, 불합격이나 선 위, 아래를 정하지 않는다. 계산한 값을 API, 화면, AI Chat, 리포트에 점수로 내보내지 않고, 비중과
   중요도를 `ScreeningRubric`, `CandidateRow`, 지원자용 공고(`PublicPostingView`)에 넣지 않는다.
+- 서류 판정 기준은 공고 줄마다 담당자가 게시 전에 확인한다(`posting.PostingCriteria`, 화면은 공고 작성 다음의 평가 기준 단계).
+  AI는 초안만 쓰고(`CandidateAnalyst.rubric`, ai 서버 `candidate-analyst/rubric`) 확인 전 초안은 판정에 쓰지 않는다.
+  모든 줄을 확인해야 게시할 수 있고 게시하면 공고와 함께 잠긴다. 줄 글을 고치면 그 줄은 다시 확인을 받는다.
+  확인한 기준은 `ScreeningRubric`의 유형과 판정 기준이 되고 평가 기준 버전에 들어간다. 확인한 기준이 없는 예전 게시
+  공고는 지금처럼 AI가 분석 때 초안을 써서 판정한다. 기준은 지원자용 공고(`PublicPostingView`)에 넣지 않는다.
 - AI Agent 구현은 `ai/infra`에 둔다. stub은 `@ConditionalOnAiMode(agent = ..., mode = AiMode.STUB)`,
   ai 서버를 부르는 구현은 `mode = AiMode.REMOTE`로 달고 `AiServerClient`로만 호출한다.
   연동 방식은 `hiremate.ai.agents.{key}`로 Agent마다 바꾼다(없으면 `hiremate.ai.mode`).
@@ -127,6 +132,7 @@ src/
 │   │   ├── DashboardPage.tsx    채용 대시보드
 │   │   ├── SettingsPage.tsx     기업 설정
 │   │   ├── PostingEditorPage.tsx 공고 생성과 편집
+│   │   ├── PostingCriteriaPage.tsx 평가 기준 확인 (공고 줄마다 판정 기준)
 │   │   ├── StagePage.tsx        전형 운영
 │   │   ├── StageClosePage.tsx   전형 마감
 │   │   └── ReportPage.tsx       최종 리포트

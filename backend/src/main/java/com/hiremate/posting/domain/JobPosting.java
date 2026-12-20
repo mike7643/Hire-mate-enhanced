@@ -7,6 +7,7 @@ import com.hiremate.global.StringListConverter;
 import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.PosterDesign;
 import com.hiremate.posting.PostingContent;
+import com.hiremate.posting.PostingCriteria;
 import com.hiremate.posting.PostingEvaluation;
 import com.hiremate.posting.PostingRole;
 import com.hiremate.posting.RequiredCriteria;
@@ -128,6 +129,11 @@ public class JobPosting {
     @Column(columnDefinition = "jsonb")
     private PostingEvaluation evaluationWeights;
 
+    /** 줄마다 담당자가 확인하는 서류 판정 기준. 정한 적이 없으면 null이다 (criteria 참고). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private PostingCriteria rubricCriteria;
+
     /** 적용 전 AI 수정안 (JSON). */
     private String pendingSuggestion;
 
@@ -248,6 +254,16 @@ public class JobPosting {
     public void changeEvaluation(PostingEvaluation evaluation) {
         this.evaluationWeights = evaluation;
         markRequired(new RequiredCriteria(requiredQualifications, evaluation.preferred().high()));
+    }
+
+    public PostingCriteria criteria() {
+        return rubricCriteria == null ? PostingCriteria.NONE : rubricCriteria;
+    }
+
+    /** 공고 작성 중에만 부른다. 게시하면 공고와 함께 잠긴다. */
+    public void changeCriteria(PostingCriteria criteria) {
+        this.rubricCriteria = criteria;
+        this.updatedAt = Instant.now();
     }
 
     /** 게시할 때 회사 설정까지 채워 고정한다. publish보다 먼저 부른다. */

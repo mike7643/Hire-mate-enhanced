@@ -2,6 +2,7 @@ package com.hiremate.ai.application;
 
 import com.hiremate.apply.ApplicantDetail;
 import com.hiremate.posting.PostingContent;
+import com.hiremate.posting.PostingCriteria;
 import com.hiremate.posting.ScreeningRubric;
 import java.util.List;
 
@@ -9,6 +10,12 @@ import java.util.List;
 public interface CandidateAnalyst {
 
     CandidateAnalysis analyze(ApplicantDetail applicant, PostingContent posting, ScreeningRubric rubric);
+
+    /**
+     * 게시 전에 담당자가 확인할 판정 기준 초안. 줄마다 종류와 충족 · 부분 충족 · 미충족 기준을 쓴다.
+     * 초안을 쓰지 못한 줄은 결과에서 빠진다.
+     */
+    RubricDrafts rubric(PostingContent posting, List<PostingCriteria.CriteriaTarget> lines);
 
     /** 표 보기의 열 이름. 평가 기준 · 인재상 문장을 같은 순서의 짧은 키워드로 바꾼다. */
     FeatureLabels labels(List<String> texts);

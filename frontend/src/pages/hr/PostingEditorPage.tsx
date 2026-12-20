@@ -54,9 +54,8 @@ function EditPosting({ recruitmentId }: { recruitmentId: string }) {
   const selectFormat = async (format: PostingFormat, design: PosterDesign) => {
     try {
       await savePoster.mutateAsync({ ...design, enabled: format === 'poster' })
-      await navigate(
-        `/hr/recruitments/${recruitmentId}/posting/${format === 'poster' ? 'poster' : 'publish'}`,
-      )
+      // 형식을 고른 뒤 평가 기준을 확인한다. 평가 기준 화면이 형식에 맞는 다음 단계로 보낸다
+      await navigate(`/hr/recruitments/${recruitmentId}/posting/criteria`)
     } catch (error) {
       toast.error(errorMessage(error))
     }

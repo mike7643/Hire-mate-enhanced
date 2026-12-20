@@ -6,6 +6,7 @@ import com.hiremate.ai.application.CandidateAnalysis;
 import com.hiremate.ai.application.CandidateAnalyst;
 import com.hiremate.ai.application.CompanyFactors;
 import com.hiremate.ai.application.FeatureLabels;
+import com.hiremate.ai.application.RubricDrafts;
 import com.hiremate.ai.application.TalentFit;
 import com.hiremate.ai.application.TalentFitRequest;
 import com.hiremate.apply.ApplicantDetail;
@@ -13,6 +14,7 @@ import com.hiremate.apply.ApplicantDocument;
 import com.hiremate.company.Talent;
 import com.hiremate.posting.DocumentType;
 import com.hiremate.posting.PostingContent;
+import com.hiremate.posting.PostingCriteria;
 import com.hiremate.posting.ScreeningRubric;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -140,6 +142,16 @@ class StubCandidateAnalyst implements CandidateAnalyst {
     }
 
     /** 모델 없이 끝말을 떼고 단어 경계에서 자른다. 겹치면 뒤에 점을 붙여 구분한다. */
+    // 개발용 초안. 공고 문장을 그대로 판정 기준으로 쓴다
+    @Override
+    public RubricDrafts rubric(PostingContent posting, List<PostingCriteria.CriteriaTarget> lines) {
+        return new RubricDrafts(lines.stream()
+                .map(line -> new PostingCriteria.CriteriaDraft(line.category(), line.text(),
+                        ScreeningRubric.CriterionType.SINGLE, "서류에서 '" + line.text() + "'을 확인할 수 있다", null,
+                        "서류에서 '" + line.text() + "'이 확인되지 않는다", "", false))
+                .toList());
+    }
+
     @Override
     public FeatureLabels labels(List<String> texts) {
         List<String> labels = new ArrayList<>();

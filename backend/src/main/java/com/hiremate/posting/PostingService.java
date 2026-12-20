@@ -137,12 +137,110 @@ public class PostingService {
 
     /**
      * 서류 평가 기준. 항목은 공고의 자격요건 · 우대사항 줄이고, 필수 표시는 공고 작성 화면에서 '필수'로 표시한 줄이다 (PostingRubric).
-     * 유형 · 판정 기준은 평가 기준 입력 화면이 생기기 전까지 설정의 더미에서 같은 글의 항목을 찾아 쓴다. 다른 기업의 채용이면 404다.
+     * 유형 · 판정 기준은 담당자가 게시 전에 확인한 기준이다. 확인한 기준이 없는 예전 공고는 AI가 초안을 써서 판정한다.
+     * 다른 기업의 채용이면 404다.
      */
     @Transactional(readOnly = true)
     public ScreeningRubric screeningRubric(UUID companyId, UUID recruitmentId) {
         JobPosting posting = posting(companyId, recruitmentId);
-        return PostingRubric.of(dummyRubric.of(companyId, recruitmentId), posting.content(), posting.required());
+        return PostingRubric.of(dummyRubric.of(companyId, recruitmentId), posting.content(), posting.required(),
+                posting.criteria());
+    }
+
+    /** 평가 기준 확인 화면. 게시한 공고는 잠겨 있다. 확인한 기준이 없는 예전 공고는 줄만 보인다. */
+    @Transactional(readOnly = true)
+    public PostingCriteria.CriteriaView criteria(UUID companyId, UUID recruitmentId) {
+        JobPosting posting = posting(companyId, recruitmentId);
+        return criteriaView(posting, recruits.get(companyId, recruitmentId));
+    }
+
+    private static PostingCriteria.CriteriaView criteriaView(JobPosting posting, RecruitmentInfo recruitment) {
+        return posting.criteria().view(posting.content(), posting.required(),
+                recruitment.status() != RecruitmentStatus.DRAFT);
+    }
+
+    /** 아직 초안도 확인한 기준도 없는 줄. 게시한 공고면 비어 있다 (AI에게 초안을 묻지 않는다). */
+    @Transactional(readOnly = true)
+    public List<PostingCriteria.CriteriaTarget> criteriaToDraft(UUID companyId, UUID recruitmentId) {
+        JobPosting posting = posting(companyId, recruitmentId);
+        if (recruits.get(companyId, recruitmentId).status() != RecruitmentStatus.DRAFT) {
+            return List.of();
+        }
+        PostingCriteria criteria = posting.criteria();
+        return PostingCriteria.targets(posting.content()).stream()
+                .filter(target -> criteria.find(target.category(), target.text()) == null).toList();
+    }
+
+    /**
+     * AI가 쓴 초안을 남긴다. 공고에 있는 줄, 아직 기준이 없는 줄만 받는다 (담당자가 확인한 기준을 덮어쓰지 않는다).
+     * 초안은 확인 전이라 판정에 쓰지 않는다.
+     */
+    @Transactional
+    public PostingCriteria.CriteriaView saveCriteriaDrafts(UUID companyId, UUID recruitmentId,
+            List<PostingCriteria.CriteriaDraft> drafts) {
+        JobPosting posting = lockPosting(companyId, recruitmentId);
+        RecruitmentInfo recruitment = recruits.get(companyId, recruitmentId);
+        requireDraft(recruitment);
+        PostingCriteria saved = posting.criteria();
+        List<PostingCriteria.Line> lines = new ArrayList<>();
+        for (PostingCriteria.CriteriaTarget target : PostingCriteria.targets(posting.content())) {
+            PostingCriteria.Line kept = saved.find(target.category(), target.text());
+            if (kept != null) {
+                lines.add(kept);
+                continue;
+            }
+            String key = PostingCriteria.key(target.category(), target.text());
+            drafts.stream().filter(draft -> PostingCriteria.key(draft.category(), draft.text()).equals(key))
+                    .findFirst().ifPresent(draft -> lines.add(new PostingCriteria.Line(target.category(),
+                            target.text(), draft.criterionType(), cut(draft.met()), cut(draft.partial()),
+                            cut(draft.unmet()), cut(draft.confirm()), draft.blocked(), false)));
+        }
+        posting.changeCriteria(new PostingCriteria(lines));
+        return criteriaView(posting, recruitment);
+    }
+
+    private static String cut(String text) {
+        return text == null || text.length() <= PostingCriteria.MAX_RULE ? text
+                : text.substring(0, PostingCriteria.MAX_RULE);
+    }
+
+    /**
+     * 담당자가 줄마다 본 판정 기준을 확인한다. 공고의 모든 줄을 보내야 하고, 충족과 미충족 기준을 써야 한다.
+     * 복합 경험형은 부분 충족 기준도 써야 한다. 채용 판단에 쓰면 안 되는 조건으로 표시된 줄은 기준 없이 확인한다 (판정하지 않는다).
+     */
+    @Transactional
+    public PostingCriteria.CriteriaView confirmCriteria(UUID companyId, UUID recruitmentId,
+            List<PostingCriteria.CriteriaInput> inputs) {
+        JobPosting posting = lockPosting(companyId, recruitmentId);
+        RecruitmentInfo recruitment = recruits.get(companyId, recruitmentId);
+        requireDraft(recruitment);
+        PostingCriteria saved = posting.criteria();
+        List<PostingCriteria.Line> lines = new ArrayList<>();
+        for (PostingCriteria.CriteriaTarget target : PostingCriteria.targets(posting.content())) {
+            String key = PostingCriteria.key(target.category(), target.text());
+            PostingCriteria.CriteriaInput input = inputs.stream()
+                    .filter(item -> PostingCriteria.key(item.category(), item.text()).equals(key)).findFirst()
+                    .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "CRITERIA_CHANGED",
+                            "The posting lines changed. Reload the criteria."));
+            PostingCriteria.Line draft = saved.find(target.category(), target.text());
+            boolean blocked = draft != null && draft.blocked();
+            String confirm = draft == null ? "" : draft.confirm();
+            if (blocked) {
+                lines.add(new PostingCriteria.Line(target.category(), target.text(),
+                        ScreeningRubric.CriterionType.SINGLE, "", null, "", confirm, true, true));
+                continue;
+            }
+            boolean composite = input.criterionType() == ScreeningRubric.CriterionType.COMPOSITE;
+            String partial = composite && input.partial() != null ? input.partial().strip() : "";
+            if (input.met().isBlank() || input.unmet().isBlank() || composite && partial.isEmpty()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "CRITERIA_INCOMPLETE",
+                        "Write the rules of every line: " + target.text());
+            }
+            lines.add(new PostingCriteria.Line(target.category(), target.text(), input.criterionType(),
+                    input.met().strip(), composite ? partial : null, input.unmet().strip(), confirm, false, true));
+        }
+        posting.changeCriteria(new PostingCriteria(lines));
+        return criteriaView(posting, recruitment);
     }
 
     /**
@@ -385,6 +483,7 @@ public class PostingService {
     /**
      * HR이 접수 기간을 정해 게시한다. AI는 게시하지 않는다. 이미 지난 시작 시간은 게시한 때로 고친다.
      * 서류 평가 비중과 중요도는 이때 값으로 고정해, 그 뒤 회사 설정이 바뀌어도 모든 지원자를 같은 기준으로 세운다.
+     * 자격요건 · 우대사항의 모든 줄에 담당자가 확인한 판정 기준이 있어야 게시한다.
      */
     @Transactional
     public PostingView publish(UUID companyId, UUID recruitmentId, UUID memberId, Instant openAt, Instant closeAt) {
@@ -394,6 +493,10 @@ public class PostingService {
         }
         JobPosting posting = lockPosting(companyId, recruitmentId);
         requireBlindConditions(posting);
+        if (!posting.criteria().confirmedFor(posting.content())) {
+            throw new ApiException(HttpStatus.CONFLICT, "CRITERIA_NOT_CONFIRMED",
+                    "Confirm the screening criteria of every line before publishing.");
+        }
         recruits.publish(companyId, recruitmentId);
         EvaluationSettings settings = companies.evaluationSettings(companyId);
         posting.freezeEvaluation(settings.areas(), settings.talentMarks());
@@ -586,7 +689,7 @@ public class PostingService {
                 posting.content(), List.copyOf(posting.getNotices()), stages, documents(posting),
                 posting.getOpenAt(), posting.getCloseAt(), posting.getPublishedAt(), posting.getClosedAt(),
                 suggestionView, posting.design(), posting.required(), posting.getApplicationForm(),
-                evaluationView(posting));
+                evaluationView(posting), posting.criteria().confirmedFor(posting.content()));
     }
 
     private PostingView.EvaluationView evaluationView(JobPosting posting) {
