@@ -1,15 +1,27 @@
 import { ArrowRight, Check, FileChartColumn, Lock, Send } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { useHeaderCrumb } from '@/app/header-store'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { InterviewSchedulingStatus } from '@/features/interview/InterviewSchedulingStatus'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   needsDraft,
   noticeBadge,
+  noticeKeys,
   useFinishStage,
   useNotices,
   type Notice,
@@ -25,7 +37,11 @@ import {
 } from '@/features/report/api'
 import { AgentReportModal } from '@/features/report/AgentReportModal'
 import { ReportProgress } from '@/features/report/ReportProgress'
-import { useStageOverview, type StageOverview } from '@/features/screening/api'
+import {
+  useCancelConfirmStage,
+  useStageOverview,
+  type StageOverview,
+} from '@/features/screening/api'
 import { errorMessage } from '@/lib/api/client'
 import { formatShortDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -108,6 +124,10 @@ function CloseSteps({ overview, notices }: { overview: StageOverview; notices?: 
       ?.filter((notice) => notice.status !== 'SENT')
       .reduce((sum, notice) => sum + notice.recipientCount - notice.sentCount, 0) ?? 0
   const base = `/hr/recruitments/${overview.recruitmentId}/stages/${overview.stageId}`
+  // 안내를 하나라도 보냈거나 보내는 중이면 지원자가 결과를 받았으므로 확정을 취소할 수 없다
+  const announced = Boolean(
+    notices?.some((notice) => notice.status !== 'DRAFT' && notice.status !== 'EMPTY'),
+  )
 
   const onFinish = () =>
     finish.mutate(undefined, {
@@ -305,10 +325,83 @@ function CloseSteps({ overview, notices }: { overview: StageOverview; notices?: 
                 .join(' · ')}{' '}
               확정
             </p>
+            {overview.status === 'CONFIRMED' && notices && (
+              <CancelConfirm overview={overview} announced={announced} backTo={base} />
+            )}
           </StepCard>
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * 결과 확정 취소. 안내를 보내기 전에만 할 수 있다. 취소하면 전형 화면으로 돌아가 결정을 고친 뒤 다시 확정한다
+ */
+function CancelConfirm({
+  overview,
+  announced,
+  backTo,
+}: {
+  overview: StageOverview
+  announced: boolean
+  backTo: string
+}) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const cancel = useCancelConfirmStage(overview.stageId)
+  const [open, setOpen] = useState(false)
+  if (announced) {
+    return (
+      <p className="mt-2 text-xs text-muted-foreground">
+        안내를 보낸 뒤에는 확정을 취소할 수 없어요.
+      </p>
+    )
+  }
+  const onCancel = () =>
+    cancel.mutate(undefined, {
+      onSuccess: () => {
+        // 취소한 결과로 만든 안내 초안은 서버에서 지웠다
+        queryClient.removeQueries({ queryKey: noticeKeys.all(overview.stageId) })
+        toast.success('결과 확정을 취소했어요. 결정을 고친 뒤 다시 확정해 주세요.')
+        void navigate(backTo)
+      },
+    })
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!cancel.isPending) setOpen(next)
+      }}
+    >
+      <AlertDialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="mt-3">
+          확정 취소
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>결과 확정을 취소할까요?</AlertDialogTitle>
+          <AlertDialogDescription className="break-words">
+            전형이 진행 중으로 돌아가고, 지원자는 확정하기 전의 결정으로 돌아가요.
+            {overview.undecidedAtConfirm > 0 &&
+              ` 확정하며 불합격이 된 미결정 ${overview.undecidedAtConfirm}명은 다시 미결정이 돼요.`}{' '}
+            작성한 안내 초안과 다음 면접에 배정한 일시는 지워지고, 다시 확정하면 새로 만들어요.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {cancel.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(cancel.error, '확정을 취소하지 못했어요. 다시 시도해 주세요.')}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={cancel.isPending}>닫기</AlertDialogCancel>
+          <Button variant="destructive" disabled={cancel.isPending} onClick={onCancel}>
+            {cancel.isPending ? '취소하는 중' : '확정 취소'}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 

@@ -654,7 +654,7 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["confirm"];
-        delete?: never;
+        delete: operations["cancelConfirm"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3734,6 +3734,7 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
+            container: boolean;
             number: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
@@ -3741,7 +3742,6 @@ export interface components {
             integralNumber: boolean;
             missingNode: boolean;
             valueNode: boolean;
-            container: boolean;
             pojo: boolean;
             floatingPointNumber: boolean;
             short: boolean;
@@ -5638,6 +5638,26 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["DecisionCounts"];
                 };
+            };
+        };
+    };
+    cancelConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                stageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
