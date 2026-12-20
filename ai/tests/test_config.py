@@ -117,3 +117,14 @@ def test_the_env_example_copied_as_is_starts_with_defaults(tmp_path: Path) -> No
     assert config.normalization_max_pages == 40
     assert config.worker_llm_timeout_seconds == 500
     assert config.ncs_device == "cpu"
+
+
+def test_worker_concurrency_follows_the_profile_when_left_blank() -> None:
+    assert Settings(_env_file=None, llm_profile="local").worker_concurrency == 1
+    assert Settings(_env_file=None, llm_profile="custom").worker_concurrency == 1
+    assert Settings(_env_file=None, llm_profile="openai").worker_concurrency == 4
+
+
+def test_worker_concurrency_keeps_a_chosen_value() -> None:
+    assert Settings(_env_file=None, llm_profile="local", worker_concurrency=3).worker_concurrency == 3
+    assert Settings(_env_file=None, llm_profile="openai", worker_concurrency=1).worker_concurrency == 1
