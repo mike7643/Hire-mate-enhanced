@@ -8,7 +8,7 @@ import com.hiremate.company.domain.CompanyFileRepository;
 import com.hiremate.company.domain.CompanyRepository;
 import com.hiremate.company.domain.NoticeTemplate;
 import com.hiremate.company.domain.NoticeTemplateRepository;
-import com.hiremate.file.FileContent;
+import com.hiremate.file.FileDownload;
 import com.hiremate.file.FileService;
 import com.hiremate.file.StoredFileInfo;
 import com.hiremate.global.ApiException;
@@ -281,12 +281,14 @@ public class CompanyService {
     @Transactional
     public void deleteFile(UUID companyId, UUID fileId) {
         companyFiles.delete(companyFile(companyId, fileId));
+        companyFiles.flush();
+        files.delete(companyId, fileId);
     }
 
     @Transactional(readOnly = true)
-    public FileContent fileContent(UUID companyId, UUID fileId) {
+    public FileDownload fileContent(UUID companyId, UUID fileId) {
         companyFile(companyId, fileId);
-        return files.read(companyId, fileId);
+        return files.download(companyId, fileId);
     }
 
     private CompanyFile companyFile(UUID companyId, UUID fileId) {

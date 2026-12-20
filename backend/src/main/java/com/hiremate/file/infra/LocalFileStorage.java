@@ -2,6 +2,7 @@ package com.hiremate.file.infra;
 
 import com.hiremate.file.application.FileStorage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +36,15 @@ class LocalFileStorage implements FileStorage {
     public byte[] load(String key) {
         try {
             return Files.readAllBytes(resolve(key));
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    @Override
+    public InputStream open(String key) {
+        try {
+            return Files.newInputStream(resolve(key));
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

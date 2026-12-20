@@ -54,6 +54,14 @@ class S3FileStorageTests {
 
             assertThat(storage.load("company/file")).isEqualTo(content);
             assertThat(readQuery.get()).contains("X-Amz-Signature=");
+            try (var opened = storage.open("company/file")) {
+                assertThat(opened.readAllBytes()).isEqualTo(content);
+            }
+            // 브라우저에 넘기는 주소는 응답의 형식과 파일 이름을 서명에 담는다
+            String signed = storage.signedUrl("company/file", "application/pdf", "inline; filename=\"a.pdf\"")
+                    .orElseThrow().toString();
+            assertThat(signed).contains("X-Amz-Signature=").contains("X-Amz-Expires=60")
+                    .contains("response-content-type=application%2Fpdf").contains("response-content-disposition=");
             storage.delete("company/file");
             assertThat(deleted).isTrue();
         } finally {

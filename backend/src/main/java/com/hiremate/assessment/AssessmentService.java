@@ -5,7 +5,7 @@ import com.hiremate.apply.ApplicationService;
 import com.hiremate.assessment.application.TableReader;
 import com.hiremate.assessment.domain.AssessmentResult;
 import com.hiremate.assessment.domain.AssessmentResultRepository;
-import com.hiremate.file.FileContent;
+import com.hiremate.file.FileDownload;
 import com.hiremate.file.FileService;
 import com.hiremate.file.StoredFileInfo;
 import com.hiremate.global.ApiException;
@@ -115,7 +115,9 @@ public class AssessmentService {
         screening.detail(companyId, stageId, applicationId);
         StoredFileInfo stored = files.storePdf(companyId, fileName, content);
         AssessmentResult result = result(companyId, stageId, applicationId);
+        UUID replaced = result.getFileId();
         result.attach(stored.fileId(), stored.originalName());
+        files.delete(companyId, replaced);
         recorded(companyId, stage, applicationId);
         return toView(result);
     }
@@ -127,11 +129,11 @@ public class AssessmentService {
     }
 
     @Transactional(readOnly = true)
-    public FileContent file(UUID companyId, UUID stageId, UUID applicationId) {
+    public FileDownload file(UUID companyId, UUID stageId, UUID applicationId) {
         AssessmentResult result = results.findByStageIdAndApplicationIdAndCompanyId(stageId, applicationId, companyId)
                 .filter(found -> found.getFileId() != null)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "FILE_NOT_FOUND", "File not found."));
-        return files.read(companyId, result.getFileId());
+        return files.download(companyId, result.getFileId());
     }
 
     /**

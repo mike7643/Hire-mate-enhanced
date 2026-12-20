@@ -84,7 +84,9 @@ public class MailStyleService {
     public MailStyle changeLogo(UUID companyId, String name, byte[] content) {
         UUID fileId = store(companyId, name, "logo", content, LOGO, "LOGO_TOO_LARGE");
         CompanyMailStyle style = style(companyId);
+        UUID replaced = style.getLogoFileId();
         style.changeLogo(fileId);
+        files.delete(companyId, replaced);
         String color = MailColorPicker.pick(read(content)).color();
         if (color != null) {
             style.changeLook(color, style.getHeader(), style.getGuideBox());
@@ -95,7 +97,9 @@ public class MailStyleService {
     @Transactional
     public MailStyle deleteLogo(UUID companyId) {
         CompanyMailStyle style = style(companyId);
+        UUID removed = style.getLogoFileId();
         style.changeLogo(null);
+        files.delete(companyId, removed);
         return toView(style);
     }
 
@@ -112,14 +116,18 @@ public class MailStyleService {
     public MailStyle changeBanner(UUID companyId, String name, byte[] content) {
         UUID fileId = store(companyId, name, "banner", content, BANNER, "BANNER_TOO_LARGE");
         CompanyMailStyle style = style(companyId);
+        UUID replaced = style.getBannerFileId();
         style.changeBanner(fileId);
+        files.delete(companyId, replaced);
         return toView(style);
     }
 
     @Transactional
     public MailStyle deleteBanner(UUID companyId) {
         CompanyMailStyle style = style(companyId);
+        UUID removed = style.getBannerFileId();
         style.changeBanner(null);
+        files.delete(companyId, removed);
         return toView(style);
     }
 

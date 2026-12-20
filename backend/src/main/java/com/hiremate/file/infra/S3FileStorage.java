@@ -3,12 +3,14 @@ package com.hiremate.file.infra;
 import com.hiremate.file.application.FileStorage;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -24,6 +26,9 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 @Component
 @ConditionalOnProperty(prefix = "hiremate.files", name = "storage", havingValue = "s3")
 class S3FileStorage implements FileStorage {
+
+    /** 브라우저에 넘기는 서명 주소의 수명. 받기 시작할 때까지만 살아 있으면 된다. */
+    private static final Duration BROWSER_URL_LIFE = Duration.ofMinutes(1);
 
     private final String bucket;
     private final S3Client client;
@@ -48,14 +53,31 @@ class S3FileStorage implements FileStorage {
 
     @Override
     public byte[] load(String key) {
+        return send(key, HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    @Override
+    public InputStream open(String key) {
+        return send(key, HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    @Override
+    public Optional<URI> signedUrl(String key, String contentType, String contentDisposition) {
+        var get = GetObjectRequest.builder().bucket(bucket).key(key).responseContentType(contentType)
+                .responseContentDisposition(contentDisposition).responseCacheControl("private, no-store").build();
+        return Optional.of(URI.create(sign(get, BROWSER_URL_LIFE)));
+    }
+
+    private <T> T send(String key, HttpResponse.BodyHandler<T> handler) {
         var get = GetObjectRequest.builder().bucket(bucket).key(key).build();
-        var signed = presigner.presignGetObject(GetObjectPresignRequest.builder()
-                .signatureDuration(Duration.ofMinutes(5)).getObjectRequest(get).build());
-        var request = HttpRequest.newBuilder(URI.create(signed.url().toExternalForm()))
+        var request = HttpRequest.newBuilder(URI.create(sign(get, Duration.ofMinutes(5))))
                 .timeout(Duration.ofSeconds(60)).GET().build();
         try {
-            var response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            var response = http.send(request, handler);
             if (response.statusCode() != 200) {
+                if (response.body() instanceof InputStream body) {
+                    body.close();
+                }
                 throw new IllegalStateException("S3 file request failed with status " + response.statusCode());
             }
             return response.body();
@@ -65,6 +87,11 @@ class S3FileStorage implements FileStorage {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("S3 file request interrupted", exception);
         }
+    }
+
+    private String sign(GetObjectRequest get, Duration life) {
+        return presigner.presignGetObject(GetObjectPresignRequest.builder().signatureDuration(life)
+                .getObjectRequest(get).build()).url().toExternalForm();
     }
 
     @Override

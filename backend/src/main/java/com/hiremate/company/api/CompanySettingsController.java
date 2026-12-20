@@ -8,15 +8,12 @@ import com.hiremate.company.EvaluationSettings;
 import com.hiremate.company.NoticeTemplateInfo;
 import com.hiremate.company.NoticeTemplateType;
 import com.hiremate.company.PostingSettings;
-import com.hiremate.file.FileContent;
 import com.hiremate.global.AuthenticatedMember;
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -107,12 +104,7 @@ public class CompanySettingsController {
     }
 
     @GetMapping("/files/{fileId}/content")
-    public ResponseEntity<byte[]> fileContent(AuthenticatedMember member, @PathVariable UUID fileId) {
-        FileContent content = companies.fileContent(member.companyId(), fileId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_PDF)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(content.info().originalName(), StandardCharsets.UTF_8).build().toString())
-                .body(content.bytes());
+    public ResponseEntity<Resource> fileContent(AuthenticatedMember member, @PathVariable UUID fileId) {
+        return companies.fileContent(member.companyId(), fileId).inline();
     }
 }
