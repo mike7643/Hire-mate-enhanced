@@ -130,8 +130,8 @@ def _usable(item: ProfileItem) -> bool:
     # 2) 자료끼리 어긋나는 항목은 쓰지 않는다
     if item.verification == Verification.CONFLICT:
         return False
-    # 3) 근거 문장이 있는데도 미확인인 경험은 팀 성과이거나 본인 역할이 불분명한 것이라 쓰지 않는다.
-    #    기술 목록은 지원자가 자기 기술로 적은 것이라 본인 여부를 따질 게 없다. 기술로 찾을 수 있게 쓴다
+    # 3) 근거 문장이 있는데도 미확인인 경험은 검토를 통과하지 못한 것이라 쓰지 않는다.
+    #    기술 목록은 지원자가 자기 기술로 적은 것이라 기술로 찾을 수 있게 쓴다
     if (
         item.verification == Verification.UNCONFIRMED
         and item.evidence is not None
