@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from hiremate_ai.agents.generation.interview import ncs as interview_ncs
 from hiremate_ai.agents.generation.interview.agent import QuestionDraft, _DraftQuestion, generate_questions
-from hiremate_ai.agents.generation.interview.ncs import NcsCheck, NcsVerdict
+from hiremate_ai.agents.generation.interview.ncs import NcsCheck, NcsVerdict, check_cited
 from hiremate_ai.agents.generation.interview.types import CitedQuestionDraft, InterviewQuestionDraft
 from hiremate_ai.contract import (
     ApplicantDetail,
@@ -370,7 +370,7 @@ async def test_check_failure_drops_all_citations(
     interview: InterviewView,
 ) -> None:
     """판정을 받지 못한 NCS 질문은 경험 전제를 확인하지 못했으므로 남기지 않는다. 다시 써도 안 되면 기본 질문이다."""
-    llm = fake(model(checks=[Malformed(), Malformed()]))
+    llm = fake(model(checks=[Malformed(), Malformed(), Malformed()]))
     drafts = await run(
         llm,
         sample_applicants["이도윤"],
@@ -385,7 +385,7 @@ async def test_check_failure_drops_all_citations(
     assert GOOD not in [draft.text for draft in drafts]
     assert all("출처: NCS" not in (draft.reason or "") for draft in drafts)
     writes = [call for call in llm.calls if call.output is QuestionDraft]
-    assert len(writes) == 2 and "출처 판정을 마치지 못해" in writes[1].user
+    assert len(writes) == 3 and "출처 판정을 마치지 못해" in writes[1].user
 
 
 async def test_job_name_is_part_of_search_reuse(
@@ -489,3 +489,156 @@ async def test_memo_request_ignores_ncs(
     )
 
     assert reference.searches == []
+
+
+async def test_each_question_is_checked_alone() -> None:
+    """함께 물으면 옆 질문에 판정이 흔들려 하나씩 묻는다. 한 질문의 판정 실패가 다른 질문에 번지지 않는다."""
+
+    def reply(call: LlmCall) -> BaseModel:
+        if ASSUMED in call.user:
+            return Malformed()
+        return NcsCheck(verdicts=[NcsVerdict(index=0, verdict="supports", assumes_experience=False)])
+
+    llm = FakeLlm(reply, reply)
+    verdicts = await check_cited(llm, [(GOOD, "배치 프로그램을 구현 한다"), (ASSUMED, "배치 프로그램을 구현 한다")])
+
+    assert len(llm.calls) == 2
+    assert all((GOOD in call.user) != (ASSUMED in call.user) for call in llm.calls)
+    assert [verdict and verdict.verdict for verdict in verdicts] == ["supports", None]
+
+
+BUILD = "PaaS 사용자 인터페이스 구현 시 저작도구와 프로그램 언어를 검토하여 선정하는 기준과 그 이유를 설명해 주세요."
+DESIGN = (
+    "PaaS 명세서를 기반으로 사용자 인터페이스 요구사항을 검토하고 기능 리스트를 작성하는 과정에서의 "
+    "판단 기준과 이유를 설명해 주세요."
+)
+BUILD_AGAIN = (
+    "PaaS 사용자 인터페이스 구현 시 설계서에 기반해 저작도구와 프로그래밍 언어를 검토하고 선정하는 기준과 "
+    "그 이유를 설명해 주세요."
+)
+
+
+@pytest.mark.parametrize(("second", "expected"), [(DESIGN, [BUILD, DESIGN]), (BUILD_AGAIN, [BUILD])])
+async def test_ncs_duties_sharing_words_are_not_the_same_question(
+    sample_applicants: dict[str, ApplicantDetail],
+    sample_posting: PostingContent,
+    analysis: CandidateAnalysis,
+    interview: InterviewView,
+    second: str,
+    expected: list[str],
+) -> None:
+    """구현과 설계처럼 이름이 비슷한 두 업무는 둘 다 묻는다. 문장이 거의 같은 질문은 지금처럼 하나만 둔다."""
+    found = [
+        BATCH.model_copy(
+            update={
+                "chunk_id": "chunk:build",
+                "task_name": "PaaS 사용자 인터페이스 구현하기",
+                "sentences": ["PaaS 설계서를 기반으로 구현에 필요한 저작도구 및 프로그램 언어를 검토하여 선정 한다"],
+            }
+        ),
+        BATCH.model_copy(
+            update={
+                "chunk_id": "chunk:design",
+                "task_name": "PaaS 사용자 인터페이스 설계하기",
+                "sentences": ["PaaS 명세서를 기반으로 사용자 인터페이스 요구사항을 검토 한다"],
+            }
+        ),
+    ]
+
+    def reply(call: LlmCall) -> BaseModel:
+        if call.output is not QuestionDraft:
+            return model()(call)
+        purpose = "NCS 직무 업무의 원리 및 판단 기준 확인"
+        written = {"G1": (BUILD, "N1"), "G2": (second, "N2")}
+        return QuestionDraft(
+            questions=[
+                _DraftQuestion(
+                    gap_id=gap_id, question=written[gap_id][0], purpose=purpose, source_id=written[gap_id][1]
+                )
+                for gap_id in re.findall(r"gap_id: (G\d+)", call.user)
+                if gap_id in written
+            ]
+        )
+
+    drafts = await run(
+        fake(reply),
+        sample_applicants["이도윤"],
+        sample_posting,
+        analysis,
+        interview,
+        ncs="REQUESTED",
+        reference=FakeNcs(found=found),
+        count=2,
+    )
+
+    assert [draft.text for draft in cited(drafts)] == expected
+
+
+async def test_ncs_question_is_kept_beside_a_stored_question_on_a_similar_duty(
+    sample_applicants: dict[str, ApplicantDetail],
+    sample_posting: PostingContent,
+    analysis: CandidateAnalysis,
+    interview: InterviewView,
+) -> None:
+    """다시 부탁해 다음 업무로 물을 때, 이미 저장된 비슷한 이름의 업무 질문 때문에 버리지 않는다."""
+    stored = InterviewQuestion(question_id=uuid4(), text=BUILD, source=QuestionSource.AI, answer="", reason=None)
+    design = BATCH.model_copy(
+        update={
+            "task_name": "PaaS 사용자 인터페이스 설계하기",
+            "sentences": ["PaaS 명세서를 기반으로 사용자 인터페이스 요구사항을 검토 한다"],
+        }
+    )
+    drafts = await run(
+        fake(model(questions=[DESIGN])),
+        sample_applicants["이도윤"],
+        sample_posting,
+        analysis,
+        interview.model_copy(update={"questions": [stored]}),
+        ncs="REQUESTED",
+        reference=FakeNcs(found=[design]),
+    )
+
+    assert [draft.text for draft in cited(drafts)] == [DESIGN]
+
+
+async def test_ncs_question_gets_a_second_rewrite(
+    sample_applicants: dict[str, ApplicantDetail],
+    sample_posting: PostingContent,
+    analysis: CandidateAnalysis,
+    interview: InterviewView,
+) -> None:
+    """고쳐 쓴 질문이 다른 이유로 또 걸려도 한 번 더 쓴다. 바로 출처 없는 기본 질문으로 바꾸지 않는다."""
+    llm = fake(model(sources=["N1", "N9", "N1"], questions=[GOOD.replace("기준을", "기준(N1)을"), GOOD]))
+    drafts = await run(
+        llm,
+        sample_applicants["이도윤"],
+        sample_posting,
+        analysis,
+        interview,
+        ncs="HELPFUL",
+        reference=FakeNcs(found=[BATCH]),
+    )
+
+    assert len([call for call in llm.calls if call.output is QuestionDraft]) == 3
+    assert [draft.text for draft in cited(drafts)] == [GOOD]
+
+
+async def test_ncs_group_without_task_name_uses_unit_name(
+    sample_applicants: dict[str, ApplicantDetail],
+    sample_posting: PostingContent,
+    analysis: CandidateAnalysis,
+    interview: InterviewView,
+) -> None:
+    """지식, 기술 묶음에는 업무 이름이 없다. 주제가 비면 기본 질문이 '에서 중요한 원리…'로 깨진다."""
+    skills = BATCH.model_copy(update={"task_name": "", "kind_name": "기술"})
+    drafts = await run(
+        fake(model(sources=["N9"])),
+        sample_applicants["이도윤"],
+        sample_posting,
+        analysis,
+        interview,
+        ncs="HELPFUL",
+        reference=FakeNcs(found=[skills]),
+    )
+
+    assert any(draft.text.startswith("서버프로그램 구현에서 중요한 원리") for draft in drafts)
