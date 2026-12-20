@@ -175,3 +175,31 @@ def test_tabs_ask_back_when_unknown_empty_or_disjoint(
     assert expand_scope(Scope(tabs=["T9"]), context, None, []) == UNKNOWN_TAB
     assert expand_scope(Scope(tabs=["T1", "T3"]), context, None, []) == EMPTY_TAB.format(name="새 탭")
     assert expand_scope(Scope(tabs=["T1", "T2"]), context, None, []) == NO_COMMON.format(names="Kafka, Go")
+
+
+def test_name_written_with_its_number(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    first, second = context.candidates[0], context.candidates[1]
+
+    assert names(expand_scope(Scope(names=[f"C1 {first.name}", f"C2 {second.name}"]), context, None, [])) == [
+        first.name,
+        second.name,
+    ]
+    # 번호와 이름이 어긋나면 어느 쪽인지 알 수 없어 되묻는다
+    assert expand_scope(Scope(names=[f"C2 {first.name}"]), context, None, []) == NOT_FOUND.format(
+        names=f"C2 {first.name}"
+    )
+
+
+def test_number_tells_homonyms_apart(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting, extra_rows=[extra_row("정유민")])
+    last = len(context.candidates)
+
+    rows = expand_scope(Scope(names=[f"C{last} 정유민"]), context, None, [])
+
+    assert not isinstance(rows, str)
+    assert [row.application_id for row in rows] == [context.candidates[-1].application_id]

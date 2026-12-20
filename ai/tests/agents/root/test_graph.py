@@ -69,7 +69,7 @@ def analysis_answer(candidate: str | None = "C1", *refs: str) -> ToolCall:
         "status": "CHECK",
         "refs": list(refs),
     }
-    return form_call("answer", message="정리했어요.", items=[item])
+    return form_call("answer", conclusion="정리했어요.", items=[item])
 
 
 async def test_blocked_skips_model(
@@ -142,7 +142,7 @@ async def test_analysis_leaves_one_call_for_review(
     item = {"candidate": "C1", "label": "결정", "text": "아직 미결정이에요.", "status": "OK", "refs": ["E1"]}
     llm = FakeLlm(
         form_call("answer", scope={"sources": ["mentions"]}),
-        form_call("answer", message="정리했어요.", items=[item]),
+        form_call("answer", conclusion="정리했어요.", items=[item]),
         supported("I1", "M"),
     )
 
@@ -253,7 +253,7 @@ async def test_ncs_answer_shows_the_checked_original_source(
             "status": "OK",
             "refs": [match[1]],
         }
-        return form_call("answer", message="NCS 자료를 확인했어요.", items=[item])
+        return form_call("answer", conclusion="NCS 자료를 확인했어요.", items=[item])
 
     llm = FakeLlm(
         form_call("answer", scope={}),

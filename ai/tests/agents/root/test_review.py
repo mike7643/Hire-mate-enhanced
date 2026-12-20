@@ -6,10 +6,12 @@ from hiremate_ai.agents.root.analysis import FocusDraft, ItemDraft
 from hiremate_ai.agents.root.ledger import Ledger
 from hiremate_ai.agents.root.plan import QuestionsPlan
 from hiremate_ai.agents.root.review import (
+    DROPPED_CANDIDATES,
     MESSAGE_FALLBACK,
     REVIEW_INCOMPLETE,
     ClaimJudgement,
     ClaimVerdict,
+    RewrittenMessage,
     answer_plan,
     focus_drafts,
     questions_plan,
@@ -22,6 +24,8 @@ from hiremate_ai.llm.chat import LlmFailureReason, LlmOutputError
 from hiremate_ai.llm.fake import FakeLlm, FakeReply, LlmCall
 
 type Applicants = dict[str, ApplicantDetail]
+
+REWRITTEN = RewrittenMessage(message="결제 API를 개발한 경험이 있어요.")
 
 
 def context_of(applicants: Applicants, company: CompanyProfile, posting: PostingContent, **kwargs: Any) -> ChatContext:
@@ -76,7 +80,7 @@ async def test_overstated_message_falls_back(
     context = context_of(sample_applicants, sample_company, sample_posting)
     ledger = Ledger()
     ref = ledger.add(context.candidates[0].application_id, "본인 · 결제 API 개발", source="이력서", cap="OK")
-    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "OVERSTATED")))
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "OVERSTATED")), REWRITTEN, judged(("M", "OVERSTATED")))
 
     message, _ = await review_items(llm, context, ledger, "업계 최고 수준이에요.", [draft(ref)])
 
@@ -146,7 +150,7 @@ async def test_unrelated_message_falls_back(
     context = context_of(sample_applicants, sample_company, sample_posting)
     ledger = Ledger()
     ref = ledger.add(context.candidates[0].application_id, "본인 · 결제 API 개발", source="이력서", cap="OK")
-    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "UNRELATED")))
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "UNRELATED")), REWRITTEN, judged(("M", "UNRELATED")))
 
     message, _ = await review_items(llm, context, ledger, "박서준은 결제 경험이 없어요.", [draft(ref)])
 
@@ -159,7 +163,7 @@ async def test_missing_verdicts_lower_items_and_message(
     context = context_of(sample_applicants, sample_company, sample_posting)
     ledger = Ledger()
     ref = ledger.add(context.candidates[0].application_id, "본인 · 결제 API 개발", source="이력서", cap="OK")
-    llm = FakeLlm(ClaimJudgement(verdicts=[]))
+    llm = FakeLlm(ClaimJudgement(verdicts=[]), REWRITTEN, ClaimJudgement(verdicts=[]))
 
     message, checked = await review_items(llm, context, ledger, "정리했어요.", [draft(ref)])
 
@@ -172,13 +176,13 @@ async def test_message_naming_a_candidate_is_judged_without_candidate_items(
     context = context_of(sample_applicants, sample_company, sample_posting)
     ledger = Ledger()
     total = ledger.add(None, "지원자 8명: 미결정 8명", source="전형 결과", cap="OK")
-    llm = FakeLlm(judged(("M", "UNRELATED")))
+    llm = FakeLlm(judged(("M", "UNRELATED")), REWRITTEN, judged(("M", "UNRELATED")))
 
     message, _ = await review_items(
         llm, context, ledger, "정유민이 가장 뛰어나요.", [draft(total, candidate=None, text="미결정 8명")]
     )
 
-    assert len(llm.calls) == 1 and message == MESSAGE_FALLBACK
+    assert len(llm.calls) == 3 and message == MESSAGE_FALLBACK
 
 
 async def test_failed_review_falls_back_message_and_says_so(
@@ -298,6 +302,86 @@ async def test_answer_items_name_their_candidate(
 
     assert plan is not None
     assert [item.label for item in plan.items] == [f"{first.name} · 협업", f"{second.name} 강점", "협업"]
+
+
+async def test_rejected_message_is_rewritten_from_kept_items(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    ledger = Ledger()
+    first, second = context.candidates[0], context.candidates[1]
+    ref = ledger.add(first.application_id, "결제 API 개발", source="이력서", cap="OK")
+    other = ledger.add(second.application_id, "회고 진행", source="이력서", cap="OK")
+    better = f"{first.name} 님이 결제 개발 경험에서 앞서 보여요."
+    llm = FakeLlm(
+        judged(("I1", "SUPPORTED"), ("I2", "UNRELATED"), ("M", "OVERSTATED")),
+        RewrittenMessage(message=better),
+        judged(("M", "COMPARED")),
+    )
+    drafts = [draft(ref, text="결제 API를 개발했어요"), draft(other, candidate="C2", text="대규모 조직을 이끌었어요")]
+
+    message, checked = await review_items(llm, context, ledger, "모두 최고예요.", drafts)
+
+    assert message.startswith(better) and len(checked) == 1
+    rewrite, recheck = llm.calls[1].user, llm.calls[2].user
+    assert context.message in rewrite and "결제 API를 개발했어요" in rewrite and "모두 최고예요." in rewrite
+    # 검토에서 뺀 항목은 다시 쓸 자료와 재검토 근거에 넣지 않는다
+    assert "대규모 조직을 이끌었어요" not in rewrite and "회고 진행" not in recheck
+
+
+async def test_failed_rewrite_keeps_reviewed_items(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    ledger = Ledger()
+    ref = ledger.add(context.candidates[0].application_id, "결제 API 개발", source="이력서", cap="OK")
+
+    def exhausted(call: LlmCall) -> FakeReply:
+        raise LlmOutputError("예산 초과", reason=LlmFailureReason.BUDGET)
+
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "OVERSTATED")), exhausted)
+
+    message, checked = await review_items(llm, context, ledger, "최고예요.", [draft(ref)])
+
+    assert message == MESSAGE_FALLBACK and checked[0].item.status == "OK"
+
+
+async def test_candidate_left_without_items_is_reported(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    ledger = Ledger()
+    first, second = context.candidates[0], context.candidates[1]
+    ref = ledger.add(first.application_id, "결제 API 개발", source="이력서", cap="OK")
+    extra = ledger.add(first.application_id, "알림 개발", source="이력서", cap="OK")
+    other = ledger.add(second.application_id, "회고 진행", source="이력서", cap="OK")
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("I2", "UNRELATED"), ("I3", "UNRELATED"), ("M", "SUPPORTED")))
+
+    message, _ = await review_items(
+        llm, context, ledger, "정리했어요.", [draft(ref), draft(extra), draft(other, candidate="C2")]
+    )
+
+    # 항목이 하나라도 남은 지원자는 알리지 않는다
+    assert message == f"정리했어요. {DROPPED_CANDIDATES.format(names=f'{second.name} 님')}"
+
+
+async def test_judge_sees_whose_evidence_and_the_criterion(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    context = context_of(sample_applicants, sample_company, sample_posting)
+    ledger = Ledger()
+    row = context.candidates[0]
+    ref = ledger.add(
+        row.application_id, "자격요건 팀워크: 충족한다.", quote="DB 스키마를 표준화했다.", source="이력서", cap="OK"
+    )
+    doubt = ledger.add(row.application_id, "우대사항 외부 연동", source="공고", cap="CHECK")
+    llm = FakeLlm(judged(("I1", "SUPPORTED"), ("M", "SUPPORTED")))
+
+    await review_items(llm, context, ledger, "정리했어요.", [draft(ref, doubt)])
+
+    prompt = llm.calls[0].user
+    assert f"{row.name} [근거 확인] 자격요건 팀워크: 충족한다." in prompt and "DB 스키마를 표준화했다." in prompt
+    assert f"{row.name} [확인 필요] 우대사항 외부 연동" in prompt
 
 
 async def test_questions_plan_builds_focus_and_memo(

@@ -98,7 +98,7 @@ def expand_scope(
                 take(list(by_id))
     missing: list[str] = []
     for name in scope.names:
-        same = [row for row in context.candidates if row.name == name.strip().lstrip("@")]
+        same = _named(context, name)
         if len(same) > 1:
             return HOMONYM.format(name=same[0].name, count=len(same), who=", ".join(_who(row) for row in same))
         if not same:
@@ -156,6 +156,16 @@ def common_selection(context: ChatContext, refs: Sequence[str]) -> list[UUID] | 
     if not common:
         return NO_COMMON.format(names=", ".join(tab.name for tab in tabs))
     return common
+
+
+def _named(context: ChatContext, name: str) -> list[CandidateRow]:
+    """이름이 같은 지원자. 모델이 화면 요약처럼 "C2 정유민"으로 쓰면 번호와 이름이 함께 맞는 한 명이다."""
+    value = name.strip().lstrip("@")
+    same = [row for row in context.candidates if row.name == value]
+    if same:
+        return same
+    row = resolve_ref(context, value) if " " in value else None
+    return [row] if row is not None else []
 
 
 def _who(row: CandidateRow) -> str:
