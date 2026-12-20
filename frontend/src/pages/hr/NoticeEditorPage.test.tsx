@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
+import { toast } from 'sonner'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/app/query-client'
@@ -153,6 +154,24 @@ describe('안내 초안 화면', () => {
     fireEvent.click(sendButton)
     expect(await screen.findByText('메일을 보내고 있어요')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '보내는 중…' })).toBeDisabled()
+  })
+
+  it('받는 사람이 많아 발송이 뒤에서 이어지면 보내는 중이라고 알린다', async () => {
+    mockServer(notice('서류 전형에 합격하셨습니다.'), {
+      'POST /api/stages/s1/notices/PASS/send': () =>
+        Promise.resolve(
+          Response.json({ ...notice('서류 전형에 합격하셨습니다.'), status: 'SENDING' }),
+        ),
+    })
+    const info = vi.spyOn(toast, 'info')
+    renderEditor()
+
+    const sendButton = await screen.findByRole('button', { name: '3명에게 발송' })
+    await waitFor(() => expect(sendButton).toBeEnabled())
+    fireEvent.click(sendButton)
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('계속 보내고 있어요')),
+    )
   })
 
   it('블라인드 채용이면 붙는 지원번호 안내와, 면접 일정에 붙는 지원자별 시각을 편집 화면에서 알려 준다', async () => {

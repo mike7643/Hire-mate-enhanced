@@ -2294,7 +2294,7 @@ export interface components {
             /** Format: int32 */
             recipientCount: number;
             /** @enum {string} */
-            status: "DRAFT" | "SENT" | "PARTIAL" | "EMPTY";
+            status: "DRAFT" | "SENDING" | "SENT" | "PARTIAL" | "EMPTY";
             /** Format: int32 */
             sentCount: number;
             /** Format: int32 */
@@ -3622,12 +3622,11 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            number: boolean;
-            valueNode: boolean;
-            container: boolean;
             missingNode: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
+            valueNode: boolean;
+            container: boolean;
             string: boolean;
             integralNumber: boolean;
             pojo: boolean;
@@ -3642,6 +3641,7 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
+            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -4202,9 +4202,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            parameterName: string;
-            headerName: string;
             token: string;
+            headerName: string;
+            parameterName: string;
         };
         CsrfResponse: {
             token: string;

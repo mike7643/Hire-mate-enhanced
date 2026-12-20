@@ -22,6 +22,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { VariableField } from '@/features/company/VariableField'
 import { useInterviewScheduling } from '@/features/interview/scheduling'
 import {
+  isSending,
   needsDraft,
   noticeBadge,
   useEditNotice,
@@ -287,7 +288,9 @@ function Editor({
     if (!(await save())) return
     send.mutate(notice.group, {
       onSuccess: (result) => {
-        if (result.status === 'PARTIAL')
+        if (result.status === 'SENDING')
+          toast.info('받는 사람이 많아 계속 보내고 있어요. 다 보내면 발송 완료로 바뀌어요.')
+        else if (result.status === 'PARTIAL')
           toast.error(`${result.failedCount}명에게 보내지 못했어요. 다시 보낼 수 있어요.`)
         else toast.success(`${result.sentCount}명에게 보냈어요.`)
         void navigate(closePath)
@@ -297,6 +300,8 @@ function Editor({
   }
 
   const remaining = notice.recipientCount - notice.sentCount
+  // 요청이 돌아온 뒤에도 발송이 뒤에서 이어질 수 있다
+  const sendingNow = send.isPending || isSending(notice)
   // 다음 전형 안내(다음 전형의 안내)나 최종 합격 안내(입사 안내)의 칸이 비어 있으면 보내기 전에 묻는다.
   // 기타 안내는 비어도 묻지 않는다. 입사 안내는 이 화면에서 고치는 중인 값으로 본다
   const guideMissing = final
@@ -340,8 +345,8 @@ function Editor({
           }
           onClick={() => (missingGuide ? setConfirmingGuide(true) : void onSend())}
         >
-          {send.isPending ? <LoaderCircle className="animate-spin" /> : <Send />}
-          {send.isPending
+          {sendingNow ? <LoaderCircle className="animate-spin" /> : <Send />}
+          {sendingNow
             ? '보내는 중…'
             : notice.status === 'PARTIAL'
               ? `실패한 ${notice.failedCount}명에게 다시 발송`
@@ -358,7 +363,7 @@ function Editor({
               <p className="font-semibold">메일을 보내고 있어요</p>
               <p className="text-sm text-muted-foreground">
                 {notice.status === 'PARTIAL' ? notice.failedCount : remaining}명에게 보내는
-                중이에요. 다 보낼 때까지 이 화면을 닫지 말아 주세요.
+                중이에요. 받는 사람이 많으면 이 창이 닫힌 뒤에도 계속 보내요.
               </p>
             </div>
           </div>

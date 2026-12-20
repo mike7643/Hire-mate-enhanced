@@ -14,7 +14,6 @@ import com.hiremate.mail.MailBrand;
 import com.hiremate.mail.MailContent;
 import com.hiremate.mail.MailPreview;
 import com.hiremate.mail.MailResult;
-import com.hiremate.mail.MailService;
 import com.hiremate.notice.domain.Notice;
 import com.hiremate.notice.domain.NoticeDelivery;
 import com.hiremate.notice.domain.NoticeDeliveryRepository;
@@ -43,7 +42,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -85,14 +83,13 @@ public class NoticeService {
     private final ApplicationService applications;
     private final CompanyService companies;
     private final MailStyleService mailStyles;
-    private final MailService mail;
     private final ActivityService activity;
     private final InterviewScheduling scheduling;
     private final InterviewService interviews;
 
     public NoticeService(NoticeRepository notices, NoticeDeliveryRepository deliveries, ScreeningService screening,
             RecruitService recruits, ApplicationService applications, CompanyService companies,
-            MailStyleService mailStyles, MailService mail, ActivityService activity, InterviewScheduling scheduling,
+            MailStyleService mailStyles, ActivityService activity, InterviewScheduling scheduling,
             InterviewService interviews) {
         this.notices = notices;
         this.deliveries = deliveries;
@@ -101,7 +98,6 @@ public class NoticeService {
         this.applications = applications;
         this.companies = companies;
         this.mailStyles = mailStyles;
-        this.mail = mail;
         this.activity = activity;
         this.scheduling = scheduling;
         this.interviews = interviews;
@@ -148,67 +144,119 @@ public class NoticeService {
         return toView(notice, recruits.getByStage(companyId, stageId));
     }
 
+    /** 안내 하나의 지금 상태. 보내는 중이면 지금까지 보낸 수와 실패한 수가 들어 있다. */
+    @Transactional(readOnly = true)
+    public NoticeView view(UUID companyId, UUID stageId, NoticeGroup group) {
+        return toView(notice(companyId, stageId, group), recruits.getByStage(companyId, stageId));
+    }
+
     /**
-     * HR이 확인한 초안을 지원자별 변수를 채워 보낸다. 이미 보낸 지원자는 건너뛰고, 실패한 지원자만 다시 보낼 수 있다.
-     * 다음 전형 안내에는 보내는 때의 다음 전형 안내를 붙인다.
+     * HR이 확인한 초안의 발송을 시작한다. 보낼 수 있는지 확인하고 안내를 보내는 중으로 바꾼다. 이 호출이 발송을 맡았으면
+     * 안내 ID를 돌려준다. 이미 다 보냈거나 다른 요청이 보내는 중이면 비어 있다. 실제 발송은 NoticeSending이 한다.
      */
     @Transactional
-    public NoticeView send(UUID companyId, UUID stageId, NoticeGroup group, UUID memberId) {
+    Optional<UUID> startSending(UUID companyId, UUID stageId, NoticeGroup group, UUID memberId) {
         Notice notice = notice(companyId, stageId, group);
-        RecruitmentInfo recruitment = recruits.getByStage(companyId, stageId);
-        if (notice.isDone()) {
-            return toView(notice, recruitment);
+        if (notice.isDone() || notice.getStatus() == NoticeStatus.SENDING) {
+            return Optional.empty();
         }
         if (notice.getContent().isBlank()) {
             throw new ApiException(HttpStatus.CONFLICT, "NOTICE_EMPTY", "Write the notice content first.");
         }
+        if (group == NoticeGroup.PASS) {
+            RecruitmentInfo recruitment = recruits.getByStage(companyId, stageId);
+            Set<UUID> sent = deliveries.findByNoticeId(notice.getId()).stream().filter(NoticeDelivery::isSent)
+                    .map(NoticeDelivery::getApplicationId).collect(Collectors.toSet());
+            // 이미 받은 지원자는 다시 보내지 않으므로, 이번에 보낼 지원자만 본다
+            List<UUID> pending = screening.results(companyId, stageId).passed().stream()
+                    .filter(id -> !sent.contains(id)).toList();
+            requireInterviewTimes(companyId, stageId, pending, interviewTimes(companyId, notice, recruitment));
+        }
+        UUID noticeId = notice.getId();
+        int claimed = notices.claim(noticeId, memberId, Instant.now(), NoticeStatus.SENDING,
+                List.of(NoticeStatus.DRAFT, NoticeStatus.PARTIAL));
+        return claimed == 1 ? Optional.of(noticeId) : Optional.empty();
+    }
+
+    /**
+     * 보낼 메일을 지원자별 변수를 채워 만든다. 이미 보낸 지원자는 건너뛰고, 실패한 지원자만 다시 보낸다.
+     * 다음 전형 안내에는 보내는 때의 다음 전형 안내를 붙인다.
+     */
+    @Transactional(readOnly = true)
+    Sending prepare(UUID noticeId) {
+        Notice notice = notices.findById(noticeId).orElseThrow();
+        UUID companyId = notice.getCompanyId();
+        UUID stageId = notice.getStageId();
+        RecruitmentInfo recruitment = recruits.getByStage(companyId, stageId);
         StageResults results = screening.results(companyId, stageId);
-        List<UUID> recipients = group == NoticeGroup.PASS ? results.passed() : results.failed();
-        Map<UUID, NoticeDelivery> previous = deliveries.findByNoticeId(notice.getId()).stream()
-                .collect(Collectors.toMap(NoticeDelivery::getApplicationId, Function.identity()));
+        List<UUID> recipients = notice.getGroupType() == NoticeGroup.PASS ? results.passed() : results.failed();
+        Set<UUID> sent = deliveries.findByNoticeId(noticeId).stream().filter(NoticeDelivery::isSent)
+                .map(NoticeDelivery::getApplicationId).collect(Collectors.toSet());
         String companyName = companies.profile(companyId).name();
         // 다음 전형이 면접이면 안내의 일정 줄에 지원자마다 배정한 면접 일시를 넣는다
         Map<UUID, Instant> interviewTimes = interviewTimes(companyId, notice, recruitment);
-        if (group == NoticeGroup.PASS) {
-            // 이미 받은 지원자는 다시 보내지 않으므로, 이번에 보낼 지원자만 본다
-            List<UUID> pending = recipients.stream()
-                    .filter(id -> previous.get(id) == null || !previous.get(id).isSent())
-                    .toList();
-            requireInterviewTimes(companyId, stageId, pending, interviewTimes);
-        }
         MailContent content = content(notice, recruitment, companyName, !interviewTimes.isEmpty(),
                 applications.blind(companyId, recruitment.id()));
-        MailBrand brand = mailStyles.brand(companyId);
-        int sent = 0;
-        int failed = 0;
+        List<Outgoing> outgoing = new ArrayList<>();
+        int alreadySent = 0;
         // 블라인드 채용에서도 지원자 본인에게 보내는 메일이라 실제 이름과 이메일을 쓴다
         for (ApplicantContact applicant : applications.contacts(companyId, recipients)) {
-            NoticeDelivery delivery = previous.get(applicant.applicationId());
-            if (delivery != null && delivery.isSent()) {
-                sent++;
+            if (sent.contains(applicant.applicationId())) {
+                alreadySent++;
                 continue;
             }
             Instant interviewAt = interviewTimes.get(applicant.applicationId());
             Map<String, String> values = new HashMap<>(values(applicant.name(), applicant.applicationNo(), companyName,
                     recruitment, stageId));
             values.put(INTERVIEW_TIME, interviewAt == null ? "" : formatInterview(interviewAt));
-            MailResult result = mail.send(applicant.email(), fill(notice.getSubject(), values),
-                    content.fill(values), brand);
-            if (delivery == null) {
-                delivery = deliveries.save(new NoticeDelivery(notice.getId(), applicant.applicationId(),
-                        applicant.email()));
-            }
-            delivery.result(result.sent(), result.error(), interviewAt);
-            if (result.sent()) {
-                sent++;
-            } else {
-                failed++;
-            }
+            outgoing.add(new Outgoing(applicant.applicationId(), applicant.email(),
+                    fill(notice.getSubject(), values), content.fill(values), interviewAt));
         }
-        notice.recordSending(sent, failed, memberId);
-        activity.record(companyId, memberId, "SEND_NOTICE", "STAGE", stageId,
-                group + " sent=" + sent + ", failed=" + failed);
-        return toView(notice, recruitment);
+        return new Sending(mailStyles.brand(companyId), alreadySent, outgoing);
+    }
+
+    /**
+     * 메일 하나의 결과를 바로 저장한다. 발송이 중간에 멈춰도 보낸 지원자에게 다시 보내지 않는다. sent와 failed는 지금까지의
+     * 수로, 보내는 중인 화면에 보이고 발송이 살아 있다는 표시가 된다.
+     */
+    @Transactional
+    void recordDelivery(UUID noticeId, Outgoing mail, MailResult result, int sent, int failed) {
+        NoticeDelivery delivery = deliveries.findByNoticeIdAndApplicationId(noticeId, mail.applicationId())
+                .orElseGet(() -> deliveries.save(new NoticeDelivery(noticeId, mail.applicationId(), mail.email())));
+        delivery.result(result.sent(), result.error(), mail.interviewAt());
+        notices.progress(noticeId, sent, failed, Instant.now(), NoticeStatus.SENDING);
+    }
+
+    /** 발송을 끝낸다. 실패가 있으면 일부 실패로 두어 실패한 지원자에게 다시 보낼 수 있다. */
+    @Transactional
+    void finishSending(UUID noticeId, int sent, int failed) {
+        Notice notice = notices.findById(noticeId).orElseThrow();
+        if (notice.getStatus() != NoticeStatus.SENDING) {
+            return;
+        }
+        notice.recordSending(sent, failed, notice.getSentBy());
+        activity.record(notice.getCompanyId(), notice.getSentBy(), "SEND_NOTICE", "STAGE", notice.getStageId(),
+                notice.getGroupType() + " sent=" + sent + ", failed=" + failed);
+    }
+
+    /**
+     * 보내는 중인데 cutoff 뒤로 결과를 하나도 저장하지 않은 안내. 서버가 꺼졌거나 발송이 멈춘 것이다. 이어서 보낼 수 있게
+     * 다시 맡고 안내 ID를 돌려준다.
+     */
+    @Transactional
+    List<UUID> reclaimStale(Instant cutoff) {
+        List<UUID> stale = notices.findByStatusAndUpdatedAtBefore(NoticeStatus.SENDING, cutoff).stream()
+                .map(Notice::getId).toList();
+        Instant now = Instant.now();
+        return stale.stream().filter(id -> notices.reclaim(id, now, cutoff, NoticeStatus.SENDING) == 1).toList();
+    }
+
+    /** 발송 한 번에 보낼 메일. alreadySent는 앞선 발송에서 이미 받은 지원자 수다. */
+    record Sending(MailBrand brand, int alreadySent, List<Outgoing> outgoing) {
+    }
+
+    /** 지원자 한 명에게 보낼 메일. interviewAt은 메일로 안내하는 면접 일시다(면접이 아니면 null). */
+    record Outgoing(UUID applicationId, String email, String subject, MailContent content, Instant interviewAt) {
     }
 
     /** 보내기 전 화면의 미리보기. 저장한 초안으로 보낼 때와 같은 메일을 만들고, 지원자 이름은 예시로 채운다. */
