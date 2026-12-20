@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 AGENT = "interview"
 CACHE_SECONDS = 600
 
+TASKS_RULE = "\n- tasks에는 '… 한다'로 끝나는 한 가지 업무 문장을 1개에서 3개 쓴다."
 QUERY_SYSTEM = (
     """너는 채용 담당자의 면접 질문 요청을 NCS 직무 기준 검색어로 바꾸는 도구다.
 검색 대상은 여러 직무의 업무, 지식, 기술, 태도 등 NCS 직무 자료다.
@@ -34,8 +35,9 @@ QUERY_SYSTEM = (
 규칙:
 - 요청에서 면접으로 확인하려는 실제 수행 업무만 뽑는다. 면접 질문, 지원자, 서류 같은 낱말은 업무가 아니다.
 - 회사 고유의 서비스 이름은 일반적인 업무 용어로 바꾸되, 직무와 산업을 구별하는 말은 남긴다.
-- 요청에 없는 업무, 특정 제품, 수치를 덧붙이지 않는다.
-- tasks에는 '… 한다'로 끝나는 한 가지 업무 문장을 1개에서 3개 쓴다.
+- 요청에 없는 업무, 특정 제품, 수치를 덧붙이지 않는다."""
+    + TASKS_RULE
+    + """
 - units에는 그 업무를 주요 업무로 직접 다루는 능력단위를 능력단위 목록에서 관련도가 높은 순으로 최대 5개 고른다.
   각 줄은 '능력단위코드 능력단위명: 주요 업무들'이다. 목록에 있는 코드만 그대로 쓰고,
   낱말만 같고 직무나 산업이 다른 단위는 고르지 않는다. 맞는 단위가 없으면 빈 목록으로 둔다.
@@ -114,7 +116,15 @@ async def interview_sources(
     if hit is not None and _now() - hit[0] < CACHE_SECONDS:
         return hit[1]
     sources, miss = await find_sources(
-        llm, ncs, focus, job, agent=AGENT, system=QUERY_SYSTEM, prefix="N", strict_units=True
+        llm,
+        ncs,
+        focus,
+        job,
+        agent=AGENT,
+        system=QUERY_SYSTEM,
+        tasks_rule=TASKS_RULE,
+        prefix="N",
+        strict_units=True,
     )
     if miss != "UNAVAILABLE":
         remember(key, sources)

@@ -1,4 +1,5 @@
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -7,7 +8,15 @@ from pydantic import BaseModel
 
 from hiremate_ai.llm.chat import model_call_budget, reserve_model_calls
 from hiremate_ai.llm.fake import FakeLlm
-from hiremate_ai.ncs_search.cite import NcsQuery, NcsTasks, find_sources, source_path, sources_block
+from hiremate_ai.ncs_search.cite import (
+    MAX_REWRITES,
+    NcsQuery,
+    NcsTasks,
+    NcsUnits,
+    find_sources,
+    source_path,
+    sources_block,
+)
 from hiremate_ai.ncs_search.types import NcsUnit
 
 SYSTEM = "면접 확인할 점을 NCS 업무 문장으로 바꾼다."
@@ -19,6 +28,10 @@ class Malformed(BaseModel):
 
 def query(units: list[str] | None = None) -> NcsQuery:
     return NcsQuery(tasks=["배치 프로그램을 구현 한다"], units=[UNIT] if units is None else units)
+
+
+def picks(*codes: str) -> NcsUnits:
+    return NcsUnits(units=list(codes) or [UNIT])
 
 
 async def test_prefix_numbers_sources() -> None:
@@ -79,13 +92,85 @@ async def test_without_units_skips_model() -> None:
 async def test_full_table_shortlists_units_by_request_and_rewritten_tasks() -> None:
     """일상 표현('밤마다 도는 일')으로는 맞는 단위가 후보에 없어, 업무 문장으로 바꿔 요청과 함께 찾는다."""
     ncs = FakeNcs(full_table=True)
-    llm = FakeLlm(NcsTasks(tasks=["배치 프로그램을 개발한다", "배치 작업을 예약한다"]), query())
+    llm = FakeLlm(NcsTasks(tasks=["배치 프로그램을 개발한다", "배치 작업을 예약한다"]), picks())
     sources, miss = await find_sources(llm, ncs, "밤마다 도는 일", "백엔드", agent="interview", system=SYSTEM)
     assert miss is None and sources is not None
     assert ncs.shortlists == [("밤마다 도는 일", ["배치 프로그램을 개발한다", "배치 작업을 예약한다"], "백엔드")]
     assert [call.agent for call in llm.calls] == ["interview", "interview"]
     assert "밤마다 도는 일" in llm.calls[0].user and "백엔드" in llm.calls[0].user
     assert UNIT in llm.calls[1].user and "밤마다 도는 일" in llm.calls[1].user
+
+
+async def test_rewritten_tasks_are_searched_without_writing_them_again() -> None:
+    """모델이 쓴 글자 수만큼 다른 요청이 기다린다. 업무 문장은 한 번만 쓰고 두 번째 호출은 단위만 고른다."""
+    ncs = FakeNcs(full_table=True)
+    llm = FakeLlm(NcsTasks(tasks=["배치 프로그램을 개발한다", "배치 작업을 예약한다"]), picks())
+    await find_sources(llm, ncs, "밤마다 도는 일", "백엔드", agent="interview", system=SYSTEM)
+    assert [call.output.__name__ for call in llm.calls] == ["NcsTasks", "NcsUnits"]
+    assert ncs.searches == [("밤마다 도는 일", ["배치 프로그램을 개발한다", "배치 작업을 예약한다"], [UNIT])]
+
+
+async def test_tasks_rule_is_left_out_when_only_units_are_picked() -> None:
+    """답에 tasks가 없는데 tasks를 쓰라고 하면, 업무가 없는 요청('연봉을 올려 줘')에도 단위를 고른다."""
+    rule = "- tasks에는 업무 문장을 쓴다.\n"
+    system = f"규칙:\n{rule}- units에는 코드를 쓴다.\n"
+    llm = FakeLlm(NcsTasks(tasks=["배치 프로그램을 개발한다"]), picks(), NcsTasks(tasks=[]), query())
+    for _ in range(2):
+        await find_sources(
+            llm, FakeNcs(full_table=True), "배치", "백엔드", agent="interview", system=system, tasks_rule=rule
+        )
+    assert llm.calls[1].system == "규칙:\n- units에는 코드를 쓴다.\n"
+    assert llm.calls[3].system == system
+
+
+@pytest.mark.parametrize("form", [NcsQuery, NcsUnits])
+def test_unit_format_allows_only_the_code(form: type[BaseModel]) -> None:
+    """형식을 제한하지 않으면 모델이 '코드 이름: 업무들' 줄을 통째로 옮겨 적어 오래 걸린다.
+
+    판 번호까지 쓰게 하면 끝에 숫자를 하나 더 붙여('20v20') 없는 코드가 된다.
+    """
+    pattern = form.model_json_schema()["properties"]["units"]["items"]["pattern"]
+    assert re.fullmatch(pattern, UNIT.split("_")[0])
+    assert not re.search(pattern, UNIT)
+    assert not re.search(pattern, f"{UNIT} 서버프로그램 구현")
+
+
+async def test_rewrites_are_skipped_when_many_are_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    """검색이 겹치면 모델 서버가 느려져 모두 시간 한도를 넘는다. 넘치는 검색은 기다리지 않고 요청만으로 찾는다."""
+    running = 0
+    full = asyncio.Event()
+
+    async def search(ncs: FakeNcs) -> None:
+        llm = FakeLlm(NcsTasks(tasks=["배치 프로그램을 개발한다"]), picks())
+        answer = llm.structured
+
+        async def wait_for_the_rest(form: Any, **kwargs: Any) -> Any:
+            nonlocal running
+            if form is NcsTasks:
+                running += 1
+                await full.wait()
+            return await answer(form, **kwargs)
+
+        monkeypatch.setattr(llm, "structured", wait_for_the_rest)
+        await find_sources(llm, ncs, "배치", "백엔드", agent="interview", system=SYSTEM)
+
+    rewriting = [FakeNcs(full_table=True) for _ in range(MAX_REWRITES)]
+    tasks = [asyncio.create_task(search(ncs)) for ncs in rewriting]
+    await asyncio.sleep(0.01)
+    assert running == MAX_REWRITES
+
+    extra = FakeNcs(full_table=True)
+    async with asyncio.timeout(1):
+        sources, miss = await find_sources(FakeLlm(query()), extra, "배치", "백엔드", agent="interview", system=SYSTEM)
+    assert miss is None and sources is not None
+    assert extra.shortlists == [("배치", [], "백엔드")]
+
+    full.set()
+    await asyncio.gather(*tasks)
+    assert all(ncs.shortlists[0][1] == ["배치 프로그램을 개발한다"] for ncs in rewriting)
+    after = FakeNcs(full_table=True)
+    await search(after)
+    assert after.shortlists[0][1] == ["배치 프로그램을 개발한다"]
 
 
 async def test_failed_rewrite_shortlists_by_request() -> None:
@@ -177,7 +262,7 @@ def mixed_units() -> list[NcsUnit]:
 
 
 async def searched_units(ncs: FakeNcs, picked: list[str], job: str = "영상 편집자") -> list[str]:
-    llm = FakeLlm(NcsTasks(tasks=["오디오를 믹싱한다"]), query(picked))
+    llm = FakeLlm(NcsTasks(tasks=["오디오를 믹싱한다"]), NcsUnits(units=picked))
     await find_sources(llm, ncs, "소리 크기 맞추기", job, agent="interview", system=SYSTEM)
     return ncs.searches[0][2]
 
@@ -228,11 +313,11 @@ async def test_finds_the_jobs_duty_while_model_picks(monkeypatch: pytest.MonkeyP
             return SCREEN
 
     ncs = Ncs(unit_list=mixed_units(), full_table=True)
-    llm = FakeLlm(NcsTasks(tasks=["오디오를 믹싱한다"]), query([BATCH]))
+    llm = FakeLlm(NcsTasks(tasks=["오디오를 믹싱한다"]), picks(BATCH))
     answer = llm.structured
 
     async def pick_after_job_search_starts(form: Any, **kwargs: Any) -> Any:
-        if form is NcsQuery:
+        if form is NcsUnits:
             await asyncio.wait_for(started.wait(), timeout=1)
         return await answer(form, **kwargs)
 

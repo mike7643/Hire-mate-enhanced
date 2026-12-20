@@ -1,7 +1,8 @@
 """Agent가 NCS를 참고할 때 쓰는 검색 단계. 요청을 NCS식 업무 문장과 능력단위로 바꾸고, 찾은 문장에 번호를 붙인다.
 
 전체 직무 자료는 능력단위가 많아 후보를 먼저 추린다. 요청의 일상 표현('밤마다 도는 일')으로는 맞는 단위를 놓치므로
-업무 문장으로 바꿔(NcsTasks) 요청과 함께 후보를 찾고, 그 후보에서 검색어와 능력단위를 고른다(NcsQuery).
+업무 문장으로 바꿔(NcsTasks) 요청과 함께 후보를 찾고, 그 후보에서 능력단위를 고른다(NcsUnits).
+문장을 바꾸지 못했으면 고르면서 문장도 쓴다(NcsQuery).
 모델은 이름이 비슷한 다른 산업의 단위를 고르기도 해, 직무가 속한 분야의 단위 하나를 코드가 끝에 보탠다(_job_unit).
 
 검색어 만들기의 지시문(system)과 Agent 이름은 부르는 쪽이 정한다. 찾지 못했을 때 HR에게 알릴지, 무슨 말로 알릴지도
@@ -11,7 +12,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -30,6 +31,8 @@ from hiremate_ai.ncs_search.types import NcsTask, NcsUnit
 logger = logging.getLogger(__name__)
 
 MAX_UNITS = 5
+MAX_REWRITES = 4
+"""프로세스에서 동시에 할 문장 바꾸기. 검색이 겹치면 모델 서버가 느려져 모두 시간 한도를 넘으므로 나머지는 건너뛴다."""
 
 TASKS_SYSTEM = (
     """너는 채용 담당자의 요청을 국가직무능력표준(NCS) 직무기술서의 말로 바꾸는 도구다.
@@ -45,21 +48,41 @@ TASKS_SYSTEM = (
     + UNTRUSTED_RULE
 )
 
+_rewrites = 0
+"""지금 하고 있는 문장 바꾸기 수."""
+
 NcsMiss = Literal["NOT_FOUND", "UNAVAILABLE"]
 """찾지 못한 이유. UNAVAILABLE은 DB, 임베딩 서비스, 검색어 만들기의 실패나 시간 초과다."""
 
 
+UnitCodes = Annotated[
+    list[str],
+    Field(
+        description="능력단위 목록에 있는 코드의 앞 숫자 10자리만, 관련도 순으로 최대 5개. 맞는 단위가 없으면 빈 목록",
+        json_schema_extra={"items": {"type": "string", "pattern": "^[0-9]{10}$"}},
+    ),
+]
+"""모델이 고른 능력단위. 형식을 알리지 않으면 목록의 줄을 통째로 옮겨 적어 오래 걸린다.
+
+판 번호('_23v6')까지 쓰게 하면 끝에 숫자를 더 붙인다. 형식을 지키지 않는 모델도 있어 답은 _known_codes로 맞춘다.
+"""
+
+
 class NcsQuery(BaseModel):
-    """검색어 만들기 답."""
+    """검색어 만들기 답. 업무 문장이 아직 없을 때 쓴다."""
 
     tasks: list[str] = Field(max_length=3, description="요청과 관련된 직무 업무나 기준을 설명하는 검색 문장 1~3개")
-    units: list[str] = Field(
-        description="능력단위 목록에 있는 코드만, 관련도 순으로 최대 5개. 맞는 단위가 없으면 빈 목록"
-    )
+    units: UnitCodes
+
+
+class NcsUnits(BaseModel):
+    """업무 문장이 이미 있을 때의 검색어 만들기 답. 문장을 다시 쓰지 않고 단위만 고른다."""
+
+    units: UnitCodes
 
 
 class NcsTasks(BaseModel):
-    """요청을 업무 문장으로 바꾼 답. 후보 능력단위를 찾는 데만 쓴다."""
+    """요청을 업무 문장으로 바꾼 답. 후보 능력단위와 NCS 문장을 찾는 데 쓴다."""
 
     tasks: list[str] = Field(max_length=3, description="요청이 가리키는 업무를 직무기술서 말로 쓴 문장 1~3개")
 
@@ -79,18 +102,22 @@ async def find_sources(
     *,
     agent: str,
     system: str,
+    tasks_rule: str = "",
     prefix: str = "S",
     request_label: str = "요청",
     strict_units: bool = False,
 ) -> tuple[NcsSources | None, NcsMiss | None]:
     """요청에 맞는 NCS 문장과, 찾지 못한 이유.
 
+    tasks_rule은 system에서 tasks를 쓰는 법을 말하는 부분이다. 업무 문장이 이미 있어 단위만 고를 때는 뺀다. 답에 없는
+    칸을 쓰라고 하면 모델이 업무가 없는 요청에도 단위를 고른다.
+
     표가 비어 있으면 모델을 부르지 않는다. DB, 검색어 만들기, 임베딩이 실패하거나 settings.ncs_reference_timeout_seconds
     안에 끝나지 않아도 예외를 내지 않는다.
     """
     try:
         async with asyncio.timeout(settings.ncs_reference_timeout_seconds):
-            return await _find(llm, ncs, request, job, agent, system, prefix, request_label, strict_units)
+            return await _find(llm, ncs, request, job, agent, system, tasks_rule, prefix, request_label, strict_units)
     except TimeoutError:
         logger.warning("NCS 참고가 %s초 안에 끝나지 않았습니다.", settings.ncs_reference_timeout_seconds)
         return None, "UNAVAILABLE"
@@ -103,14 +130,17 @@ async def _find(
     job: str,
     agent: str,
     system: str,
+    tasks_rule: str,
     prefix: str,
     request_label: str,
     strict_units: bool,
 ) -> tuple[NcsSources | None, NcsMiss | None]:
+    tasks: list[str] = []
     try:
         full_table = await ncs.has_full_table()
         if full_table:
-            units = await ncs.units_for(request, await _rewrite(llm, request, job, agent, request_label), job)
+            tasks = await _rewrite(llm, request, job, agent, request_label)
+            units = await ncs.units_for(request, tasks, job)
         else:
             units = await ncs.units()
     except NcsUnavailable as error:
@@ -122,8 +152,8 @@ async def _find(
         [data_block("ncs_units", _unit_list(units)), f"직무: {job or '(비어 있음)'}\n{request_label}: {request}"]
     )
     try:
-        query, job_unit = await asyncio.gather(
-            llm.structured(NcsQuery, agent=agent, system=system, user=user),
+        (tasks, picked), job_unit = await asyncio.gather(
+            _pick(llm, tasks, agent=agent, system=system, tasks_rule=tasks_rule, user=user),
             _job_unit(ncs, job if full_table else "", units),
         )
     except LlmOutputError as error:
@@ -134,13 +164,13 @@ async def _find(
     except Exception as error:
         logger.warning("NCS 검색어 만들기 실패: %s", type(error).__name__)
         return None, "UNAVAILABLE"
-    chosen = _known_codes(query.units, units)[:MAX_UNITS]
+    chosen = _known_codes(picked, units)[:MAX_UNITS]
     if chosen and job_unit is not None and job_unit not in chosen:
         chosen = [*chosen[: MAX_UNITS - 1], job_unit]
     if strict_units and not chosen:
         return None, "NOT_FOUND"
     try:
-        found = await ncs.search(request, query.tasks, chosen)
+        found = await ncs.search(request, tasks, chosen)
     except NcsUnavailable as error:
         logger.warning("NCS 검색 실패: %s", error)
         return None, "UNAVAILABLE"
@@ -156,8 +186,13 @@ async def _find(
 async def _rewrite(llm: LlmClient, request: str, job: str, agent: str, request_label: str) -> list[str]:
     """후보 단위를 찾을 업무 문장. 바꾸지 못하면 비워 두어 요청만으로 찾게 한다.
 
-    검색어 만들기가 쓸 모델 호출 하나는 남긴다.
+    검색어 만들기가 쓸 모델 호출 하나는 남긴다. 이미 MAX_REWRITES개를 바꾸고 있으면 모델을 부르지 않는다.
     """
+    global _rewrites
+    if _rewrites >= MAX_REWRITES:
+        logger.info("NCS 업무 문장 바꾸기를 건너뜁니다. 이미 %s개를 바꾸고 있습니다.", _rewrites)
+        return []
+    _rewrites += 1
     try:
         with reserve_more_model_calls(1):
             answer = await llm.structured(
@@ -169,7 +204,20 @@ async def _rewrite(llm: LlmClient, request: str, job: str, agent: str, request_l
     except Exception as error:
         logger.warning("NCS 업무 문장 바꾸기 실패: %s", type(error).__name__)
         return []
+    finally:
+        _rewrites -= 1
     return [task.strip() for task in answer.tasks if task.strip()]
+
+
+async def _pick(
+    llm: LlmClient, tasks: list[str], *, agent: str, system: str, tasks_rule: str, user: str
+) -> tuple[list[str], list[str]]:
+    """검색할 업무 문장과 모델이 고른 능력단위. 이미 쓴 문장이 있으면 다시 쓰게 하지 않는다."""
+    if tasks:
+        units_only = system.replace(tasks_rule, "")
+        return tasks, (await llm.structured(NcsUnits, agent=agent, system=units_only, user=user)).units
+    query = await llm.structured(NcsQuery, agent=agent, system=system, user=user)
+    return query.tasks, query.units
 
 
 def _known_codes(picked: list[str], units: list[NcsUnit]) -> list[str]:
