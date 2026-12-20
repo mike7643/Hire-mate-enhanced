@@ -108,6 +108,8 @@ public class ApplicationService {
         if (form.photo() != null && (target.blind() || photoType == null)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PHOTO", "Invalid photo.");
         }
+        // 동시에 들어온 접수가 같은 이메일을 둘 다 통과하거나 같은 지원번호를 받지 않게 한다
+        applications.lockSubmissions(target.recruitmentId());
         if (applications.existsByRecruitmentIdAndEmail(target.recruitmentId(), email)) {
             throw new ApiException(HttpStatus.CONFLICT, "ALREADY_APPLIED", "This email has already applied.");
         }
