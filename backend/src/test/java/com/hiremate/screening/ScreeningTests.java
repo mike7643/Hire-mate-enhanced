@@ -1047,6 +1047,53 @@ class ScreeningTests extends IntegrationTest {
                 .extracting(JsonNode::asString).containsExactly(attended);
     }
 
+    @Test
+    @DisplayName("확정을 취소하면 확정 전 결정으로 돌아가 다시 결정하고 확정할 수 있으며, 안내를 보낸 뒤에는 취소할 수 없다")
+    void cancelsConfirmationUntilNoticesAreSent() throws Exception {
+        Stage stage = startDocumentStage(3);
+        List<String> top = stage.ids().subList(0, 2);
+        expect(stage.hr().post(stage.path() + "/decisions", Map.of("applicationIds", top, "decision", "PASS")), 204);
+        // 진행 중인 전형은 취소할 확정이 없다
+        assertThat(json(expect(stage.hr().delete(stage.path() + "/confirm"), 409)).path("code").asString())
+                .isEqualTo("STAGE_NOT_CONFIRMED");
+        expect(stage.hr().post(stage.path() + "/confirm", null), 200);
+        expect(stage.hr().post(stage.path() + "/notices/prepare", null), 200);
+        assertThat(json(expect(stage.hr().get(stage.path() + "/notices"), 200))).hasSize(2);
+
+        expect(newHr().delete(stage.path() + "/confirm"), 404);
+        expect(newInterviewer(stage.hr(), "면접관").delete(stage.path() + "/confirm"), 403);
+        expect(stage.hr().delete(stage.path() + "/confirm"), 204);
+
+        // 확정하며 불합격이 된 미결정 지원자는 다시 미결정이고, 합격 결정은 그대로다
+        JsonNode reopened = json(expect(stage.hr().get(stage.path()), 200));
+        assertThat(reopened.path("status").asString()).isEqualTo("ACTIVE");
+        assertThat(reopened.path("confirmedAt").isNull()).isTrue();
+        assertThat(reopened.path("undecidedAtConfirm").asLong()).isZero();
+        assertThat(reopened.path("counts").path("pass").asLong()).isEqualTo(2);
+        assertThat(reopened.path("counts").path("pending").asLong()).isEqualTo(1);
+        assertThat(reopened.path("counts").path("fail").asLong()).isZero();
+        // 취소한 결과로 만든 안내 초안은 지운다
+        assertThat(jdbc.queryForObject("select count(*) from notices where stage_id = ?", Long.class,
+                UUID.fromString(stage.stageId()))).isZero();
+        expect(stage.hr().get(stage.path() + "/notices"), 409);
+
+        // 결정을 고치고 다시 확정한다
+        expect(stage.hr().post(stage.path() + "/decisions/revert",
+                Map.of("applicationIds", List.of(top.get(1)), "tabId", stage.tabId())), 204);
+        JsonNode counts = json(expect(stage.hr().post(stage.path() + "/confirm", null), 200));
+        assertThat(counts.path("pass").asLong()).isEqualTo(1);
+        assertThat(counts.path("pending").asLong()).isEqualTo(2);
+        JsonNode notices = json(expect(stage.hr().get(stage.path() + "/notices"), 200));
+        assertThat(notices.valueStream().mapToInt(notice -> notice.path("recipientCount").asInt()).sum()).isEqualTo(3);
+
+        // 안내를 보내면 지원자가 결과를 받았으므로 취소할 수 없다
+        expect(stage.hr().post(stage.path() + "/notices/prepare", null), 200);
+        expect(stage.hr().post(stage.path() + "/notices/FAIL/send", null), 200);
+        assertThat(json(expect(stage.hr().delete(stage.path() + "/confirm"), 409)).path("code").asString())
+                .isEqualTo("NOTICE_ALREADY_SENT");
+        assertThat(json(expect(stage.hr().get(stage.path()), 200)).path("status").asString()).isEqualTo("CONFIRMED");
+    }
+
     private Stage startDocumentStage(int applicants) throws Exception {
         return startDocumentStage(applicants, null);
     }

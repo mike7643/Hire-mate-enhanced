@@ -126,6 +126,13 @@ public class StageController {
         return screening.confirm(member.companyId(), stageId, member.memberId(), member.name());
     }
 
+    /** 전형 결과 확정 취소. 전형을 종료하기 전이고 안내를 보내기 전이어야 한다. */
+    @DeleteMapping("/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelConfirm(AuthenticatedMember member, @PathVariable UUID stageId) {
+        screening.cancelConfirm(member.companyId(), stageId, member.memberId());
+    }
+
     public record RevertRequest(@NotEmpty @Size(max = 500) List<@NotNull UUID> applicationIds,
             @NotNull UUID tabId) {
     }

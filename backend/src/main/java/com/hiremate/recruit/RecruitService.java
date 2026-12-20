@@ -152,6 +152,23 @@ public class RecruitService {
         return toInfo(stage);
     }
 
+    /**
+     * 확정한 전형을 진행 중으로 돌린다. 전형을 종료하기 전(다음 전형을 시작하기 전)에만 할 수 있다.
+     * 다른 모듈이 {@link StageConfirmCancelled}를 받아 막으면(안내를 이미 보냈으면) 취소하지 않는다.
+     */
+    @Transactional
+    public StageInfo cancelConfirm(UUID companyId, UUID stageId) {
+        lockStage(companyId, stageId);
+        Stage stage = stage(companyId, stageId);
+        if (stage.getStatus() != StageStatus.CONFIRMED) {
+            throw new ApiException(HttpStatus.CONFLICT, "STAGE_NOT_CONFIRMED",
+                    "Only confirmed stages that are not finished can be reopened.");
+        }
+        events.publishEvent(new StageConfirmCancelled(stageId, companyId));
+        stage.cancelConfirm();
+        return toInfo(stage);
+    }
+
     /** 면접 시작·최초 배정과 결과 확정이 같은 전형에서 엇갈리지 않게 직렬화한다. */
     @Transactional
     public void lockStage(UUID companyId, UUID stageId) {

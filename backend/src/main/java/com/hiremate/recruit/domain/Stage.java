@@ -116,6 +116,14 @@ public class Stage {
         this.confirmedByName = memberName;
     }
 
+    /** 확정을 취소해 진행 중으로 돌린다. 누가 언제 확정했는지도 지운다. */
+    public void cancelConfirm() {
+        this.status = StageStatus.ACTIVE;
+        this.confirmedAt = null;
+        this.confirmedBy = null;
+        this.confirmedByName = null;
+    }
+
     public void finish() {
         this.status = StageStatus.DONE;
         this.doneAt = Instant.now();

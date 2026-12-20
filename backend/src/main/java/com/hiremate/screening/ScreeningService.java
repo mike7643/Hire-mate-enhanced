@@ -420,6 +420,18 @@ public class ScreeningService {
         return before;
     }
 
+    /**
+     * 전형 결과 확정을 취소한다. 전형이 진행 중으로 돌아가고 지원자는 확정 전의 결정(합격, 불합격, 미결정)으로 돌아간다.
+     * 확정하며 불합격이 된 미결정 지원자도 다시 미결정이다. 전형을 종료했거나 안내를 이미 보냈으면 409다.
+     * 확정할 때 비운 탭의 선택 지원자는 돌아오지 않는다.
+     */
+    @Transactional
+    public void cancelConfirm(UUID companyId, UUID stageId, UUID memberId) {
+        recruits.cancelConfirm(companyId, stageId);
+        candidates.findByStageIdAndCompanyId(stageId, companyId).forEach(StageCandidate::cancelConfirm);
+        activity.record(companyId, memberId, "CANCEL_CONFIRM_STAGE", "STAGE", stageId, null);
+    }
+
     /** 확정한 결과. 전형을 확정하기 전에는 409다. */
     @Transactional(readOnly = true)
     public StageResults results(UUID companyId, UUID stageId) {

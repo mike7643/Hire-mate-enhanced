@@ -10,6 +10,7 @@ import com.hiremate.interview.domain.InterviewSession;
 import com.hiremate.interview.domain.InterviewSessionRepository;
 import com.hiremate.recruit.RecruitService;
 import com.hiremate.recruit.RecruitmentInfo;
+import com.hiremate.recruit.StageConfirmCancelled;
 import com.hiremate.recruit.StageConfirmed;
 import com.hiremate.recruit.StageStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -281,6 +282,13 @@ public class InterviewSessions {
                 InterviewSessionStatus.IN_PROGRESS)) {
             throw conflict("INTERVIEW_IN_PROGRESS", "End all interviews before confirming the stage results.");
         }
+        sessions.findByStageIdAndCompanyId(event.stageId(), event.companyId())
+                .forEach(session -> changed(event.companyId(), event.stageId(), session.getApplicationId()));
+    }
+
+    /** 결과 확정을 취소하면 면접관 화면도 전형이 다시 진행 중임을 알게 한다. */
+    @EventListener
+    public void on(StageConfirmCancelled event) {
         sessions.findByStageIdAndCompanyId(event.stageId(), event.companyId())
                 .forEach(session -> changed(event.companyId(), event.stageId(), session.getApplicationId()));
     }

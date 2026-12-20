@@ -2,6 +2,7 @@ package com.hiremate.interview.application;
 
 import com.hiremate.interview.InterviewScheduleRequested;
 import com.hiremate.interview.InterviewScheduling;
+import com.hiremate.recruit.StageConfirmCancelled;
 import com.hiremate.recruit.StageConfirmed;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +25,11 @@ class InterviewSchedulingListener {
     @EventListener
     public void confirmed(StageConfirmed event) {
         scheduling.request(event.companyId(), event.stageId());
+    }
+
+    @EventListener
+    public void cancelled(StageConfirmCancelled event) {
+        scheduling.cancel(event.companyId(), event.stageId());
     }
 
     @ApplicationModuleListener
