@@ -163,7 +163,7 @@ function RetryAnalysis({
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
       <span>AI 분석에 실패했어요. 다시 분석하면 끝나는 대로 결과가 반영돼요.</span>
-      <AdminRequestButton />
+      <AdminRequestButton message="AI 분석에 실패했어요." />
       <Button
         size="sm"
         variant="outline"

@@ -379,7 +379,7 @@ function AnalysisBox({
       {status === 'FAILED' ? (
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-muted-foreground">AI 분석에 실패했어요.</p>
-          <AdminRequestButton />
+          <AdminRequestButton message="AI 분석에 실패했어요." />
         </div>
       ) : status !== 'DONE' ? (
         <p className="text-muted-foreground">

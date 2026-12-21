@@ -169,7 +169,7 @@ function Drafting({
               <p className="font-semibold">초안을 쓰지 못했어요</p>
               <p className="text-sm text-muted-foreground">{error}</p>
               <div className="flex justify-center gap-2">
-                {admin && <AdminRequestButton />}
+                {admin && <AdminRequestButton message={error} />}
                 <Button onClick={onRetry}>다시 쓰기</Button>
               </div>
             </>

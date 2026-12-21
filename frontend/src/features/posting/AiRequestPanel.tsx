@@ -134,7 +134,7 @@ export function AiRequestPanel({
                 <p className="whitespace-pre-wrap">{message.text}</p>
                 {message.ncsSources && <NcsSources sources={message.ncsSources} />}
                 {message.agent && <AgentChip name={message.agent} stub={message.stub} />}
-                {message.admin && <AdminRequestButton />}
+                {message.admin && <AdminRequestButton message={message.text} />}
               </div>
             </div>
           ),

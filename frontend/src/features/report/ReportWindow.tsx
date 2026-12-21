@@ -187,14 +187,13 @@ function DeepReport({
     )
   }
   if (report.isError || report.data?.status === 'FAILED') {
+    const message = report.isError
+      ? errorMessage(report.error)
+      : '리포트를 만들지 못했어요. 잠시 뒤 다시 요청해 주세요.'
     return (
       <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
-        <p>
-          {report.isError
-            ? errorMessage(report.error)
-            : '리포트를 만들지 못했어요. 잠시 뒤 다시 요청해 주세요.'}
-        </p>
-        <AdminRequestButton />
+        <p>{message}</p>
+        <AdminRequestButton message={message} />
       </div>
     )
   }

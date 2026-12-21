@@ -388,7 +388,7 @@ function renderMessage(message: ChatMessage, openReport: (reportId: string) => v
     return (
       <div className="space-y-1.5">
         <p className="text-sm text-destructive">{message.text}</p>
-        {message.admin && <AdminRequestButton />}
+        {message.admin && <AdminRequestButton message={message.text} />}
       </div>
     )
   }

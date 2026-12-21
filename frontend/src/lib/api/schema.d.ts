@@ -1220,6 +1220,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/interviewer/admin-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requestAdminAsInterviewer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/companies/me/poster-brand/templates": {
         parameters: {
             query?: never;
@@ -1342,6 +1358,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["authorize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/companies/me/admin-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["requestAdmin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3543,6 +3575,11 @@ export interface components {
             text: string;
             check: string;
         };
+        AdminRequestBody: {
+            page: string;
+            errorCode: string | null;
+            message: string | null;
+        };
         PosterTemplateRequest: {
             name: string;
             template: string;
@@ -3734,14 +3771,13 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            container: boolean;
-            number: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
+            valueNode: boolean;
+            container: boolean;
+            missingNode: boolean;
             string: boolean;
             integralNumber: boolean;
-            missingNode: boolean;
-            valueNode: boolean;
             pojo: boolean;
             floatingPointNumber: boolean;
             short: boolean;
@@ -3754,6 +3790,7 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
+            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -4324,9 +4361,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
+            headerName: string;
             parameterName: string;
             token: string;
-            headerName: string;
         };
         CsrfResponse: {
             token: string;
@@ -6718,6 +6755,28 @@ export interface operations {
             };
         };
     };
+    requestAdminAsInterviewer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRequestBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     addTemplate: {
         parameters: {
             query?: never;
@@ -7048,6 +7107,28 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["Authorization"];
                 };
+            };
+        };
+    };
+    requestAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRequestBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -46,7 +46,11 @@ export function AgentReportModal({
                     : '잠시 뒤 다시 요청해 주세요. 리포트는 채용 상태를 바꾸지 않아요.'}
                 </p>
                 <div>
-                  <AdminRequestButton />
+                  <AdminRequestButton
+                    message={
+                      report.isError ? errorMessage(report.error) : '리포트를 만들지 못했어요'
+                    }
+                  />
                 </div>
               </>
             ) : (
