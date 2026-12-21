@@ -331,6 +331,7 @@ src/hiremate_ai/
   모델이 쓴 문장을 검사 전에 보내지 않는다.
 - 모델은 `llm.client`의 `LlmClient`로만 부른다. 호출은 `ai.llm_calls`에 기록된다. 라우터는 `LlmDep`으로 받고,
   테스트는 `app.dependency_overrides[get_llm]`에 `FakeLlm`을 넣는다. 실제 모델 연결 설정은 `ai/.env.example`에 있다.
+  보관 기간(`LLM_CALL_RETENTION_DAYS`, 기본 30일, 0이면 지우지 않는다)이 지난 호출 기록은 AI 워커가 지운다.
 - `LANGFUSE_TRACING_ENABLED=true`면 모델 호출이 지정한 Langfuse 서버에도 기록된다. 기본 주소는 로컬 자체 호스팅
   (`LANGFUSE_BASE_URL=http://localhost:3000`)이고 공개 키와 비밀 키를 명시해야 한다. `LlmDep`을 받는 요청 하나,
   워커 작업 하나가 기록 하나다. 지원 문서 본문도 기록되므로 가상 지원자로 개발, 평가할 때만 켠다.
