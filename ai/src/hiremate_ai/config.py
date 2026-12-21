@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     langfuse_public_key: str = ""
     langfuse_secret_key: SecretStr = SecretStr("")
     langfuse_environment: str = "development"
+    # 모델 호출 로그(ai.llm_calls)를 두는 일수. 프롬프트와 답에 지원 문서 본문이 들어 있어 지난 줄은 AI 워커가 지운다.
+    # 0이면 지우지 않는다 (평가 자료를 오래 두고 볼 때)
+    llm_call_retention_days: int = Field(default=30, ge=0)
 
     # Root Agent 대화방에 남기는 최근 턴 수
     root_memory_turns: int = 20

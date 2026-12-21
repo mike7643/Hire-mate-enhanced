@@ -128,3 +128,14 @@ def test_worker_concurrency_follows_the_profile_when_left_blank() -> None:
 def test_worker_concurrency_keeps_a_chosen_value() -> None:
     assert Settings(_env_file=None, llm_profile="local", worker_concurrency=3).worker_concurrency == 3
     assert Settings(_env_file=None, llm_profile="openai", worker_concurrency=1).worker_concurrency == 1
+
+
+def test_llm_calls_are_kept_for_thirty_days_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_CALL_RETENTION_DAYS", raising=False)
+    assert Settings(_env_file=None).llm_call_retention_days == 30
+
+
+def test_llm_call_retention_can_be_turned_off_but_not_negative() -> None:
+    assert Settings(_env_file=None, llm_call_retention_days=0).llm_call_retention_days == 0
+    with pytest.raises(ValidationError, match="llm_call_retention_days"):
+        Settings(_env_file=None, llm_call_retention_days=-1)

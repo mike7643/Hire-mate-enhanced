@@ -10,14 +10,17 @@ import os
 import signal
 import socket
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from opendockit import IsolatedConverter
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hiremate_ai.agents.analysis.application.store import DbReviewStore
 from hiremate_ai.agents.intake.extract import opendockit_reader
 from hiremate_ai.agents.intake.pages import page_reader
 from hiremate_ai.config import settings
+from hiremate_ai.db.llm_call import delete_llm_calls_before
 from hiremate_ai.db.session import session_factory
 from hiremate_ai.llm.batch import BatchDispatcher, BatchLlm
 from hiremate_ai.llm.call_log import DbCallLog
@@ -28,6 +31,9 @@ from hiremate_ai.worker.handlers import intake_handlers, job_handlers
 from hiremate_ai.worker.runner import Worker, WorkerOptions, connect, progress_writer
 
 log = logging.getLogger("hiremate_ai.worker")
+
+# 보관 기간이 지난 모델 호출 로그를 지우는 간격
+_PURGE_INTERVAL_SECONDS = 3600
 
 
 async def main() -> None:
@@ -106,6 +112,7 @@ async def main() -> None:
                 application_stream=application_stream if settings.application_batch_enabled else None,
             )
             log.info("AI 워커 시작: %s (동시 처리 %d)", options.consumer, options.concurrency)
+            purge = asyncio.create_task(_purge_llm_calls(sessions, retention_days=settings.llm_call_retention_days))
             try:
                 async with asyncio.TaskGroup() as tasks:
                     tasks.create_task(worker.run(stop))
@@ -147,6 +154,8 @@ async def main() -> None:
                         )
                         tasks.create_task(Worker(redis, batch_handlers, batch_options, batch=batch).run(stop))
             finally:
+                purge.cancel()
+                await asyncio.gather(purge, return_exceptions=True)
                 if cleanup is not None:
                     cleanup.cancel()
                     await asyncio.gather(cleanup, return_exceptions=True)
@@ -163,6 +172,28 @@ async def _clean_batches(dispatcher: BatchDispatcher) -> None:
         except Exception:
             log.warning("끝난 제공자 배치를 정리하지 못했다. 같은 ID로 다시 확인한다", exc_info=True)
         await asyncio.sleep(settings.application_batch_poll_seconds)
+
+
+async def _purge_llm_calls(
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    retention_days: int,
+    interval_seconds: float = _PURGE_INTERVAL_SECONDS,
+) -> None:
+    """보관 기간이 지난 모델 호출 로그를 워커가 뜰 때 한 번, 그 뒤 interval_seconds마다 지운다.
+
+    retention_days가 0이면 지우지 않는다. 지우지 못해도 워커의 작업 처리는 멈추지 않고 다음 주기에 다시 지운다.
+    """
+    if retention_days <= 0:
+        return
+    while True:
+        try:
+            deleted = await delete_llm_calls_before(sessions, datetime.now(UTC) - timedelta(days=retention_days))
+            if deleted:
+                log.info("보관 기간(%d일)이 지난 모델 호출 로그 %d줄을 지웠다", retention_days, deleted)
+        except Exception:
+            log.warning("보관 기간이 지난 모델 호출 로그를 지우지 못했다. 다음 주기에 다시 지운다", exc_info=True)
+        await asyncio.sleep(interval_seconds)
 
 
 if __name__ == "__main__":
