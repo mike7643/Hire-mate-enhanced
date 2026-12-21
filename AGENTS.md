@@ -140,19 +140,29 @@ src/
 │   └── router.test.tsx          라우트 검사
 ├── pages/
 │   ├── hr/
+│   │   ├── LandingPage.tsx      첫 진입 표지
+│   │   ├── LoginPage.tsx        로그인
+│   │   ├── SignupPage.tsx       회원가입 (새 기업과 첫 HR)
 │   │   ├── DashboardPage.tsx    채용 대시보드
 │   │   ├── SettingsPage.tsx     기업 설정
 │   │   ├── PostingEditorPage.tsx 공고 생성과 편집
 │   │   ├── PostingCriteriaPage.tsx 평가 기준 확인 (공고 줄마다 판정 기준)
+│   │   ├── PostingPosterPage.tsx 공고 디자인 (포스터)
+│   │   ├── PostingPublishPage.tsx 공고 게시
+│   │   ├── PostingStatusPage.tsx 공고, 지원 접수 현황
 │   │   ├── StagePage.tsx        전형 운영
 │   │   ├── StageClosePage.tsx   전형 마감
-│   │   └── ReportPage.tsx       최종 리포트
+│   │   ├── NoticeEditorPage.tsx 안내 초안 확인과 수정
+│   │   ├── ReportPage.tsx       최종 리포트
+│   │   └── ReportPreviewPage.tsx 개발용 리포트 미리보기 (개발 서버에서만 열린다)
 │   ├── careers/
 │   │   ├── PostingPage.tsx      지원자용 공고
-│   │   └── ApplyPage.tsx        지원서 제출
+│   │   ├── ApplyPage.tsx        지원서 제출
+│   │   └── MyApplicationPage.tsx 제출한 지원서 다시 보기 (안내받은 전형 결과)
 │   └── interviewer/
 │       ├── MyInterviewsPage.tsx 내 면접 (배정된 면접)
 │       └── InterviewRoomPage.tsx 면접 진행 (질문 대본, 내 담당 질문 기록, 지원 자료)
+├── components/                 여러 기능이 같이 쓰는 컴포넌트. ui/는 shadcn/ui 컴포넌트
 ├── features/                   기능 단위 컴포넌트와 훅
 │   ├── company/, recruit/, posting/, apply/, dashboard/
 │   └── screening/, assessment/, interview/, notice/, report/, chat/
@@ -161,12 +171,12 @@ src/
 ```
 
 - HR 화면은 `app/HrLayout.tsx` 아래에 등록한다. 면접관 모드 화면은 `app/InterviewerLayout.tsx` 아래 `/interviewer`에 등록한다.
-  지원자용 화면은 `/careers/:postingId`와 `/careers/:postingId/apply`로 연다.
+  지원자용 화면은 `/careers/:postingId`, `/careers/:postingId/apply`, `/careers/:postingId/application`으로 연다.
 - `features` 이름은 backend 업무 모듈 이름과 맞춘다. `chat`은 AI Chat 전용이다.
 - API는 `lib/api/client.ts`의 `api`로만 호출한다. 타입은 `npm run api:generate`로 만든 `lib/api/schema.d.ts`를 쓰고, 이 파일은 직접 고치지 않는다.
 - 서버 상태는 TanStack Query, 전역 클라이언트 상태는 Zustand, 폼은 React Hook Form + Zod를 쓴다.
 - UI는 shadcn/ui 컴포넌트를 먼저 쓴다. `npx shadcn add <이름>`으로 설치하며 `components/ui/`에 둔다.
-  현재는 설치된 UI 컴포넌트가 없어 이 디렉터리가 없다.
+  이미 설치된 것(`button`, `dialog`, `select` 등)은 다시 설치하지 않고 그대로 쓴다.
 - 테스트는 대상 파일 옆에 `<이름>.test.ts(x)`로 둔다. 모든 테스트에 쓰는 설정은 `test/setup.ts`에 둔다.
 
 ### ai/

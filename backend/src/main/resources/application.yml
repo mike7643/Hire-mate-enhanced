@@ -98,9 +98,11 @@ hiremate:
     assessment-results:
       enabled: ${HIREMATE_DUMMY_ASSESSMENT:true}
     # 서류 평가 기준 더미. 공고 작성 화면에서 평가 기준을 입력하고 확정하기 전까지 모든 채용에 쓴다.
-    # text는 공고 본문의 자격요건 · 우대사항과 같아야 짝이 맞는다. important(중요 표시) · criterion-type은 사람이 정하고
-    # Agent는 바꾸지 않는다. 서류 점수에서는 important와 상관없이 영역 안의 항목이 모두 같은 비중이다. criterion-type: CONDITION(조건형 0 · 1) · SINGLE(단일 능력 · 경험형 0 · 1) ·
-    # COMPOSITE(복합 경험형 0 · 0.5 · 1). 판정 기준은 사람이 확정하기 전의 초안이다.
+    # text는 공고 본문의 자격요건, 우대사항과 같아야 짝이 맞는다. important(필수 표시), criterion-type은 사람이 정하고
+    # Agent는 바꾸지 않는다. important인 자격요건을 모두 충족했는지로 선 위, 아래를 나눈다. 지원자 순서는 important가 아니라
+    # 게시할 때 고정한 영역 비중과 줄 중요도로 세운다(WeightedFit). 그 값이 없는 예전 게시 공고는 충족 개수 순이다.
+    # criterion-type: CONDITION(조건형 0, 1), SINGLE(단일 능력, 경험형 0, 1), COMPOSITE(복합 경험형 0, 0.5, 1).
+    # 판정 기준은 사람이 확정하기 전의 초안이다.
     # certificates가 있으면 자격증 보유 조건으로 코드가 이름을 확인한다
     screening-rubric:
       criteria-version: dummy-2026-10-22
