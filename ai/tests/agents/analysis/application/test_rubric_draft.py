@@ -153,3 +153,25 @@ async def test_blocked_line_is_not_sent_to_the_model() -> None:
 
     assert [(item.blocked, item.met, item.unmet) for item in drafts.items] == [(True, "", "")]
     assert llm.calls == []
+
+
+async def test_indirect_condition_is_blocked_and_counted_machines_get_a_draft() -> None:
+    """ "군필자 우대"는 성별을 돌려 말한 조건이라 막고, "서버 50대"는 세는 말이라 기준 초안을 쓴다."""
+    lines = [
+        RubricDraftLine(category=CriterionCategory.QUALIFICATION, text="서버 50대 이상 운영 경험"),
+        RubricDraftLine(category=CriterionCategory.PREFERENCE, text="군필자 우대"),
+        RubricDraftLine(category=CriterionCategory.PREFERENCE, text="30대 이하"),
+    ]
+    llm = FakeLlm(
+        RubricDraft(items=[_Draft(number=1, criterion_type="SINGLE", met="운영했다고 적혀 있다", unmet="기록이 없다")])
+    )
+
+    drafts = await draft_lines(llm, POSTING, lines)
+
+    assert [(item.text, item.blocked) for item in drafts.items] == [
+        ("서버 50대 이상 운영 경험", False),
+        ("군필자 우대", True),
+        ("30대 이하", True),
+    ]
+    assert "서버 50대 이상 운영 경험" in llm.calls[0].user
+    assert "군필" not in llm.calls[0].user
