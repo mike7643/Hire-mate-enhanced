@@ -108,7 +108,7 @@ async def handle_find(
     """rows는 요청이 말한 검색 범위다. None이면 전형 전체다."""
     criteria = search_criteria(form.query, context)
     companies = await origin_companies(toolkit, context, criteria)
-    if term := blocked_attribute(" ".join(criteria), blind=context.posting.blind, companies=companies):
+    if term := blocked_attribute("\n".join(criteria), blind=context.posting.blind, companies=companies):
         return Handled(ChatPlan.answer(Intent.BLOCKED, blocked_reply(term)), "ANSWER")
     progress.status(SEARCH_STATUS)
     if form.remove:

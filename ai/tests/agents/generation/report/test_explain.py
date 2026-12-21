@@ -164,6 +164,15 @@ def test_hanja_in_a_sentence_is_a_problem() -> None:
     assert any("한자" in p for p in sentence_problems("lines[0]", "필수 조건を 못 채웠어요.", set()))
 
 
+def test_indirect_attribute_is_a_problem_but_job_words_are_not() -> None:
+    assert any("쓰면 안 되는 조건" in p for p in sentence_problems("summary", "군 복무를 마친 지원자가 많아요.", set()))
+    assert any("쓰면 안 되는 조건" in p for p in sentence_problems("summary", "30대 지원자가 가장 많아요.", {"30"}))
+    assert sentence_problems("summary", "20대 고객을 대상으로 한 캠페인을 운영했어요.", {"20"}) == []
+    assert sentence_problems("summary", "서버 50대를 운영한 경험이 확인돼요.", {"50"}) == []
+    assert sentence_problems("summary", "지역 영업을 맡은 경험이 확인돼요.", set()) == []
+    assert sentence_problems("summary", "오픈소스 기여자로 활동한 기록이 있어요.", set()) == []
+
+
 def test_plain_ending_and_wrong_copula_are_problems() -> None:
     assert any("해요체" in p for p in sentence_problems("summary", "경력 5년 이상이 많았다.", set()))
     assert any("틀린 말" in p for p in sentence_problems("summary", "충족 비율은 50% 이하여요.", {"50"}))

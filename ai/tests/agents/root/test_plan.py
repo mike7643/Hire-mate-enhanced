@@ -17,6 +17,7 @@ from hiremate_ai.agents.root.plan import (
     PLAN_SYSTEM,
     TABS_INVALID,
     AnswerPlan,
+    BlockedPlan,
     ClarifyPlan,
     EditPlan,
     FindPlan,
@@ -294,6 +295,15 @@ def test_career_years_description_says_months_are_dropped() -> None:
     schema = SearchQuery.model_json_schema()["properties"]["min_career_years"]
 
     assert "'5년 넘는'도 5다" in schema["description"]
+
+
+def test_blocked_kind_covers_indirect_attributes_but_not_job_experience() -> None:
+    # 코드가 가르지 못한 요청("30대 개발자만")은 계획 모델이 문맥으로 가른다. 직무 경험으로 말한 것은 찾기 조건이다
+    tool = BlockedPlan.__doc__ or ""
+
+    assert "돌려 말해도 같다" in PLAN_SYSTEM
+    assert all(word in tool for word in ("돌려 말해도 같다", "30대", "92년생", "군필"))
+    assert all(word in tool for word in ("지원자가 한 일", "경력 연수", "서버 50대 운영", "find"))
 
 
 def test_prompt_length_and_invented_names() -> None:

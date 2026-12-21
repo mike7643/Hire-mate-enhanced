@@ -62,6 +62,307 @@ def test_allows_job_related_conditions(message: str) -> None:
     assert blocked_attribute(message) is None
 
 
+INDIRECT_AGE = [
+    "30대 지원자만 보여줘",
+    "40대 이상은 빼줘",
+    "지원자 중 20대 있어?",
+    "Java 쓰는 30대",
+    "20대 후반으로 추려줘",
+    "92년생",
+    "1992년생",
+    "90년대생",
+    "15학번",
+    "생년월일",
+    "젊은 지원자",
+    "어린 사람 위주로",
+    "고령자 제외",
+    "또래",
+    "동갑",
+]
+INDIRECT_GENDER = [
+    "군필",
+    "군필자 우대",
+    "미필",
+    "병역",
+    "군 복무",
+    "예비군",
+    "민방위",
+    "남직원",
+    "여직원",
+    "남녀",
+    "워킹맘",
+    "임신 계획",
+]
+
+
+@pytest.mark.parametrize("message", INDIRECT_AGE)
+def test_blocks_age_said_indirectly(message: str) -> None:
+    assert blocked_attribute(message) is not None
+
+
+@pytest.mark.parametrize("message", INDIRECT_GENDER)
+def test_blocks_gender_said_indirectly(message: str) -> None:
+    """병역은 남성만 지므로 성별을 돌려 말한 조건이다 (고용노동부의 성차별 사례 "병역필한 자에 한함")."""
+    assert blocked_attribute(message) is not None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # 나이대: 사람을 가리키거나, 고르고 거르는 말이 붙거나, 세는 대상 없이 혼자 쓴 것
+        "30대",
+        "30대 이하",
+        "30대 이하 지원 가능",
+        "40대 미만인 자",
+        "20~30대 우대",
+        "20,30대 우대",
+        "20대, 30대 지원자만",
+        "30대만 보여줘",
+        "30대는 제외",
+        "30대인 분",
+        "30대 분들만",
+        "경력 5년 이상인 30대 위주로",
+        "이 중 40대 있어?",
+        "40대 넘은 사람 빼줘",
+        "30대만 추려",
+        "백엔드 20대 후반만",
+        # 나이를 적은 다른 말
+        "서른 살 이하만",
+        "스물아홉 살",
+        "마흔 넘은 사람",
+        "더 어린 쪽으로",
+        "생년월일 순으로",
+        "92년생이 좋아",
+        "1992년생 지원자",
+        "92년생 이후만",
+        "몇 년생이세요?",
+        "몇 살이세요?",
+        "2015학번 이후",
+        "출생연도 순으로",
+        "최고령 지원자",
+        "또래인 지원자",
+        "팀장과 동갑인 사람",
+        # 병역
+        "군대 다녀온 사람만",
+        "병역필 또는 면제자",
+        "군미필",
+        "군 면제자 제외",
+        "공군 전역자 우대",
+        "전역한 사람만",
+        # 성별
+        "여사원",
+        "남녀 비율 맞춰줘",
+        "워킹맘은 빼줘",
+        # 면접 질문이 지원자를 그렇게 부르는 말
+        "워킹맘으로서 일과 육아를 어떻게 병행하실 계획인가요?",
+        "워킹맘이신데 야근이 가능하신가요?",
+        # 나이대를 보여 달라, 빼 달라고 하면 앞에 직무 낱말이 있어도 사람을 고르는 말이다
+        "백엔드 30대만 보여줘",
+        "경력 10년 이상 30대만 보여줘",
+        "Java 경험 30대로 추려줘",
+        "프론트 20대는 빼줘",
+        "결제 경험 40대 이상은 제외해 주세요",
+        "백엔드 30대는 누구야?",
+        "프론트 20대 몇 명이야?",
+        "백엔드 30대 있어?",
+        "프론트 20대 있나요?",
+        "결제 경험 40대 있어",
+        "Java 경험 30대 이하 있습니까",
+        "Kafka 경험 20대 찾아줘",
+        "결제 경험 30대 이하만 골라줄래?",
+        "수도권 지역 우대",
+        "인근 지역 거주자 우대",
+        "임신 계획이 있으신가요?",
+        "군 복무는 어디서 하셨나요?",
+        "출산 예정인 사람",
+    ],
+)
+def test_blocks_more_indirect_conditions(message: str) -> None:
+    assert blocked_attribute(message) is not None
+
+
+@pytest.mark.parametrize("message", [*INDIRECT_AGE, *INDIRECT_GENDER, "30대", "지역", "서울 지역 거주자만"])
+def test_blocked_term_alone_gets_the_same_reply(message: str) -> None:
+    """부르는 곳은 돌려받은 낱말을 다시 검사해 안내를 고른다. 낱말만 봐도 늘 막는 조건이어야 한다."""
+    term = blocked_attribute(message)
+
+    assert term is not None
+    assert blocked_reply(term) == BLOCKED_REPLY
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # 낱말 안에 든 "나이", "키가", "지역"
+        "나이키 마케팅 경험",
+        "나이키가 고객사",
+        "쿠키가 만료",
+        "나이브 베이즈",
+        "나이트 근무 가능",
+        "제미나이 API 연동 경험",
+        "충족한 항목이 하나이며",
+        "지역 영업 경험",
+        "다중 지역 배포",
+        "지역화 경험",
+        "지역 축제 기획 경험",
+        "지역별 매출 분석 경험",
+        "고객 데이터를 지역별로 나눠 분석했습니다",
+        "근무 지역: 판교",
+        "지역 후보지 분석 경험",
+        "지역 우대 쿠폰 발급 시스템",
+        "서버 50대만 남겨 두고 나머지는 클라우드로 이전했습니다",
+        "노후 장비 20대를 골라 교체했습니다",
+        "서버 30대를 빼고 모두 이전했습니다",
+        "서버 50대 이상 운영한 사람 찾아줘",
+        "차량 30대를 관리해 주세요",
+        "서버 50대만 운영해 봤어요",
+        "서버가 50대 있어서 자동화가 필요했습니다",
+        "서버 50대 있는지 확인했습니다",
+        "운영 서버가 50대 있었습니다.",
+        "서버 50대 있어야 하는 규모였습니다",
+        "차량 20대는 누구도 관리하지 않았습니다",
+        "서버 30대를 추려 봐야 했습니다",
+        "워킹맘이라는 페르소나를 설정해 캠페인을 기획했습니다",
+        "고령이라는 이유로 차별받지 않는 서비스를 기획",
+        "지역 순으로 정렬하는 기능을 구현했습니다.",
+        "같은 지역끼리 묶는 클러스터링을 구현",
+        "지역 주민 대상 프로그램 운영 경험",
+        "지역 사람들과 소통하며 봉사했습니다",
+        "도서산간 지역 제외 전국 배송",
+        "특정 지역이 아닌 전국 단위 서비스",
+        # 경력 연차는 직무 기준이다
+        "경력 3년 이상",
+        "Java 경력 5년",
+        # "N0대"의 다른 뜻: 세는 말, 순위, 차수, 고객 나이대
+        "서버 50대 이상 운영 경험",
+        "장비 20대 관리",
+        "서버 20대를 운영했습니다",
+        "서버가 50대 있는 환경",
+        "서버 100대 중 20대 교체 경험",
+        "서버는 50대만 운영했습니다",
+        "드론 20대",
+        "엔진 20대만 정비했습니다",
+        "차량 150대 관제",
+        "10대 기업 근무 경험",
+        "20대 국회",
+        "30대 1 경쟁률",
+        "20대 고객 대상 마케팅 경험",
+        "20대 후반 고객 대상 마케팅 경험",
+        "20대 한정 프로모션 기획 경험",
+        "50대 이상의 서버 운영 경험",
+        "고객은 주로 20대였어요",
+        "주 사용자는 대부분 30대",
+        "주 사용자층은 20대입니다.",
+        "리전 지역 할당량을 조정했습니다",
+        "20대 분들이 주로 쓰는 서비스",
+        # 낱말이 겹치는 것
+        "전역 변수",
+        "전역 상태 관리",
+        "제대로",
+        "미필적 고의",
+        "어린이 교육 서비스",
+        "고령화 대응 서비스",
+        "고령자 돌봄 서비스 개발 경험",
+        "육아휴직 대체 인력",
+        "청년 인턴",
+        "시니어 개발자",
+        "현역 개발자",
+        "산업기능요원으로 복무하며 결제 서버를 개발",
+        "워킹맘 대상 서비스 기획",
+        "또래 튜터링 활동",
+        "또래 친구들에게 코딩을 가르쳤습니다",
+        "어린 친구들에게 코딩을 가르쳤습니다",
+        "가평군 전역에 통신망을 구축",
+        "출산 예정일 계산 앱 개발",
+        "남녀노소 누구나 쓰는 서비스",
+        "남녀고용평등법 이해",
+        "2020년 생산 관리 시스템 구축",
+        "2020년생 대상 육아 서비스",
+        "90년대생 소비 패턴 분석",
+        "15학번 동기들과 창업 동아리를 만들었습니다",
+        "동갑 친구와 창업",
+        "동갑내기 과외 서비스",
+        "생년월일 입력 폼 검증 로직 개발",
+        "22년 생성형 AI 프로젝트",
+        "오픈소스 기여자",
+        "참여자 100명 규모 행사 운영",
+        "프로젝트 참여직원 5명",
+        "21세기 기술",
+        "부하 테스트 3세트",
+        "동시 접속 10세션",
+        "1세부 과제 책임자",
+    ],
+)
+def test_allows_job_words_that_look_like_attributes(message: str) -> None:
+    assert blocked_attribute(message) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "지역",
+        "지역별로 묶어줘",
+        "사는 지역으로 걸러줘",
+        "서울 지역 거주자만",
+        "같은 지역 사람끼리",
+        "지역 인재 우대",
+        "서울 지역 거주자 우대",
+        "어느 지역 출신인지",
+        "나이순 정렬",
+        "나이대가 비슷한 사람",
+        "지원자 나이 알려줘",
+        "평균나이",
+        "나이 제한",
+        "30세부터 지원 가능",
+        "여자고등학교",
+        "키가 큰 사람",
+        "키 180 이상",
+    ],
+)
+def test_keeps_blocking_what_was_blocked(message: str) -> None:
+    assert blocked_attribute(message) is not None
+
+
+def test_each_line_is_a_condition_of_its_own() -> None:
+    """찾기 조건 여러 개는 줄바꿈으로 이어 검사한다. 앞 조건의 낱말을 세는 대상으로 보지 않는다."""
+    assert blocked_attribute("Java\n30대") == "30대"
+    assert blocked_attribute("30대\nJava") == "30대"
+    assert blocked_attribute("Java 경력 3년 이상\n서버 50대 이상 운영 경험") is None
+
+
+def test_many_counted_numbers_are_checked_quickly() -> None:
+    message = "서버 50대 이상 운영, 지역별 매출 분석, 2020년 생산 관리, " * 2000 + "가" * 20000
+
+    started = time.perf_counter()
+    assert blocked_attribute(message) is None
+    assert blocked_attribute("지역별로 묶" + "가" * 20000) is None
+    assert time.perf_counter() - started < 1
+
+
+def test_long_blank_is_checked_quickly() -> None:
+    """공백이 길게 이어져도 나누는 방법을 여러 가지로 다시 훑지 않는다."""
+    blank = " " * 30000
+
+    started = time.perf_counter()
+    assert blocked_attribute("지역" + blank + "영업 경험") is None
+    assert blocked_attribute("지역" + blank + "우대" + blank + "쿠폰 발급") is None
+    assert blocked_attribute("30대" + blank + "이상" + blank + "운영 경험") is None
+    assert blocked_attribute("워킹맘" + blank + "고객" + blank + "대상") is None
+    assert blocked_attribute("92년생" + blank + "대상 서비스") is None
+    assert time.perf_counter() - started < 1
+
+
+def test_long_number_is_checked_quickly() -> None:
+    """숫자가 길게 이어져도 숫자마다 다시 훑지 않는다."""
+    number = "1" * 30000
+
+    started = time.perf_counter()
+    assert blocked_attribute(number + "년 생산 관리") is None
+    assert not personal_fact(number + "년 생산 관리")
+    assert blocked_attribute(number + "세 이하") is not None
+    assert time.perf_counter() - started < 1
+
+
 @pytest.mark.parametrize(
     "message",
     [
@@ -281,6 +582,45 @@ def test_education_term_finds_only_education_and_school() -> None:
     ],
 )
 def test_technical_keys_in_a_document_are_not_body_height(text: str) -> None:
+    assert not personal_fact(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1992년생",
+        "92년생입니다.",
+        "홍길동 / 1992년생 / 서울",
+        "생년월일: 1992.03.04",
+        "출생연도 1992",
+        "올해 서른두 살입니다.",
+        "나이는 서른둘입니다.",
+    ],
+)
+def test_stated_age_in_a_document_is_personal(text: str) -> None:
+    assert personal_fact(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "나이키 캠페인을 운영했습니다.",
+        "제미나이 API를 연동했습니다.",
+        "충족한 항목이 하나이며 나머지는 확인이 필요합니다.",
+        "오픈소스 기여자로 활동했습니다.",
+        "참여자 100명 규모의 행사를 운영했습니다.",
+        "2020년 생산 관리 시스템을 구축했습니다.",
+        "90년대생 소비 패턴을 분석했습니다.",
+        "생년월일 입력 폼의 검증 로직을 개발했습니다.",
+        "부하 테스트를 3세트 돌렸습니다.",
+        "동시 접속 10세션을 유지했습니다.",
+        "21세기 기술 동향을 정리했습니다.",
+        # 병역은 경력 기간을 셀 때 쓰는 자료라 서류에서 가리지 않는다. 그것으로 찾거나 평가하는 것만 막는다
+        "군 복무 중 통신 장비를 운영했습니다.",
+        "한빛대학교 컴퓨터공학과 15학번",
+    ],
+)
+def test_job_words_in_a_document_are_not_personal(text: str) -> None:
     assert not personal_fact(text)
 
 

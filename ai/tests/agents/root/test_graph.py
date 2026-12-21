@@ -541,6 +541,30 @@ async def test_region_origin_in_model_criteria_is_blocked_after_company_request(
     assert len(llm.calls) == 1
 
 
+async def test_age_band_in_model_criteria_is_blocked_before_search(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    """모델이 나이대를 찾기 조건 하나로 따로 적어도 앞 조건을 세는 대상으로 보지 않고 막는다."""
+    context = context_of(sample_applicants, sample_company, sample_posting, message="백엔드 30대 개발자 찾아줘")
+    query = {"mode": "replace", "concepts": ["Java", "30대"], "min_score": None}
+    llm = FakeLlm(form_call("find", query=query, scope={}))
+
+    assert await run_plan(llm, context) == ChatPlan.answer(Intent.BLOCKED, BLOCKED_REPLY)
+    assert len(llm.calls) == 1
+
+
+async def test_counted_machines_in_model_criteria_are_searched(
+    sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
+) -> None:
+    message = "서버 50대 이상 운영해 본 사람 찾아줘"
+    context = context_of(sample_applicants, sample_company, sample_posting, message=message)
+    query = {"mode": "replace", "concepts": ["서버 50대 이상 운영"], "min_score": None}
+    llm = FakeLlm(form_call("find", query=query, scope={}), RecheckResult(results=[]))
+
+    assert (await run_plan(llm, context)).intent is not Intent.BLOCKED
+    assert len(llm.calls) == 2
+
+
 async def test_plan_ncs_reaches_chat_plan(
     sample_applicants: Applicants, sample_company: CompanyProfile, sample_posting: PostingContent
 ) -> None:

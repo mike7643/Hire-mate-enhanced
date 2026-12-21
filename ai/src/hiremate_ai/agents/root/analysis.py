@@ -441,7 +441,7 @@ def _tools(llm: LlmClient, toolkit: RootToolkit, progress: Progress, *, include_
             raise ToolException(EMPTY_FIND)
         criteria = search_criteria(query, run.chat)
         companies = await origin_companies(toolkit, run.chat, criteria)
-        if term := blocked_attribute(" ".join(criteria), blind=run.chat.posting.blind, companies=companies):
+        if term := blocked_attribute("\n".join(criteria), blind=run.chat.posting.blind, companies=companies):
             return blocked_reply(term)
         rows = [resolve_ref(run.chat, ref) for ref in pool] if pool is not None else None
         if rows is not None and any(row is None for row in rows):

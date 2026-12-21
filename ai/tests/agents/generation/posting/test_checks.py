@@ -77,3 +77,15 @@ def test_blocked_terms_look_only_at_changed_judged_fields() -> None:
 
     assert blocked_terms(content, ["preferred", "qualifications", "location"]) == ["미혼", "30세", "남성"]
     assert blocked_terms(content, ["location"]) == []
+
+
+def test_blocked_terms_find_indirect_conditions_but_not_job_words() -> None:
+    """돌려 말한 나이, 성별 조건은 잡고, 낱말이 겹치는 직무 줄은 잡지 않는다."""
+    content = CONTENT.model_copy(
+        update={
+            "qualifications": ["서버 50대 이상 운영 경험", "지역 영업 경험 3년 이상", "20대 고객 대상 마케팅 경험"],
+            "preferred": ["군필자 우대", "30대 이하", "나이키 협업 경험", "92년생 이후 출생자"],
+        }
+    )
+
+    assert blocked_terms(content, ["qualifications", "preferred"]) == ["군필", "30대", "92년생"]
