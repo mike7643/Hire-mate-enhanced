@@ -121,7 +121,7 @@ function FinalReport({
             >
               다시 만들기
             </Button>
-            <AdminRequestButton />
+            <AdminRequestButton message="최종 리포트를 만들지 못했어요." />
           </div>
         ) : (
           <>
