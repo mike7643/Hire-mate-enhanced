@@ -297,6 +297,13 @@ def test_career_years_description_says_months_are_dropped() -> None:
     assert "'5년 넘는'도 5다" in schema["description"]
 
 
+def test_find_form_sends_career_years_to_their_own_fields() -> None:
+    # '경력 5년 이상'을 concepts에 적으면 연수 칸이 비고, 글자로 찾는 검색은 연수를 세지 못해 아무도 못 찾는다
+    description = FindPlan.model_fields["query"].description or ""
+
+    assert "경력 연수 조건은 concepts가 아니라 min_career_years, max_career_years에 적는다" in description
+
+
 def test_blocked_kind_covers_indirect_attributes_but_not_job_experience() -> None:
     # 코드가 가르지 못한 요청("30대 개발자만")은 계획 모델이 문맥으로 가른다. 직무 경험으로 말한 것은 찾기 조건이다
     tool = BlockedPlan.__doc__ or ""

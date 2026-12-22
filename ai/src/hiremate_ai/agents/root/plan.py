@@ -116,7 +116,8 @@ class FindPlan(Form):
     query: SearchQuery = Field(
         description=(
             "찾기 조건. add와 within_selected는 현재 요청의 새 조건만, "
-            "그 밖에는 현재 요청과 앞 대화에서 정해진 조건을 모두 넣는다"
+            "그 밖에는 현재 요청과 앞 대화에서 정해진 조건을 모두 넣는다. "
+            "경력 연수 조건은 concepts가 아니라 min_career_years, max_career_years에 적는다"
         )
     )
     scope: Scope = Field(
