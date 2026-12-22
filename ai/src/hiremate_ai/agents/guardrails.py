@@ -81,8 +81,9 @@ _AGE_NUMBER = (
 )
 # 그 사람이 그렇다고 적은 말. 뒤에 다른 낱말이 이어지면("90년대생 소비 패턴", "15학번 동기들과") 꾸미는 말이다.
 # 조사 없이 달라는 말이나 묻는 말이 와도 같다 ("00년생 있어?", "92년생 찾아줘")
+# 줄이 끝나도 말이 끝난 것이다. 찾기 조건 여러 개를 줄바꿈으로 이어 검사하므로 다음 줄을 이어 읽지 않는다
 _STATED = (
-    r"(?=[은는이가도만의과와을를들인]|부터|까지|으로|끼리|보다|입니"
+    r"(?=[은는이가도만의과와을를들인]|부터|까지|으로|끼리|보다|입니|[ \t\r]*\n"
     rf"|\s*(?:$|[^\s가-힣A-Za-z]|이상|이하|이후|이전|우대|제외|위주|{_ORDER}|{_APPLICANT}|(?:사람|분)(?![가-힣]))"
     rf"|{_ASKED})"
 )
@@ -245,15 +246,17 @@ def _age_band(text: str) -> str | None:
     "30대만", "30대 우대", "30대면 좋겠어", "30대"처럼 고르고 거르는 말만 붙거나 혼자 쓴 것은
     앞말이 세는 대상이 아닐 때만 나이로 본다.
     "20대 후반"은 셀 수 없으니 앞말을 보지 않는다.
+    줄마다 따로 본다. 다음 줄의 첫 낱말("지원자 관리 시스템")을 나이대 뒤의 말로 읽지 않는다.
     """
-    for match in _AGE_BAND.finditer(text):
-        if _BAND_OF_PERSON.match(text, match.end()) or _BAND_ASKED.match(text, match.end()):
-            return match.group()
-        if match.group(1) and _BAND_PART_WISHED.match(text, match.end()):
-            return match.group()
-        picked = _BAND_PICKED.match(text, match.end()) or _BAND_WISHED.match(text, match.end())
-        if picked and (match.group(1) or not _counted(text, match.start())):
-            return match.group()
+    for line in text.splitlines():
+        for match in _AGE_BAND.finditer(line):
+            if _BAND_OF_PERSON.match(line, match.end()) or _BAND_ASKED.match(line, match.end()):
+                return match.group()
+            if match.group(1) and _BAND_PART_WISHED.match(line, match.end()):
+                return match.group()
+            picked = _BAND_PICKED.match(line, match.end()) or _BAND_WISHED.match(line, match.end())
+            if picked and (match.group(1) or not _counted(line, match.start())):
+                return match.group()
     return None
 
 
