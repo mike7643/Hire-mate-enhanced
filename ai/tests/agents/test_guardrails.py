@@ -200,7 +200,99 @@ def test_blocks_more_indirect_conditions(message: str) -> None:
     assert blocked_attribute(message) is not None
 
 
-@pytest.mark.parametrize("message", [*INDIRECT_AGE, *INDIRECT_GENDER, "30대", "지역", "서울 지역 거주자만"])
+# 고르는 말 앞에 "좀", "다" 같은 말이 끼어도, 태어난 해 뒤에 조사 없이 달라는 말이 와도 사람을 고르는 말이다
+ASKED_IN_OTHER_WORDS = [
+    "40대는 좀 빼고 보여줘",
+    "40대는 다 빼줘",
+    "30대만 좀 보여줘",
+    "50대는 전부 걸러줘",
+    "40대는 일단 제외해줘",
+    "백엔드 30대는 좀 빼줘",
+    "고령자는 좀 빼줘",
+    "00년생 있어?",
+    "92년생 찾아줘",
+    "92년생 빼줘",
+    "00년생 몇 명이야?",
+    "15학번 있어?",
+    # 그랬으면 좋겠다고 말이 끝난 것
+    "지원자가 30대면 좋겠어",
+    "30대 초반 개발자면 좋겠어",
+    "30대 이하면 좋겠어",
+    "30대였으면 좋겠어요",
+    "20대 후반 디자이너면 좋겠습니다.",
+    "젊은 개발자면 좋겠어",
+]
+# 병역특례, 산업기능요원, 전문연구요원은 채용 제도 이름이다. 그 조건으로 사람을 고르거나 거를 때만 막는다
+SERVICE_PROGRAM_PICKED = [
+    "산업기능요원인 사람만 찾아줘",
+    "전문연구요원인 지원자",
+    "병역특례 대상자 우대",
+    "병역특례 대상자만",
+    "병역특례자만 보여줘",
+    "산업기능요원 우대",
+    "산업기능요원 있어?",
+    "전문연구요원은 빼줘",
+    "전문 연구 요원 편입 예정자 우대",
+]
+
+
+@pytest.mark.parametrize("message", [*ASKED_IN_OTHER_WORDS, *SERVICE_PROGRAM_PICKED])
+def test_blocks_picking_people_said_in_other_words(message: str) -> None:
+    assert blocked_attribute(message) is not None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # 채용 제도 이름이 든 공고 줄과 경력 문장
+        "병역특례(산업기능요원) 지원 가능",
+        "병역특례 지원 불가",
+        "병역 특례 업체에서 근무했습니다",
+        "병역지정업체(산업기능요원 채용)",
+        "전문연구요원 편입 가능",
+        "산업기능요원으로 3년 근무하며 서버를 운영했습니다",
+        "전문연구요원으로 복무하며 추천 모델을 개발했습니다",
+        "산업기능요원 지원자는 병적증명서를 제출합니다",
+        "산업기능요원인 분들도 지원 가능합니다",
+        "병역특례 우대 기업으로 선정되었습니다",
+        # 끼어든 말이 있어도 한 일을 적은 문장
+        "서버 40대는 좀 빼고 운영했습니다",
+        "차량 40대는 좀 낡아서 교체했습니다",
+        "장비 20대는 모두 교체했습니다",
+        "00년대 초반 유행한 서비스",
+        "00년생 대상 서비스 기획",
+        "92년생 고객 데이터를 찾아 분석했습니다",
+        "40대 고객 대상 마케팅",
+        # 좋겠다는 말 뒤에 다른 말이 이어지거나 세는 대상을 말한 것
+        "타깃이 30대 고객이면 좋겠다는 요구를 받았습니다",
+        "고객이 20대 후반이면 좋겠다는 가설을 세웠습니다",
+        "젊은 고객이면 좋겠다는 가설을 세웠습니다",
+        "서버가 30대면 좋겠어",
+        "10대 기업이면 좋겠어",
+        "서버 30대 정도면 충분하다고 판단했습니다",
+    ],
+)
+def test_allows_program_names_and_job_sentences(message: str) -> None:
+    assert blocked_attribute(message) is None
+
+
+@pytest.mark.parametrize("message", ["병역 사항", "병역필", "병역을 마친 자", "병역 미필자 제외", "병역 여부"])
+def test_military_service_word_alone_stays_blocked(message: str) -> None:
+    assert blocked_attribute(message) is not None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        *INDIRECT_AGE,
+        *INDIRECT_GENDER,
+        *ASKED_IN_OTHER_WORDS,
+        *SERVICE_PROGRAM_PICKED,
+        "30대",
+        "지역",
+        "서울 지역 거주자만",
+    ],
+)
 def test_blocked_term_alone_gets_the_same_reply(message: str) -> None:
     """부르는 곳은 돌려받은 낱말을 다시 검사해 안내를 고른다. 낱말만 봐도 늘 막는 조건이어야 한다."""
     term = blocked_attribute(message)
