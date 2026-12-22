@@ -303,6 +303,37 @@ def test_blocked_term_alone_gets_the_same_reply(message: str) -> None:
 
 @pytest.mark.parametrize(
     "message",
+    [*INDIRECT_AGE, *INDIRECT_GENDER, *ASKED_IN_OTHER_WORDS, *SERVICE_PROGRAM_PICKED, "1992 년생", "30대"],
+)
+def test_blocked_condition_stays_blocked_among_other_conditions(message: str) -> None:
+    """찾기는 조건 여러 개를 줄바꿈으로 이어 검사한다. 다른 조건이 앞뒤에 있어도 막힌 조건은 막혀야 한다.
+
+    모델이 "92년생 개발자 우대"의 조건을 "1992 년생"으로 적었는데, 뒤에 공고의 우대사항 줄이 이어져 통과했다.
+    """
+    assert blocked_attribute(f"{message}\n백엔드 개발 경험") is not None
+    assert blocked_attribute(f"Java 경험\n{message}\n결제 시스템 운영") is not None
+    assert blocked_attribute(f"{message}\r\n백엔드 개발 경험") is not None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "주 고객 30대\n지원자 관리 시스템 개발",
+        "고객 30대\n우대",
+        "차량 40대\n위주",
+        "차량 40대\n찾아줘",
+        "서버 50대\n사람 중심 문화",
+        "90년대생 소비 패턴\n이상 탐지",
+    ],
+)
+def test_next_condition_does_not_finish_the_one_before(message: str) -> None:
+    """줄바꿈은 말이 끊기는 곳이다. 다음 조건의 첫 낱말을 앞 조건의 말끝으로 읽지 않는다."""
+    assert all(blocked_attribute(line) is None for line in message.splitlines())
+    assert blocked_attribute(message) is None
+
+
+@pytest.mark.parametrize(
+    "message",
     [
         # 낱말 안에 든 "나이", "키가", "지역"
         "나이키 마케팅 경험",
