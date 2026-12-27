@@ -10,7 +10,7 @@ import type { EvaluationSettings } from './api'
 import { EvaluationSettingsForm } from './EvaluationSettingsForm'
 
 const settings: EvaluationSettings = {
-  areas: { qualification: 50, preference: 20, talent: 30 },
+  levels: { qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' },
   talents: [
     { title: '고객 신뢰', importance: 'LOW', fromCompanyText: false },
     { title: '협업', importance: 'NORMAL', fromCompanyText: true },
@@ -29,9 +29,9 @@ function renderForm(current: EvaluationSettings = settings) {
     const url = typeof input === 'string' ? input : input.url
     if (url.endsWith('/csrf')) return Response.json({ token: 'test', headerName: 'X-CSRF-TOKEN' })
     if (input instanceof Request && input.method === 'PUT') {
-      const body = (await input.json()) as Pick<EvaluationSettings, 'areas'>
+      const body = (await input.json()) as Pick<EvaluationSettings, 'levels'>
       puts.push(body)
-      return Response.json({ ...current, areas: body.areas })
+      return Response.json({ ...current, levels: body.levels })
     }
     return Response.json(current)
   })
@@ -45,35 +45,37 @@ function renderForm(current: EvaluationSettings = settings) {
   return puts
 }
 
-const weight = (name: string, value: string) =>
-  fireEvent.change(screen.getByRole('spinbutton', { name }), { target: { value } })
-
 describe('평가 기준 설정', () => {
-  it('합계가 100%가 아니면 얼마가 남았는지 알리고 저장하지 않는다', async () => {
+  it('영역마다 저장된 단계를 보여 주고, 모두 같은 단계로도 저장한다', async () => {
     const puts = renderForm()
-    expect(await screen.findByText('합계 100%')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '저장' })).toBeEnabled()
+    expect(await screen.findByRole('combobox', { name: '자격요건 비중' })).toHaveTextContent('높음')
+    expect(screen.getByRole('combobox', { name: '우대사항 비중' })).toHaveTextContent('낮음')
+    expect(screen.getByRole('combobox', { name: '인재상 비중' })).toHaveTextContent('보통')
+    expect(screen.queryByText(/합계|%/)).not.toBeInTheDocument()
 
-    weight('인재상 비중', '20')
+    chooseImportance('우대사항 비중', '높음')
+    chooseImportance('인재상 비중', '높음')
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
 
-    expect(screen.getByText('합계 90%')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('10%가 남았어요')
-    expect(screen.getByRole('button', { name: '저장' })).toBeDisabled()
-    expect(puts).toHaveLength(0)
+    await waitFor(() =>
+      expect(puts).toMatchObject([
+        { levels: { qualification: 'HIGH', preference: 'HIGH', talent: 'HIGH' } },
+      ]),
+    )
   })
 
   it('비중과 인재상 중요도를 함께 저장한다', async () => {
     const puts = renderForm()
-    await screen.findByText('합계 100%')
-    weight('자격요건 비중', '40')
-    weight('인재상 비중', '40')
+    await screen.findByRole('combobox', { name: '자격요건 비중' })
+    chooseImportance('자격요건 비중', '보통')
+    chooseImportance('인재상 비중', '높음')
     chooseImportance('협업 중요도', '높음')
     fireEvent.click(screen.getByRole('button', { name: '저장' }))
 
     await waitFor(() =>
       expect(puts).toEqual([
         {
-          areas: { qualification: 40, preference: 20, talent: 40 },
+          levels: { qualification: 'NORMAL', preference: 'LOW', talent: 'HIGH' },
           talents: [
             { title: '고객 신뢰', importance: 'LOW' },
             { title: '협업', importance: 'HIGH' },

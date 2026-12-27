@@ -1,6 +1,6 @@
 package com.hiremate.posting.domain;
 
-import com.hiremate.company.AreaWeights;
+import com.hiremate.company.AreaLevels;
 import com.hiremate.company.ImportanceMarks;
 import com.hiremate.global.JsonText;
 import com.hiremate.global.StringListConverter;
@@ -247,7 +247,7 @@ public class JobPosting {
             return evaluationWeights;
         }
         return new PostingEvaluation(null, ImportanceMarks.NONE, new ImportanceMarks(requiredPreferred, List.of()),
-                null);
+                null, null);
     }
 
     /** 공고에 있는 줄의 중요도만 남긴다. 우대사항 높음은 필수 표시로도 남긴다. */
@@ -267,8 +267,8 @@ public class JobPosting {
     }
 
     /** 게시할 때 회사 설정까지 채워 고정한다. publish보다 먼저 부른다. */
-    public void freezeEvaluation(AreaWeights companyAreas, ImportanceMarks companyTalents) {
-        this.evaluationWeights = evaluation().frozen(companyAreas, companyTalents);
+    public void freezeEvaluation(AreaLevels companyLevels, ImportanceMarks companyTalents) {
+        this.evaluationWeights = evaluation().frozen(companyLevels, companyTalents);
     }
 
     public void changeRequiredExtras(List<String> extras) {

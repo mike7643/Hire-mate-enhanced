@@ -45,8 +45,9 @@ const posting: Posting = {
   applicationForm: null,
   criteriaConfirmed: true,
   evaluation: {
+    levels: null,
     areas: null,
-    companyAreas: { qualification: 50, preference: 20, talent: 30 },
+    companyLevels: { qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' },
     qualifications: { high: [], low: [] },
     preferred: { high: [], low: [] },
   },
@@ -150,7 +151,7 @@ describe('게시 확인 창의 서류 평가 기준', () => {
 
     // 우대사항의 높음은 필수 표시로도 저장되지만 거르는 조건이 아니라 필수로 세지 않는다
     expect(screen.getByText(/서류 필수 조건 1개/)).toBeInTheDocument()
-    expect(screen.getByText('자격요건 50%, 우대사항 20%, 인재상 30%')).toBeInTheDocument()
+    expect(screen.getByText('자격요건 높음, 우대사항 낮음, 인재상 보통')).toBeInTheDocument()
     expect(screen.getByText('높음: 콘텐츠 제작')).toBeInTheDocument()
     expect(screen.getByText('낮음: 영어 회화')).toBeInTheDocument()
     expect(screen.getByText(/게시하면 비중과 중요도를 바꿀 수 없어요/)).toBeInTheDocument()

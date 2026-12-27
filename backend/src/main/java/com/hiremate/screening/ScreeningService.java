@@ -123,14 +123,16 @@ public class ScreeningService {
                 .map(step -> new StageOverview.StageStep(step.id(), step.name(), step.type(), step.status(),
                         byStage.containsKey(step.id()) ? (long) byStage.get(step.id()).size() : null, step.icon()))
                 .toList();
+        Optional<PostingEvaluation> evaluation = stage.type() == StageType.DOCUMENT
+                ? postings.evaluation(companyId, recruitment.id()) : Optional.empty();
         return new StageOverview(stageId, stage.name(), stage.type(), stage.status(),
                 recruitment.isLastStage(stageId), recruitment.id(), recruitment.title(), recruitment.status(),
                 postings.view(companyId, recruitment.id()).postingId(),
                 applications.count(companyId, recruitment.id()), steps, counts(current),
                 current.stream().anyMatch(candidate -> candidate.getScore() != null), stage.confirmedAt(),
                 stage.confirmedByName(), current.stream().filter(StageCandidate::isUndecidedAtConfirm).count(),
-                stage.type() != StageType.DOCUMENT ? null : postings.evaluation(companyId, recruitment.id())
-                        .map(PostingEvaluation::areas).orElse(null));
+                evaluation.map(PostingEvaluation::levels).orElse(null),
+                evaluation.map(PostingEvaluation::areas).orElse(null));
     }
 
     /**

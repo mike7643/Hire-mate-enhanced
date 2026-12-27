@@ -288,9 +288,6 @@ public class PostingService {
             posting.markRequired(required);
         }
         if (evaluation != null) {
-            if (evaluation.areas() != null) {
-                evaluation.areas().checked();
-            }
             posting.changeEvaluation(evaluation);
         }
         recruits.rename(companyId, recruitmentId, content.title());
@@ -499,7 +496,7 @@ public class PostingService {
         }
         recruits.publish(companyId, recruitmentId);
         EvaluationSettings settings = companies.evaluationSettings(companyId);
-        posting.freezeEvaluation(settings.areas(), settings.talentMarks());
+        posting.freezeEvaluation(settings.levels(), settings.talentMarks());
         posting.publish(openAt.isBefore(now) ? now : openAt, closeAt, memberId);
         return view(companyId, recruitmentId);
     }
@@ -694,8 +691,8 @@ public class PostingService {
 
     private PostingView.EvaluationView evaluationView(JobPosting posting) {
         PostingEvaluation evaluation = posting.evaluation();
-        return evaluation == null ? null : new PostingView.EvaluationView(evaluation.areas(),
-                companies.evaluationSettings(posting.getCompanyId()).areas(), evaluation.qualifications(),
-                evaluation.preferred());
+        return evaluation == null ? null : new PostingView.EvaluationView(evaluation.levels(),
+                companies.evaluationSettings(posting.getCompanyId()).levels(), evaluation.qualifications(),
+                evaluation.preferred(), evaluation.areas());
     }
 }

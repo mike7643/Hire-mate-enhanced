@@ -8,8 +8,8 @@ import {
   useSaveEvaluationSettings,
   type EvaluationSettings,
 } from '@/features/company/api'
-import { AreaWeightFields } from '@/features/company/AreaWeightFields'
-import { weightProblem, type Importance } from '@/features/company/evaluation'
+import { AreaLevelFields } from '@/features/company/AreaLevelFields'
+import type { Importance } from '@/features/company/evaluation'
 import { ImportanceSelect } from '@/features/company/ImportanceSelect'
 import { SettingsRow, SettingsSection } from '@/features/company/SettingsSection'
 import { errorMessage } from '@/lib/api/client'
@@ -33,7 +33,7 @@ export function EvaluationSettingsForm() {
 
 function Form({ settings }: { settings: EvaluationSettings }) {
   const save = useSaveEvaluationSettings()
-  const [areas, setAreas] = useState(settings.areas)
+  const [levels, setLevels] = useState(settings.levels)
   // 바꾼 인재상만 들고 있어, 화면을 연 사이 AI가 찾은 인재상이 늘어도 그대로 보인다
   const [changed, setChanged] = useState<Record<string, Importance>>({})
   const talents = settings.talents.map((talent) => ({
@@ -43,7 +43,7 @@ function Form({ settings }: { settings: EvaluationSettings }) {
 
   const onSave = () =>
     save.mutate(
-      { areas, talents: talents.map(({ title, importance }) => ({ title, importance })) },
+      { levels, talents: talents.map(({ title, importance }) => ({ title, importance })) },
       {
         onSuccess: () => {
           setChanged({})
@@ -54,18 +54,14 @@ function Form({ settings }: { settings: EvaluationSettings }) {
     )
 
   return (
-    <SettingsSection
-      title="평가 기준"
-      saving={save.isPending || weightProblem(areas) !== null}
-      onSave={onSave}
-    >
+    <SettingsSection title="평가 기준" saving={save.isPending} onSave={onSave}>
       <p className="text-sm text-muted-foreground">
         서류 전형에서 필수 자격요건을 모두 충족한 지원자를 어떤 순서로 볼지 정해요. 합격, 불합격은
         정하지 않아요. 새로 게시하는 공고부터 쓰고, 이미 게시한 공고에는 적용되지 않아요.
       </p>
       <SettingsRow label="서류 평가 비중">
         <div className="pt-1">
-          <AreaWeightFields value={areas} onChange={setAreas} />
+          <AreaLevelFields value={levels} onChange={setLevels} />
         </div>
       </SettingsRow>
       <SettingsRow label="인재상 중요도">

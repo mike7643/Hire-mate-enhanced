@@ -9,7 +9,9 @@ import com.hiremate.IntegrationTest;
 import com.hiremate.TestApi;
 import com.hiremate.TestFixtures;
 import com.hiremate.TestMailConfiguration;
+import com.hiremate.company.AreaLevels;
 import com.hiremate.company.AreaWeights;
+import com.hiremate.company.Importance;
 import com.hiremate.recruit.StageDraft;
 import com.hiremate.recruit.StageType;
 import java.nio.charset.StandardCharsets;
@@ -413,37 +415,77 @@ class PostingTests extends IntegrationTest {
         String settings = "/api/companies/me/evaluation-settings";
         expect(hr.put("/api/companies/me/profile", Map.of("intro", "", "culture", "", "talents",
                 List.of(Map.of("title", "협업", "description", "")), "benefits", List.of())), 200);
-        expect(hr.put(settings, Map.of("areas", areas(40, 30, 30), "talents",
+        expect(hr.put(settings, Map.of("levels", levels("NORMAL", "HIGH", "LOW"), "talents",
                 List.of(Map.of("title", "협업", "importance", "HIGH")))), 200);
         JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
         UUID id = UUID.fromString(draft.path("recruitmentId").asString());
         String base = "/api/recruitments/" + id + "/posting";
-        assertThat(draft.path("evaluation").path("areas").isNull()).isTrue();
-        assertAreas(draft.path("evaluation").path("companyAreas"), 40, 30, 30);
+        assertThat(draft.path("evaluation").path("levels").isNull()).isTrue();
+        assertLevels(draft.path("evaluation").path("companyLevels"), "NORMAL", "HIGH", "LOW");
         assertThat(postings.evaluation(hr.companyId(), id)).isEmpty();
 
         Map<String, Object> content = weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"));
-        content.put("evaluation", Map.of("areas", areas(50, 20, 20)));
-        assertThat(json(expect(hr.put(base, content), 400)).path("code").asString()).isEqualTo("INVALID_WEIGHTS");
-        content.put("evaluation", Map.of("areas", areas(70, 20, 10)));
-        assertAreas(json(expect(hr.put(base, content), 200)).path("evaluation").path("areas"), 70, 20, 10);
+        content.put("evaluation", Map.of("levels", Map.of("qualification", "HIGH", "preference", "LOW")));
+        assertThat(json(expect(hr.put(base, content), 400)).path("code").asString()).isEqualTo("INVALID_INPUT");
+        content.put("evaluation", Map.of("levels", levels("HIGH", "LOW", "HIGHEST")));
+        assertThat(json(expect(hr.put(base, content), 400)).path("code").asString()).isEqualTo("INVALID_INPUT");
+        content.put("evaluation", Map.of("levels", levels("HIGH", "LOW", "LOW")));
+        assertLevels(json(expect(hr.put(base, content), 200)).path("evaluation").path("levels"), "HIGH", "LOW", "LOW");
         // 비중을 빼고 보내면 회사 설정을 다시 따른다
         content.put("evaluation", Map.of("preferred", marks(List.of("Kafka 운영"), List.of())));
-        assertThat(json(expect(hr.put(base, content), 200)).path("evaluation").path("areas").isNull()).isTrue();
+        assertThat(json(expect(hr.put(base, content), 200)).path("evaluation").path("levels").isNull()).isTrue();
 
         publish(hr, base);
-        expect(hr.put(settings, Map.of("areas", areas(0, 0, 100), "talents",
+        expect(hr.put(settings, Map.of("levels", levels("LOW", "LOW", "HIGH"), "talents",
                 List.of(Map.of("title", "협업", "importance", "LOW")))), 200);
 
-        assertAreas(json(expect(hr.get(base), 200)).path("evaluation").path("areas"), 40, 30, 30);
+        JsonNode published = json(expect(hr.get(base), 200)).path("evaluation");
+        assertLevels(published.path("levels"), "NORMAL", "HIGH", "LOW");
+        assertThat(published.path("areas").isNull()).isTrue();
         PostingEvaluation frozen = postings.evaluation(hr.companyId(), id).orElseThrow();
-        assertThat(frozen.areas()).isEqualTo(new AreaWeights(40, 30, 30));
+        assertThat(frozen.levels()).isEqualTo(new AreaLevels(Importance.NORMAL, Importance.HIGH, Importance.LOW));
         assertThat(frozen.preferred().high()).containsExactly("Kafka 운영");
         assertThat(frozen.talents().high()).containsExactly("협업");
         expect(hr.put(base, content), 409);
         JsonNode careers = json(expect(anonymous().get("/api/public/postings/" + draft.path("postingId").asString()),
                 200));
-        assertThat(careers.toString()).doesNotContain("evaluation", "companyAreas", "\"high\"");
+        assertThat(careers.toString()).doesNotContain("evaluation", "companyLevels", "\"high\"");
+    }
+
+    @Test
+    @DisplayName("이 공고만 따로 정한 비중은 회사 설정이 달라도 그대로 고정된다")
+    void publishFreezesOwnLevels() throws Exception {
+        TestApi hr = newHr();
+        UUID id = UUID.fromString(json(expect(hr.post("/api/recruitments", null), 201)).path("recruitmentId")
+                .asString());
+        String base = "/api/recruitments/" + id + "/posting";
+        Map<String, Object> content = weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"));
+        content.put("evaluation", Map.of("levels", levels("LOW", "HIGH", "HIGH")));
+        expect(hr.put(base, content), 200);
+        publish(hr, base);
+
+        assertThat(postings.evaluation(hr.companyId(), id).orElseThrow().levels())
+                .isEqualTo(new AreaLevels(Importance.LOW, Importance.HIGH, Importance.HIGH));
+    }
+
+    @Test
+    @DisplayName("퍼센트로 게시한 예전 공고는 고정한 퍼센트를 그대로 읽는다")
+    void publishedPercentsStayAsTheyWere() throws Exception {
+        TestApi hr = newHr();
+        UUID id = UUID.fromString(json(expect(hr.post("/api/recruitments", null), 201)).path("recruitmentId")
+                .asString());
+        String base = "/api/recruitments/" + id + "/posting";
+        expect(hr.put(base, weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"))), 200);
+        publish(hr, base);
+        TestFixtures.publishedWithPercents(jdbc, id, 45, 35, 20);
+
+        JsonNode evaluation = json(expect(hr.get(base), 200)).path("evaluation");
+        assertThat(evaluation.path("levels").isNull()).isTrue();
+        assertThat(List.of(evaluation.path("areas").path("qualification").asInt(),
+                evaluation.path("areas").path("preference").asInt(), evaluation.path("areas").path("talent").asInt()))
+                .containsExactly(45, 35, 20);
+        assertThat(postings.evaluation(hr.companyId(), id).orElseThrow().weights())
+                .isEqualTo(new AreaWeights(45, 35, 20));
     }
 
     @Test
@@ -478,7 +520,7 @@ class PostingTests extends IntegrationTest {
         Map<String, Object> content = weighted(List.of("Java 3년 이상"), List.of("Kafka 운영"));
         expect(hr.put(base, content), 200);
         String before = postings.screeningRubric(hr.companyId(), id).criteriaVersion();
-        content.put("evaluation", Map.of("areas", areas(10, 80, 10), "qualifications",
+        content.put("evaluation", Map.of("levels", levels("LOW", "HIGH", "LOW"), "qualifications",
                 marks(List.of("Java 3년 이상"), List.of()), "preferred", marks(List.of(), List.of("Kafka 운영"))));
         expect(hr.put(base, content), 200);
         assertThat(postings.screeningRubric(hr.companyId(), id).criteriaVersion()).isEqualTo(before);
@@ -495,7 +537,7 @@ class PostingTests extends IntegrationTest {
                 "preferred", preferred, "benefits", List.of()));
     }
 
-    private static Map<String, Object> areas(int qualification, int preference, int talent) {
+    private static Map<String, Object> levels(String qualification, String preference, String talent) {
         return Map.of("qualification", qualification, "preference", preference, "talent", talent);
     }
 
@@ -515,9 +557,9 @@ class PostingTests extends IntegrationTest {
         assertThat(marks.path("low")).extracting(JsonNode::asString).containsExactlyElementsOf(low);
     }
 
-    private static void assertAreas(JsonNode areas, int qualification, int preference, int talent) {
-        assertThat(List.of(areas.path("qualification").asInt(), areas.path("preference").asInt(),
-                areas.path("talent").asInt())).containsExactly(qualification, preference, talent);
+    private static void assertLevels(JsonNode levels, String qualification, String preference, String talent) {
+        assertThat(List.of(levels.path("qualification").asString(), levels.path("preference").asString(),
+                levels.path("talent").asString())).containsExactly(qualification, preference, talent);
     }
 
     @Test

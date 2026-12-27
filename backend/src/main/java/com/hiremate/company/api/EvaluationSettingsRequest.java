@@ -1,6 +1,6 @@
 package com.hiremate.company.api;
 
-import com.hiremate.company.AreaWeights;
+import com.hiremate.company.AreaLevels;
 import com.hiremate.company.Importance;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -9,8 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 영역 비중의 범위와 합계는 AreaWeights#checked가 검사한다. */
-public record EvaluationSettingsRequest(@NotNull AreaWeights areas,
+/** 영역 비중은 세 영역 모두 있어야 한다. */
+public record EvaluationSettingsRequest(@NotNull @Valid AreaLevels levels,
         @NotNull @Size(max = 100) List<@NotNull @Valid TalentImportanceItem> talents) {
 
     Map<String, Importance> importances() {

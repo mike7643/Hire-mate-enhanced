@@ -35,7 +35,7 @@ public final class WeightedFit {
      */
     public static WeightedFit of(PostingEvaluation evaluation, List<ScreeningRubric.Criterion> criteria,
             List<String> talents) {
-        AreaWeights areas = evaluation.areas();
+        AreaWeights areas = evaluation.weights();
         Map<String, Integer> talentWeights = new LinkedHashMap<>();
         ImportanceMarks talentMarks = evaluation.talents() == null ? ImportanceMarks.NONE : evaluation.talents();
         talents.forEach(title -> talentWeights.put(title, talentMarks.of(title).weight()));

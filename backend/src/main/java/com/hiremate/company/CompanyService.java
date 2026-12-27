@@ -118,7 +118,7 @@ public class CompanyService {
         Company company = company(companyId);
         CompanyEvaluation saved = company.evaluation();
         Set<String> written = company.getTalents().stream().map(Talent::title).collect(Collectors.toSet());
-        return new EvaluationSettings(saved.areas(), factors(companyId).stream().map(Talent::title).distinct()
+        return new EvaluationSettings(saved.levels(), factors(companyId).stream().map(Talent::title).distinct()
                 .map(title -> new EvaluationSettings.TalentImportance(title, saved.talents().of(title),
                         !written.contains(title)))
                 .toList());
@@ -129,14 +129,14 @@ public class CompanyService {
      * (회사 글을 고치면 AI가 다시 뽑을 때까지 그 요소가 잠깐 빠진다). 이미 게시한 공고에는 적용되지 않는다.
      */
     @Transactional
-    public EvaluationSettings updateEvaluationSettings(UUID companyId, AreaWeights areas,
+    public EvaluationSettings updateEvaluationSettings(UUID companyId, AreaLevels levels,
             Map<String, Importance> talents) {
         Company company = company(companyId);
         Set<String> known = factors(companyId).stream().map(Talent::title).collect(Collectors.toSet());
         Map<String, Importance> changed = talents.entrySet().stream().filter(entry -> known.contains(entry.getKey()))
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         ImportanceMarks before = company.evaluation().talents();
-        company.changeEvaluation(new CompanyEvaluation(areas.checked(), new ImportanceMarks(
+        company.changeEvaluation(new CompanyEvaluation(levels, new ImportanceMarks(
                 marked(before.high(), changed, Importance.HIGH), marked(before.low(), changed, Importance.LOW))));
         return evaluationSettings(companyId);
     }

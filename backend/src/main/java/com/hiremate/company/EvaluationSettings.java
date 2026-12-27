@@ -5,9 +5,10 @@ import java.util.List;
 /**
  * 회사의 서류 평가 기준. 새 공고의 영역 비중은 이 값으로 시작하고, 인재상 중요도는 게시할 때 공고에 고정한다.
  *
+ * @param levels 영역 비중
  * @param talents 지원자 순서에 쓰는 인재상 전부와 중요도 (CompanyService#factors 순서)
  */
-public record EvaluationSettings(AreaWeights areas, List<TalentImportance> talents) {
+public record EvaluationSettings(AreaLevels levels, List<TalentImportance> talents) {
 
     /**
      * 인재상 하나의 중요도.

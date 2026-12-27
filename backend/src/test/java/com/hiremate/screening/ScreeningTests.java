@@ -128,17 +128,18 @@ class ScreeningTests extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("게시할 때 고정한 비중과 중요도로 세운다: 필수 미충족은 맨 아래이고, 그 뒤 회사 설정을 바꿔도 순서는 그대로다")
+    @DisplayName("퍼센트로 게시한 예전 공고는 그 퍼센트로 세운다: 필수 미충족은 맨 아래이고, 그 뒤 회사 설정을 바꿔도 순서는 그대로다")
     void documentStageSortsByFrozenWeights() throws Exception {
         TestApi hr = newHr();
         expect(hr.put("/api/companies/me/profile", Map.of("intro", "", "culture", "",
                 "talents", List.of(Map.of("title", "협업", "description", "")), "benefits", List.of())), 200);
         Map<String, Object> evaluation = Map.of(
-                "areas", Map.of("qualification", 20, "preference", 50, "talent", 30),
                 "preferred", Map.of("high", TestFixtures.RUBRIC_PREFERRED.subList(0, 1),
                         "low", TestFixtures.RUBRIC_PREFERRED.subList(3, 5)));
         Stage stage = startDocumentStage(hr, TestFixtures.publishWithRubricLines(hr, null,
                 Map.of("evaluation", evaluation)), 5);
+        TestFixtures.publishedWithPercents(jdbc, UUID.fromString(json(expect(hr.get(stage.path()), 200))
+                .path("recruitmentId").asString()), 20, 50, 30);
         record(stage, Map.of(
                 // 자격요건 5개 모두: 20
                 1, met("Q-01", "Q-02", "Q-03", "Q-04", "Q-05"),
@@ -153,12 +154,14 @@ class ScreeningTests extends IntegrationTest {
         applications.recordTalents(UUID.fromString(idsByName(stage).get("지원자4")), List.of("협업"), List.of());
         List<String> expected = List.of("지원자4", "지원자2", "지원자1", "지원자3", "지원자5");
         assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
-        JsonNode weights = json(expect(hr.get(stage.path()), 200)).path("weights");
+        JsonNode overview = json(expect(hr.get(stage.path()), 200));
+        assertThat(overview.path("levels").isNull()).isTrue();
+        JsonNode weights = overview.path("weights");
         assertThat(List.of(weights.path("qualification").asInt(), weights.path("preference").asInt(),
                 weights.path("talent").asInt())).containsExactly(20, 50, 30);
 
         expect(hr.put("/api/companies/me/evaluation-settings", Map.of(
-                "areas", Map.of("qualification", 100, "preference", 0, "talent", 0),
+                "levels", Map.of("qualification", "HIGH", "preference", "LOW", "talent", "LOW"),
                 "talents", List.of(Map.of("title", "협업", "importance", "LOW")))), 200);
         assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
 
@@ -167,6 +170,39 @@ class ScreeningTests extends IntegrationTest {
                 "benefits", List.of())), 200);
         record(stage, Map.of(3, met("Q-01", "Q-02")));
         assertThat(filtered(stage, "")).containsExactly("지원자2", "지원자1", "지원자3", "지원자4", "지원자5");
+    }
+
+    @Test
+    @DisplayName("게시할 때 고정한 영역 단계로 세우고, 그 뒤 회사 설정을 바꿔도 순서는 그대로다")
+    void documentStageSortsByFrozenLevels() throws Exception {
+        TestApi hr = newHr();
+        expect(hr.put("/api/companies/me/profile", Map.of("intro", "", "culture", "",
+                "talents", List.of(Map.of("title", "협업", "description", "")), "benefits", List.of())), 200);
+        // 자격요건 낮음 1, 우대사항 높음 3, 인재상 보통 2
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithRubricLines(hr, null, Map.of("evaluation",
+                Map.of("levels", Map.of("qualification", "LOW", "preference", "HIGH", "talent", "NORMAL")))), 4);
+        record(stage, Map.of(
+                // 자격요건 5개 모두: 1
+                1, met("Q-01", "Q-02", "Q-03", "Q-04", "Q-05"),
+                // 자격요건 2 / 5와 우대사항 5개 모두: 0.4 + 3
+                2, met("Q-01", "Q-02", "P-01", "P-02", "P-03", "P-04", "P-05"),
+                // 자격요건 2 / 5와 인재상: 0.4 + 2
+                3, met("Q-01", "Q-02"),
+                // 자격요건 2 / 5와 우대사항 2 / 5: 0.4 + 1.2
+                4, met("Q-01", "Q-02", "P-01", "P-02")));
+        applications.recordTalents(UUID.fromString(idsByName(stage).get("지원자3")), List.of("협업"), List.of());
+        List<String> expected = List.of("지원자2", "지원자3", "지원자4", "지원자1");
+        assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
+        JsonNode overview = json(expect(hr.get(stage.path()), 200));
+        assertThat(overview.path("weights").isNull()).isTrue();
+        assertThat(List.of(overview.path("levels").path("qualification").asString(),
+                overview.path("levels").path("preference").asString(),
+                overview.path("levels").path("talent").asString())).containsExactly("LOW", "HIGH", "NORMAL");
+
+        expect(hr.put("/api/companies/me/evaluation-settings", Map.of(
+                "levels", Map.of("qualification", "HIGH", "preference", "LOW", "talent", "LOW"),
+                "talents", List.of(Map.of("title", "협업", "importance", "LOW")))), 200);
+        assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
     }
 
     @Test

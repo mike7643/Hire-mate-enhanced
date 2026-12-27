@@ -188,7 +188,7 @@ export function SelectionPanel({
           stageId={stageId}
           initialTab={reportWindow.tab}
           initialReportId={reportWindow.reportId}
-          weighted={Boolean(overview.weights)}
+          weighted={Boolean(overview.levels ?? overview.weights)}
           onClose={() => setReportWindow(null)}
         />
       )}

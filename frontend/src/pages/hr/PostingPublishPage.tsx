@@ -17,7 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCompanyProfile } from '@/features/company/api'
-import { weightsText } from '@/features/company/evaluation'
+import { areasText } from '@/features/company/evaluation'
 import { MailFrame } from '@/features/notice/MailFrame'
 import {
   usePosting,
@@ -372,7 +372,7 @@ function CriteriaSummary({
 
 /** 게시하면 고정되는 서류 평가 비중과 중요도 */
 function EvaluationSummary({ evaluation }: { evaluation: NonNullable<Posting['evaluation']> }) {
-  const { areas, companyAreas, qualifications, preferred } = evaluation
+  const { levels, companyLevels, areas, qualifications, preferred } = evaluation
   const groups = [
     { label: '높음', lines: [...qualifications.high, ...preferred.high] },
     { label: '낮음', lines: [...qualifications.low, ...preferred.low] },
@@ -380,7 +380,7 @@ function EvaluationSummary({ evaluation }: { evaluation: NonNullable<Posting['ev
   return (
     <div className="space-y-1.5 rounded-lg bg-muted p-3 text-sm">
       <p className="font-semibold">서류 평가 비중</p>
-      <p>{weightsText(areas ?? companyAreas)}</p>
+      <p>{areasText(areas ?? levels ?? companyLevels)}</p>
       {groups.map((group) => (
         <p key={group.label}>{`${group.label}: ${group.lines.join(', ')}`}</p>
       ))}

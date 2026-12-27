@@ -71,7 +71,7 @@ public class CompanySettingsController {
     @PutMapping("/evaluation-settings")
     public EvaluationSettings updateEvaluationSettings(AuthenticatedMember member,
             @Valid @RequestBody EvaluationSettingsRequest request) {
-        return companies.updateEvaluationSettings(member.companyId(), request.areas(), request.importances());
+        return companies.updateEvaluationSettings(member.companyId(), request.levels(), request.importances());
     }
 
     @GetMapping("/notice-templates")
