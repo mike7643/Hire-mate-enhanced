@@ -109,7 +109,8 @@ src/main/java/com/hiremate/
   점수로 내보내지 않고, 비중과 중요도를 `ScreeningRubric`, `CandidateRow`, 지원자용 공고(`PublicPostingView`)에 넣지 않는다.
 - 분석은 끝났지만 서류의 글자를 하나도 읽지 못한 지원자(못 읽음)는 `JobApplicationRepository.findUnreadable` 한 곳에서 정해
   `CandidateRow.unreadable`로 준다. 화면과 선 위, 아래 계산은 이 값만 쓰고 판정이 비었는지로 추측하지 않는다. 자격이 아니라
-  파일 문제이므로 선 위 맨 뒤에 두고 빨간 카드로 알린다. AI Chat, 리포트와 지원자용 API에는 이 칸을 넣지 않는다.
+  파일 문제이므로 선 위 맨 뒤에 두고 빨간 테두리로만 알린다. 이유와 [다시 읽기]는 지원자
+  카드를 열면 보인다. AI Chat, 리포트와 지원자용 API에는 이 칸을 넣지 않는다.
   담당자가 [다시 읽기]를 누르면(`POST .../applications/{applicationId}/reading`, `apply.DocumentRereadService`) 글자가 없는
   서류의 원본만 워커 작업 `application/transcribe`로 읽고, 접수한 PDF 글처럼 블라인드 가리기와 정제를 거쳐 다시 분석한다.
   다시 읽지 못했거나 작업이 실패하면 못 읽음으로 돌아가 다시 누를 수 있다.

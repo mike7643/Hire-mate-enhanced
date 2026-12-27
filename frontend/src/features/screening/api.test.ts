@@ -24,10 +24,11 @@ describe('careerLabel', () => {
     ).toBe('경력 5년 · OO카드')
   })
 
-  it('서류의 글자를 읽지 못했으면 경력 확인 필요 대신 그 이유를 보여 준다', () => {
+  it('서류의 글자를 읽지 못했으면 이유를 보여 주고, 목록 카드의 경력 자리는 비운다', () => {
     const row = { careerYears: null, lastCompany: null, analysisStatus: 'DONE' as const }
     expect(careerLabel({ ...row, unreadable: true })).toBe('서류를 읽지 못함')
-    expect(careerYearsLabel({ ...row, unreadable: true })).toBe('서류를 읽지 못함')
+    expect(careerYearsLabel({ ...row, unreadable: true })).toBe('')
     expect(careerYearsLabel({ ...row, unreadable: false })).toBe('경력 확인 필요')
+    expect(careerYearsLabel({ ...row, analysisStatus: 'FAILED', unreadable: false })).toBe('')
   })
 })
