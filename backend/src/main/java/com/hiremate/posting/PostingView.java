@@ -1,5 +1,6 @@
 package com.hiremate.posting;
 
+import com.hiremate.company.AreaLevels;
 import com.hiremate.company.AreaWeights;
 import com.hiremate.company.ImportanceMarks;
 import com.hiremate.recruit.RecruitmentStatus;
@@ -27,10 +28,11 @@ public record PostingView(UUID postingId, UUID recruitmentId, String companyName
     /**
      * 서류 평가 비중과 중요도. 중요도가 생기기 전에 게시한 공고면 evaluation 자체가 null이다.
      *
-     * @param areas 이 공고의 영역 비중. null이면 회사 설정(companyAreas)을 따르는 작성 중 공고다
+     * @param levels 이 공고의 영역 비중. null이면 회사 설정(companyLevels)을 따르는 작성 중 공고이거나, 퍼센트로 게시한 예전 공고다
+     * @param areas 세 단계가 생기기 전에 게시한 공고가 고정한 퍼센트. 그 밖의 공고는 null이다
      */
-    public record EvaluationView(@Schema(nullable = true) AreaWeights areas, AreaWeights companyAreas,
-            ImportanceMarks qualifications, ImportanceMarks preferred) {
+    public record EvaluationView(@Schema(nullable = true) AreaLevels levels, AreaLevels companyLevels,
+            ImportanceMarks qualifications, ImportanceMarks preferred, @Schema(nullable = true) AreaWeights areas) {
     }
 
     /** status는 전형 진행 상태다. 수정안의 단계는 아직 전형이 없어 null이다. */

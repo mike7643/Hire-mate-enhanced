@@ -11,7 +11,7 @@ import {
   useStageInterviewProgress,
   type SessionProgress,
 } from '@/features/interview/live'
-import { weightsText } from '@/features/company/evaluation'
+import { areasText } from '@/features/company/evaluation'
 import { useStageSchedules } from '@/features/interview/api'
 import { INTERVIEW_STATUS_LABELS, INTERVIEW_STATUS_STYLES } from '@/features/interview/sessions'
 import { interviewSlots, slotStatus, type InterviewSlot } from '@/features/interview/slots'
@@ -63,6 +63,8 @@ export function CandidateList({
   const { openId, open } = useStageUi()
   const sentinel = useRef<HTMLDivElement>(null)
   const documentStage = overview.type === 'DOCUMENT'
+  // 공고에 고정한 비중. 세 단계가 생기기 전에 게시한 공고는 퍼센트다
+  const areas = overview.levels ?? overview.weights
   // 면접 전형은 지원자마다 면접관 의견을 배지로 보인다 (결정은 HR이 결정 바에서 한다)
   const interviewStage = overview.type === 'INTERVIEW'
   const opinions = useStageOpinions(stageId, interviewStage)
@@ -181,9 +183,9 @@ export function CandidateList({
           onApply={setFilter}
         />
       </div>
-      {overview.weights && (
+      {areas && (
         <p className="px-4 pb-2 text-xs break-keep text-muted-foreground">
-          {weightsText(overview.weights)} 비중으로 정렬
+          {areasText(areas)} 비중으로 정렬
         </p>
       )}
       <div className="px-4 pb-3">

@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { weightProblem, type Importance } from '@/features/company/evaluation'
+import type { Importance } from '@/features/company/evaluation'
 import { AiRequestPanel, type AiMessage } from '@/features/posting/AiRequestPanel'
 import { ApplicationFormEditor } from '@/features/posting/ApplicationFormEditor'
 import { DEFAULT_APPLICATION_FORM, formWithDocuments } from '@/features/posting/applicationForm'
@@ -260,11 +260,6 @@ export function PostingEditor({
       toast.error(stageProblem)
       return false
     }
-    const problem = evaluationDirty && evaluation.custom ? weightProblem(evaluation.areas) : null
-    if (problem) {
-      toast.error(`서류 평가 비중을 확인해 주세요. ${problem}`)
-      return false
-    }
     try {
       // 본문을 저장하면 편집 화면을 새로 열어, 전형 절차를 먼저 저장한다
       if (stagesDirty) {
@@ -283,7 +278,7 @@ export function PostingEditor({
           // 우대 사항의 높음은 면접 질문을 정리할 때 참고하는 표시로도 저장한다
           required: { qualifications: required, preferred: evaluation.preferred.high },
           evaluation: {
-            areas: evaluation.custom ? evaluation.areas : null,
+            levels: evaluation.custom ? evaluation.levels : null,
             qualifications: evaluation.qualifications,
             preferred: evaluation.preferred,
           },
@@ -685,14 +680,15 @@ export function PostingEditor({
               <Fragment key={list.key}>
                 {list.key === 'qualifications' && posting.evaluation && (
                   <EvaluationWeightsBox
-                    areas={evaluation.custom ? evaluation.areas : null}
-                    companyAreas={posting.evaluation.companyAreas}
+                    levels={evaluation.custom ? evaluation.levels : null}
+                    companyLevels={posting.evaluation.companyLevels}
+                    percents={posting.evaluation.areas}
                     published={!isDraft}
-                    onChange={(areas) =>
+                    onChange={(levels) =>
                       setEvaluation((current) => ({
                         ...current,
-                        custom: areas !== null,
-                        areas: areas ?? toEvaluationDraft(null).areas,
+                        custom: levels !== null,
+                        levels: levels ?? toEvaluationDraft(null).levels,
                       }))
                     }
                   />

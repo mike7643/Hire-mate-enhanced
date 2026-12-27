@@ -6,7 +6,9 @@ import static com.hiremate.apply.CriterionMark.PARTIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.hiremate.apply.CriterionMark;
+import com.hiremate.company.AreaLevels;
 import com.hiremate.company.AreaWeights;
+import com.hiremate.company.Importance;
 import com.hiremate.company.ImportanceMarks;
 import com.hiremate.posting.PostingEvaluation;
 import com.hiremate.posting.ScreeningRubric;
@@ -72,12 +74,28 @@ class WeightedFitTests {
                 .isEqualTo(fit.value(Map.of("Q-02", MET, "Q-03", MET), List.of("바")));
     }
 
+    @Test
+    @DisplayName("영역 단계는 높음 3, 보통 2, 낮음 1의 비로 센다")
+    void weighsAreasByLevel() {
+        List<ScreeningRubric.Criterion> criteria = new ArrayList<>();
+        add(criteria, ScreeningRubric.Category.QUALIFICATION, "Q", List.of("Java", "SQL"));
+        add(criteria, ScreeningRubric.Category.PREFERENCE, "P", List.of("Kafka 운영"));
+        WeightedFit fit = WeightedFit.of(new PostingEvaluation(
+                new AreaLevels(Importance.HIGH, Importance.LOW, Importance.NORMAL), ImportanceMarks.NONE,
+                ImportanceMarks.NONE, ImportanceMarks.NONE, null), criteria, List.of("협업"));
+
+        long low = fit.value(Map.of("P-01", MET), List.of());
+        assertThat(low).isPositive();
+        assertThat(fit.value(Map.of("Q-01", MET, "Q-02", MET), List.of())).isEqualTo(3 * low);
+        assertThat(fit.value(Map.of(), List.of("협업"))).isEqualTo(2 * low);
+    }
+
     private static WeightedFit fit(AreaWeights areas, List<String> qualifications, List<String> preferred,
             List<String> talents, ImportanceMarks preferredMarks, ImportanceMarks talentMarks) {
         List<ScreeningRubric.Criterion> criteria = new ArrayList<>();
         add(criteria, ScreeningRubric.Category.QUALIFICATION, "Q", qualifications);
         add(criteria, ScreeningRubric.Category.PREFERENCE, "P", preferred);
-        return WeightedFit.of(new PostingEvaluation(areas, ImportanceMarks.NONE, preferredMarks, talentMarks),
+        return WeightedFit.of(new PostingEvaluation(null, ImportanceMarks.NONE, preferredMarks, talentMarks, areas),
                 criteria, talents);
     }
 

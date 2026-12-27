@@ -49,8 +49,9 @@ const posting: Posting = {
   applicationForm: DEFAULT_APPLICATION_FORM,
   criteriaConfirmed: true,
   evaluation: {
+    levels: null,
     areas: null,
-    companyAreas: { qualification: 50, preference: 20, talent: 30 },
+    companyLevels: { qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' },
     qualifications: { high: [], low: [] },
     preferred: { high: [], low: [] },
   },
@@ -116,8 +117,6 @@ function renderEditor(base: Posting = posting, applied: Posting = base) {
 }
 
 const save = () => fireEvent.click(screen.getByRole('button', { name: '임시 저장' }))
-const setWeight = (name: string, value: string) =>
-  fireEvent.change(screen.getByRole('spinbutton', { name }), { target: { value } })
 
 describe('공고 줄 중요도', () => {
   it('우대 사항에는 필수가 없고, 높음은 면접 질문이 참고하는 표시로도 저장한다', async () => {
@@ -136,7 +135,7 @@ describe('공고 줄 중요도', () => {
       requiredQualifications: [],
       requiredPreferred: ['Kafka 운영'],
       evaluation: {
-        areas: null,
+        levels: null,
         qualifications: { high: ['대용량 처리'], low: [] },
         preferred: { high: ['Kafka 운영'], low: ['오픈소스 기여'] },
       },
@@ -213,69 +212,67 @@ describe('공고 줄 중요도', () => {
 describe('공고의 서류 평가 비중', () => {
   it('회사 설정을 따르다가 이 공고만 바꾸고, 다시 회사 설정으로 되돌린다', async () => {
     const puts = renderEditor()
-    expect(screen.getByText('자격요건 50%, 우대사항 20%, 인재상 30%')).toBeInTheDocument()
+    expect(screen.getByText('자격요건 높음, 우대사항 낮음, 인재상 보통')).toBeInTheDocument()
     expect(screen.getByText('회사 설정을 따라요')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '이 공고만 바꾸기' }))
-    setWeight('우대사항 비중', '40')
-    setWeight('인재상 비중', '10')
+    chooseImportance('우대사항 비중', '높음')
+    chooseImportance('인재상 비중', '낮음')
     save()
     await waitFor(() => expect(puts).toHaveLength(1))
     expect(puts[0]).toMatchObject({
-      evaluation: { areas: { qualification: 50, preference: 40, talent: 10 } },
+      evaluation: { levels: { qualification: 'HIGH', preference: 'HIGH', talent: 'LOW' } },
     })
 
     fireEvent.click(screen.getByRole('button', { name: '회사 설정으로 되돌리기' }))
     expect(screen.getByText('회사 설정을 따라요')).toBeInTheDocument()
     save()
     await waitFor(() => expect(puts).toHaveLength(2))
-    expect(puts[1]).toMatchObject({ evaluation: { areas: null } })
-  })
-
-  it('합계가 100%가 아니면 저장하지 않고 이유를 알린다', async () => {
-    const puts = renderEditor()
-    fireEvent.click(screen.getByRole('button', { name: '이 공고만 바꾸기' }))
-    setWeight('인재상 비중', '10')
-    const error = vi.spyOn(toast, 'error')
-    save()
-    fireEvent.click(screen.getByRole('button', { name: /다음/ }))
-    await waitFor(() => expect(error).toHaveBeenCalledTimes(2))
-    expect(error).toHaveBeenLastCalledWith(
-      '서류 평가 비중을 확인해 주세요. 20%가 남았어요. 합계를 100%로 맞춰 주세요.',
-    )
-    expect(puts).toHaveLength(0)
+    expect(puts[1]).toMatchObject({ evaluation: { levels: null } })
   })
 
   it('저장하지 않은 비중과 중요도는 화면을 다시 열어도 복구한다', () => {
     renderEditor()
     fireEvent.click(screen.getByRole('button', { name: '이 공고만 바꾸기' }))
-    setWeight('인재상 비중', '10')
+    chooseImportance('인재상 비중', '높음')
     chooseImportance('우대 사항 1번 중요도', '높음')
     cleanup()
 
     renderEditor()
-    expect(screen.getByRole('spinbutton', { name: '인재상 비중' })).toHaveValue(10)
+    expect(screen.getByRole('combobox', { name: '인재상 비중' })).toHaveTextContent('높음')
     expect(screen.getByRole('combobox', { name: '우대 사항 1번 중요도' })).toHaveTextContent('높음')
     expect(screen.getByText(/저장하지 않은 편집을 복구했어요/)).toBeInTheDocument()
   })
 
   it('게시한 공고는 고정한 값을 보여 주기만 하고, 비중이 없던 예전 공고에는 보이지 않는다', () => {
-    const areas = { qualification: 40, preference: 30, talent: 30 }
     const evaluation = {
       ...posting.evaluation!,
-      areas,
+      levels: { qualification: 'NORMAL', preference: 'HIGH', talent: 'LOW' } as const,
       preferred: { high: ['Kafka 운영'], low: [] },
     }
     const published: Posting = { ...posting, status: 'PUBLISHED', evaluation }
     renderEditor(published)
-    expect(screen.getByText('자격요건 40%, 우대사항 30%, 인재상 30%')).toBeInTheDocument()
+    expect(screen.getByText('자격요건 보통, 우대사항 높음, 인재상 낮음')).toBeInTheDocument()
     expect(screen.getByText('게시할 때 고정했어요')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '이 공고만 바꾸기' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('우대 사항 1번 중요도')).toHaveTextContent('높음')
-    expect(screen.queryByRole('combobox', { name: /중요도/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /중요도|비중/ })).not.toBeInTheDocument()
     cleanup()
 
     renderEditor({ ...published, evaluation: null })
     expect(screen.queryByText('서류 평가 비중')).not.toBeInTheDocument()
+  })
+
+  it('퍼센트로 게시한 예전 공고는 회사 설정이 아니라 고정한 퍼센트를 보여 준다', () => {
+    renderEditor({
+      ...posting,
+      status: 'PUBLISHED',
+      evaluation: {
+        ...posting.evaluation!,
+        areas: { qualification: 40, preference: 30, talent: 30 },
+      },
+    })
+    expect(screen.getByText('자격요건 40%, 우대사항 30%, 인재상 30%')).toBeInTheDocument()
+    expect(screen.getByText('게시할 때 고정했어요')).toBeInTheDocument()
   })
 })

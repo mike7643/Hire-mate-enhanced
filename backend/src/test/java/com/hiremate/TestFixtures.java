@@ -16,6 +16,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 /** 여러 모듈의 테스트가 같이 쓰는 준비 단계. 공고를 게시하고 지원서 양식을 만든다. */
@@ -92,6 +93,15 @@ public final class TestFixtures {
                 "preferred", RUBRIC_PREFERRED, "requiredQualifications", RUBRIC_QUALIFICATIONS.subList(0, 2)));
         lines.putAll(extra);
         return publish(hr, false, stagePlan, false, lines);
+    }
+
+    /** 게시한 공고의 영역 비중을 단계가 생기기 전에 저장한 모양(퍼센트)으로 바꾼다. */
+    public static void publishedWithPercents(JdbcTemplate jdbc, UUID recruitmentId, int qualification,
+            int preference, int talent) {
+        jdbc.update("update job_postings set evaluation_weights = (evaluation_weights - 'levels') || cast(? as jsonb) "
+                + "where recruitment_id = ?",
+                "{\"areas\": {\"qualification\": %d, \"preference\": %d, \"talent\": %d}}"
+                        .formatted(qualification, preference, talent), recruitmentId);
     }
 
     /** 지원서 구성을 정한 공고. 구성 모양은 PUT 공고의 applicationForm이다 (applicationForm, section, question). */

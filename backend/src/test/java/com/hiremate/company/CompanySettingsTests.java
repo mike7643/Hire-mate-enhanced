@@ -92,13 +92,13 @@ class CompanySettingsTests extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("평가 기준은 50, 20, 30과 보통에서 시작하고, 회사 글에서 뽑은 인재상까지 중요도를 정한다")
+    @DisplayName("영역 비중은 높음, 낮음, 보통에서, 중요도는 보통에서 시작하고, 회사 글에서 뽑은 인재상까지 중요도를 정한다")
     void savesEvaluationSettings() throws Exception {
         TestApi hr = newHr();
         profile(hr, "", "협업");
         assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of(new Talent("끈기", "")))).isTrue();
         JsonNode first = json(expect(hr.get(EVALUATION), 200));
-        assertAreas(first, 50, 20, 30);
+        assertLevels(first, "HIGH", "LOW", "NORMAL");
         assertThat(first.path("talents")).extracting(talent -> talent.path("title").asString())
                 .containsExactly("협업", "끈기");
         assertThat(first.path("talents")).extracting(talent -> talent.path("importance").asString())
@@ -106,29 +106,37 @@ class CompanySettingsTests extends IntegrationTest {
         assertThat(first.path("talents")).extracting(talent -> talent.path("fromCompanyText").asBoolean())
                 .containsExactly(false, true);
 
-        expect(hr.put(EVALUATION, evaluation(40, 20, 40, Map.of("협업", "HIGH", "끈기", "LOW", "없는 인재상", "HIGH"))), 200);
+        expect(hr.put(EVALUATION, evaluation("NORMAL", "LOW", "HIGH",
+                Map.of("협업", "HIGH", "끈기", "LOW", "없는 인재상", "HIGH"))), 200);
 
         JsonNode saved = json(expect(hr.get(EVALUATION), 200));
-        assertAreas(saved, 40, 20, 40);
+        assertLevels(saved, "NORMAL", "LOW", "HIGH");
         assertThat(saved.path("talents")).extracting(talent -> talent.path("importance").asString())
                 .containsExactly("HIGH", "LOW");
         // 지금 없는 인재상의 중요도는 저장하지 않아, 나중에 같은 이름이 생겨도 보통이다
         profile(hr, "", "협업", "없는 인재상");
         assertThat(json(expect(hr.get(EVALUATION), 200)).path("talents").get(1).path("importance").asString())
                 .isEqualTo("NORMAL");
-        assertAreas(json(expect(newHr().get(EVALUATION), 200)), 50, 20, 30);
+        assertLevels(json(expect(newHr().get(EVALUATION), 200)), "HIGH", "LOW", "NORMAL");
     }
 
     @Test
-    @DisplayName("영역 비중은 0에서 100 사이의 5 단위이고 합계가 100이어야 한다")
-    void rejectsInvalidAreaWeights() throws Exception {
+    @DisplayName("영역 비중은 세 영역 모두 높음, 보통, 낮음 중 하나여야 하고, 모두 같은 단계여도 된다")
+    void rejectsInvalidAreaLevels() throws Exception {
         TestApi hr = newHr();
-        for (List<Integer> areas : List.of(List.of(50, 20, 20), List.of(47, 23, 30), List.of(120, -20, 0))) {
-            assertThat(json(expect(hr.put(EVALUATION, evaluation(areas.get(0), areas.get(1), areas.get(2), Map.of())),
-                    400)).path("code").asString()).isEqualTo("INVALID_WEIGHTS");
+        List<Map<String, Object>> invalid = List.of(
+                Map.of("talents", List.of()),
+                Map.of("levels", Map.of("qualification", "HIGH", "preference", "LOW"), "talents", List.of()),
+                evaluation("HIGH", "LOW", "NONE", Map.of()),
+                // 예전 화면이 보내는 퍼센트
+                Map.of("areas", Map.of("qualification", 50, "preference", 20, "talent", 30), "talents", List.of()),
+                Map.of("levels", Map.of("qualification", 50, "preference", 20, "talent", 30), "talents", List.of()));
+        for (Map<String, Object> body : invalid) {
+            assertThat(json(expect(hr.put(EVALUATION, body), 400)).path("code").asString()).isEqualTo("INVALID_INPUT");
         }
-        assertAreas(json(expect(hr.get(EVALUATION), 200)), 50, 20, 30);
-        expect(hr.put(EVALUATION, evaluation(100, 0, 0, Map.of())), 200);
+        assertLevels(json(expect(hr.get(EVALUATION), 200)), "HIGH", "LOW", "NORMAL");
+        assertLevels(json(expect(hr.put(EVALUATION, evaluation("LOW", "LOW", "LOW", Map.of())), 200)),
+                "LOW", "LOW", "LOW");
     }
 
     @Test
@@ -136,14 +144,14 @@ class CompanySettingsTests extends IntegrationTest {
     void keepsMarksOfTalentsMissingForNow() throws Exception {
         TestApi hr = newHr();
         assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of(new Talent("끈기", "")))).isTrue();
-        expect(hr.put(EVALUATION, evaluation(50, 20, 30, Map.of("끈기", "HIGH"))), 200);
+        expect(hr.put(EVALUATION, evaluation("HIGH", "LOW", "NORMAL", Map.of("끈기", "HIGH"))), 200);
         assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of())).isTrue();
-        expect(hr.put(EVALUATION, evaluation(60, 20, 20, Map.of())), 200);
+        expect(hr.put(EVALUATION, evaluation("HIGH", "LOW", "LOW", Map.of())), 200);
 
         assertThat(companies.recordCultureFactors(hr.companyId(), "", List.of(new Talent("끈기", "")))).isTrue();
 
         JsonNode settings = json(expect(hr.get(EVALUATION), 200));
-        assertAreas(settings, 60, 20, 20);
+        assertLevels(settings, "HIGH", "LOW", "LOW");
         assertThat(settings.path("talents").get(0).path("importance").asString()).isEqualTo("HIGH");
     }
 
@@ -153,17 +161,17 @@ class CompanySettingsTests extends IntegrationTest {
                 "benefits", List.of())), 200);
     }
 
-    private static Map<String, Object> evaluation(int qualification, int preference, int talent,
+    private static Map<String, Object> evaluation(String qualification, String preference, String talent,
             Map<String, String> talents) {
-        return Map.of("areas", Map.of("qualification", qualification, "preference", preference, "talent", talent),
+        return Map.of("levels", Map.of("qualification", qualification, "preference", preference, "talent", talent),
                 "talents", talents.entrySet().stream()
                         .map(entry -> Map.of("title", entry.getKey(), "importance", entry.getValue())).toList());
     }
 
-    private static void assertAreas(JsonNode settings, int qualification, int preference, int talent) {
-        JsonNode areas = settings.path("areas");
-        assertThat(List.of(areas.path("qualification").asInt(), areas.path("preference").asInt(),
-                areas.path("talent").asInt())).containsExactly(qualification, preference, talent);
+    private static void assertLevels(JsonNode settings, String qualification, String preference, String talent) {
+        JsonNode levels = settings.path("levels");
+        assertThat(List.of(levels.path("qualification").asString(), levels.path("preference").asString(),
+                levels.path("talent").asString())).containsExactly(qualification, preference, talent);
     }
 
     @Test

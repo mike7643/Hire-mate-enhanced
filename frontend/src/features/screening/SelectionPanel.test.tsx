@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -23,10 +23,14 @@ vi.mock('@/features/report/api', () => ({
   useRequestCompareReport: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/features/report/AgentReportModal', () => ({ AgentReportModal: () => null }))
-vi.mock('@/features/report/ReportWindow', () => ({ ReportWindow: () => null }))
+vi.mock('@/features/report/ReportWindow', () => ({
+  ReportWindow: ({ weighted }: { weighted: boolean }) => (
+    <p>{weighted ? '비중 순서' : '개수 순서'}</p>
+  ),
+}))
 
-function panel(type: StageOverview['type']) {
-  const overview = { stageId: 's1', type } as StageOverview
+function panel(type: StageOverview['type'], areas: Partial<StageOverview> = {}) {
+  const overview = { stageId: 's1', type, ...areas } as StageOverview
   return render(
     <TooltipProvider>
       <SelectionPanel overview={overview} tab={{ id: 't1' } as StageTab} editable />
@@ -43,5 +47,20 @@ describe('SelectionPanel 리포트 생성', () => {
   it.each(['ASSESSMENT', 'INTERVIEW'] as const)('%s 전형에서는 리포트 생성 버튼이 없다', (type) => {
     panel(type)
     expect(screen.queryByRole('button', { name: '리포트 생성' })).not.toBeInTheDocument()
+  })
+  it('비중으로 세운 공고인지 리포트에 알린다: 세 단계와 예전 퍼센트는 비중 순서, 둘 다 없으면 개수 순서다', () => {
+    const report = (areas: Partial<StageOverview>, text: string) => {
+      panel('DOCUMENT', areas)
+      fireEvent.click(screen.getByRole('button', { name: '리포트 생성' }))
+      expect(screen.getByText(text)).toBeInTheDocument()
+      cleanup()
+    }
+    const levels = { qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' } as const
+    report({ levels, weights: null }, '비중 순서')
+    report(
+      { levels: null, weights: { qualification: 50, preference: 20, talent: 30 } },
+      '비중 순서',
+    )
+    report({ levels: null, weights: null }, '개수 순서')
   })
 })

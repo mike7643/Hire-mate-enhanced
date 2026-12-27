@@ -1,6 +1,6 @@
 package com.hiremate.posting.api;
 
-import com.hiremate.company.AreaWeights;
+import com.hiremate.company.AreaLevels;
 import com.hiremate.company.ImportanceMarks;
 import com.hiremate.posting.ApplicationFormSpec;
 import com.hiremate.posting.PostingContent;
@@ -50,11 +50,11 @@ public record PostingContentRequest(
         @Valid EvaluationRequest evaluation) {
 
     /**
-     * 서류 평가 비중과 중요도. areas를 빼면 회사 설정을 따르고, 중요도를 빼면 모든 줄이 보통이다.
-     * 비중의 범위와 합계는 AreaWeights#checked가 검사한다.
+     * 서류 평가 비중과 중요도. levels를 빼면 회사 설정을 따르고, 중요도를 빼면 모든 줄이 보통이다.
      */
     public record EvaluationRequest(
-            @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED) AreaWeights areas,
+            @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+            @Valid AreaLevels levels,
             @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
             @Valid MarksRequest qualifications,
             @Schema(nullable = true, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
@@ -87,9 +87,9 @@ public record PostingContentRequest(
 
     /** 빼고 보내면 null이라 저장된 값을 그대로 둔다. */
     PostingEvaluation evaluationWeights() {
-        return evaluation == null ? null : new PostingEvaluation(evaluation.areas(),
+        return evaluation == null ? null : new PostingEvaluation(evaluation.levels(),
                 evaluation.qualifications() == null ? null : evaluation.qualifications().toMarks(),
-                evaluation.preferred() == null ? null : evaluation.preferred().toMarks(), null);
+                evaluation.preferred() == null ? null : evaluation.preferred().toMarks(), null, null);
     }
 
     PostingContent toContent() {

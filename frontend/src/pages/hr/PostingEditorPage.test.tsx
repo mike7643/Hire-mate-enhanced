@@ -66,8 +66,9 @@ const posting: Posting = {
   applicationForm: null,
   criteriaConfirmed: true,
   evaluation: {
+    levels: null,
     areas: null,
-    companyAreas: { qualification: 50, preference: 20, talent: 30 },
+    companyLevels: { qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' },
     qualifications: { high: [], low: [] },
     preferred: { high: [], low: [] },
   },

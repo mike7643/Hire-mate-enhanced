@@ -2553,13 +2553,13 @@ export interface components {
             files: "NONE" | "OPTIONAL" | "REQUIRED";
             questions: components["schemas"]["CompanyQuestion"][];
         };
-        AreaWeights: {
-            /** Format: int32 */
-            qualification: number;
-            /** Format: int32 */
-            preference: number;
-            /** Format: int32 */
-            talent: number;
+        AreaLevels: {
+            /** @enum {string} */
+            qualification: "LOW" | "NORMAL" | "HIGH";
+            /** @enum {string} */
+            preference: "LOW" | "NORMAL" | "HIGH";
+            /** @enum {string} */
+            talent: "LOW" | "NORMAL" | "HIGH";
         };
         CompanyQuestion: {
             id: string;
@@ -2568,7 +2568,7 @@ export interface components {
             maxLength: number;
         };
         EvaluationRequest: {
-            areas: components["schemas"]["AreaWeights"] | null;
+            levels: components["schemas"]["AreaLevels"] | null;
             qualifications: components["schemas"]["MarksRequest"] | null;
             preferred: components["schemas"]["MarksRequest"] | null;
         };
@@ -2614,11 +2614,20 @@ export interface components {
             qualifications: string[];
             preferred: string[];
         };
+        AreaWeights: {
+            /** Format: int32 */
+            qualification: number;
+            /** Format: int32 */
+            preference: number;
+            /** Format: int32 */
+            talent: number;
+        };
         EvaluationView: {
-            areas: components["schemas"]["AreaWeights"] | null;
-            companyAreas: components["schemas"]["AreaWeights"];
+            levels: components["schemas"]["AreaLevels"] | null;
+            companyLevels: components["schemas"]["AreaLevels"];
             qualifications: components["schemas"]["ImportanceMarks"];
             preferred: components["schemas"]["ImportanceMarks"];
+            areas: components["schemas"]["AreaWeights"] | null;
         };
         ImportanceMarks: {
             high: string[];
@@ -2956,7 +2965,7 @@ export interface components {
             hasBanner: boolean;
         };
         EvaluationSettingsRequest: {
-            areas: components["schemas"]["AreaWeights"];
+            levels: components["schemas"]["AreaLevels"];
             talents: components["schemas"]["TalentImportanceItem"][];
         };
         TalentImportanceItem: {
@@ -2965,7 +2974,7 @@ export interface components {
             importance: "LOW" | "NORMAL" | "HIGH";
         };
         EvaluationSettings: {
-            areas: components["schemas"]["AreaWeights"];
+            levels: components["schemas"]["AreaLevels"];
             talents: components["schemas"]["TalentImportance"][];
         };
         TalentImportance: {
@@ -3685,6 +3694,7 @@ export interface components {
             confirmedByName: string | null;
             /** Format: int64 */
             undecidedAtConfirm: number;
+            levels: components["schemas"]["AreaLevels"] | null;
             weights: components["schemas"]["AreaWeights"] | null;
         };
         StageStep: {
@@ -3771,11 +3781,12 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            /** @enum {string} */
-            nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
+            number: boolean;
             valueNode: boolean;
             container: boolean;
             missingNode: boolean;
+            /** @enum {string} */
+            nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
             pojo: boolean;
@@ -3790,7 +3801,6 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
-            number: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -4361,9 +4371,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            headerName: string;
             parameterName: string;
             token: string;
+            headerName: string;
         };
         CsrfResponse: {
             token: string;

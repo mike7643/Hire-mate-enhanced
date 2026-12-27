@@ -1,26 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { weightProblem, weightsText } from './evaluation'
+import { areasText } from './evaluation'
 
-const areas = (qualification: number, preference: number, talent: number) => ({
-  qualification,
-  preference,
-  talent,
-})
-
-describe('영역 비중', () => {
-  it('합계가 100이고 모두 5 단위면 문제가 없다', () => {
-    expect(weightProblem(areas(50, 20, 30))).toBeNull()
-    expect(weightProblem(areas(100, 0, 0))).toBeNull()
+describe('영역 비중을 한 줄로 쓰기', () => {
+  it('영역마다 높음, 보통, 낮음을 쓴다', () => {
+    expect(areasText({ qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' })).toBe(
+      '자격요건 높음, 우대사항 낮음, 인재상 보통',
+    )
   })
 
-  it('모자라거나 넘는 만큼 알리고, 합계가 맞아도 5 단위가 아니면 알린다', () => {
-    expect(weightProblem(areas(50, 20, 20))).toBe('10%가 남았어요. 합계를 100%로 맞춰 주세요.')
-    expect(weightProblem(areas(60, 20, 30))).toBe('10%가 넘었어요. 합계를 100%로 맞춰 주세요.')
-    expect(weightProblem(areas(47, 23, 30))).toBe('비중은 5% 단위로 정해 주세요.')
-  })
-
-  it('비중을 한 줄로 쓴다', () => {
-    expect(weightsText(areas(50, 20, 30))).toBe('자격요건 50%, 우대사항 20%, 인재상 30%')
+  it('퍼센트로 게시한 예전 공고는 고정한 퍼센트를 그대로 쓴다', () => {
+    expect(areasText({ qualification: 45, preference: 0, talent: 55 })).toBe(
+      '자격요건 45%, 우대사항 0%, 인재상 55%',
+    )
   })
 })

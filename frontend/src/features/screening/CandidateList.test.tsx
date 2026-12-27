@@ -100,7 +100,7 @@ vi.mock('@/features/screening/CandidateItem', () => ({
 
 function renderList(
   type: StageOverview['type'] = 'INTERVIEW',
-  weights: StageOverview['weights'] = null,
+  areas: Partial<Pick<StageOverview, 'levels' | 'weights'>> = {},
 ) {
   vi.stubGlobal(
     'IntersectionObserver',
@@ -111,7 +111,7 @@ function renderList(
   )
   return render(
     <CandidateList
-      overview={{ stageId: 's1', type, counts: { total: 4 }, weights } as StageOverview}
+      overview={{ stageId: 's1', type, counts: { total: 4 }, ...areas } as StageOverview}
       tabId={null}
       editable={false}
     />,
@@ -170,9 +170,17 @@ describe('면접 전형 지원자 목록', () => {
 
 describe('서류 전형의 정렬 기준', () => {
   it('공고에 고정한 비중을 한 줄로 보이고, 비중이 없는 공고에는 보이지 않는다', () => {
-    renderList('DOCUMENT', { qualification: 50, preference: 20, talent: 30 })
+    renderList('DOCUMENT', {
+      levels: { qualification: 'HIGH', preference: 'LOW', talent: 'NORMAL' },
+    })
     expect(
-      screen.getByText('자격요건 50%, 우대사항 20%, 인재상 30% 비중으로 정렬'),
+      screen.getByText('자격요건 높음, 우대사항 낮음, 인재상 보통 비중으로 정렬'),
+    ).toBeInTheDocument()
+    cleanup()
+    // 퍼센트로 게시한 예전 공고
+    renderList('DOCUMENT', { weights: { qualification: 45, preference: 35, talent: 20 } })
+    expect(
+      screen.getByText('자격요건 45%, 우대사항 35%, 인재상 20% 비중으로 정렬'),
     ).toBeInTheDocument()
     cleanup()
     renderList('DOCUMENT')
