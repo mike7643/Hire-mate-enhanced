@@ -43,8 +43,7 @@ const DECISION_LABELS: Record<Decision, string> = {
 
 // 왼쪽 전체 지원자. 한 줄에 카드 3장이다. 서류 전형은 공고의 필수 자격요건을 모두 통과한(부분 충족, 확인 필요 포함)
 // 지원자가 공고에 고정한 비중과 중요도 순(예전 공고는 충족 개수 순, 부분 충족은 절반, 확인 필요는 0)으로 먼저 서고,
-// 필수 자격요건을 못 채운 지원자는 회색으로 맨 아래에 모인다. 확인 필요인 필수 조건은 카드에 면접에서
-// 확인할 항목으로 붙인다. 점수는 보여 주지 않는다
+// 필수 자격요건을 못 채운 지원자는 회색으로 맨 아래에 모인다. 점수는 보여 주지 않는다
 export function CandidateList({
   overview,
   tabId,
@@ -66,9 +65,6 @@ export function CandidateList({
   const documentStage = overview.type === 'DOCUMENT'
   // 공고에 고정한 비중. 세 단계가 생기기 전에 게시한 공고는 퍼센트다
   const areas = overview.levels ?? overview.weights
-  // 면접에서 확인할 필수 조건을 ID 대신 표 보기의 짧은 이름으로 보인다 (거르기와 같은 자료)
-  const table = useCandidateTable(stageId, documentStage)
-  const labels = new Map((table.data?.features ?? []).map((feature) => [feature.id, feature.label]))
   // 면접 전형은 지원자마다 면접관 의견을 배지로 보인다 (결정은 HR이 결정 바에서 한다)
   const interviewStage = overview.type === 'INTERVIEW'
   const opinions = useStageOpinions(stageId, interviewStage)
@@ -154,7 +150,6 @@ export function CandidateList({
         scoreStage={overview.type === 'ASSESSMENT'}
         active={openId === row.applicationId}
         suspect={isSuspect(row)}
-        labels={labels}
         action={action(row)}
         note={
           interviewStage ? (

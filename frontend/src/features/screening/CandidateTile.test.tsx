@@ -27,7 +27,6 @@ function tile(row: Partial<CandidateRow>) {
       scoreStage={false}
       active={false}
       action={null}
-      labels={new Map([['Q-01', 'Java 경력']])}
       onOpen={() => {}}
     />,
   )
@@ -49,18 +48,16 @@ describe('CandidateTile', () => {
     expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
   })
 
-  it('서류의 글자를 읽지 못한 지원자는 분석 실패와 다른 글자로 알리고 면접에서 확인할 개수를 세지 않는다', () => {
+  it('서류의 글자를 읽지 못한 지원자는 분석 실패와 다른 글자로 알린다', () => {
     const card = tile({
       unreadable: true,
       aboveLine: true,
       careerYears: null,
-      unknownRequired: ['Q-01', 'Q-03'],
     })
     expect(card.className).toContain('border-destructive')
     expect(card.className).not.toContain('border-dashed')
     expect(screen.getByText('서류를 읽지 못함').className).toContain('text-destructive')
     expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
-    expect(screen.queryByText(/면접에서 확인/)).not.toBeInTheDocument()
     expect(card.title).toBe(
       '서류의 글자를 읽지 못했어요. 지원자 카드에서 원본을 확인하거나 다시 읽을 수 있어요.',
     )
@@ -72,26 +69,16 @@ describe('CandidateTile', () => {
     expect(screen.getByText('서류를 읽지 못함')).toBeInTheDocument()
   })
 
-  it('확인 필요인 필수 조건이 있는 선 위 지원자는 면접에서 확인할 항목을 알려 준다', () => {
+  it('확인 필요인 필수 조건은 카드에 붙이지 않는다', () => {
     const card = tile({ aboveLine: true, unknownRequired: ['Q-01', 'Q-03'] })
     expect(card.className).not.toContain('border-dashed')
-    expect(screen.getByText('면접에서 확인 2개')).toBeInTheDocument()
-    // 이름을 아직 받지 못한 항목은 ID로 보인다
-    expect(card.title).toBe('면접에서 확인할 항목: Java 경력, Q-03')
-  })
-
-  it('선 아래 지원자는 못 채운 필수 조건과 면접에서 확인할 항목을 나눠 알려 준다', () => {
-    const card = tile({ missingRequired: ['Q-02'], unknownRequired: ['Q-01'] })
-    expect(card.className).toContain('border-dashed')
-    expect(card.title).toBe(
-      '필수 조건 1개를 채우지 못했거나 아직 판정하지 못했어요\n면접에서 확인할 항목: Java 경력',
-    )
-    expect(screen.queryByText(/면접에서 확인 1개/)).not.toBeInTheDocument()
-  })
-
-  it('확인할 필수 조건이 없는 선 위 지원자에는 아무것도 붙이지 않는다', () => {
-    const card = tile({ aboveLine: true })
     expect(card.title).toBe('')
     expect(screen.queryByText(/면접에서 확인/)).not.toBeInTheDocument()
+  })
+
+  it('선 아래 지원자는 못 채운 필수 조건만 알려 준다', () => {
+    const card = tile({ missingRequired: ['Q-02'], unknownRequired: ['Q-01'] })
+    expect(card.className).toContain('border-dashed')
+    expect(card.title).toBe('필수 조건 1개를 채우지 못했거나 아직 판정하지 못했어요')
   })
 })
