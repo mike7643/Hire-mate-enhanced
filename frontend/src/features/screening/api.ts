@@ -60,7 +60,7 @@ export function useStageOverview(stageId: string) {
 
 /**
  * 전체 지원자. 스크롤하면 이어서 불러온다. 서류 전형은 공고에 고정한 비중과 중요도 순(예전 공고는 충족 개수에
- * 상인 인재상 개수를 더한 순)이고 부분 충족은 충족의 절반으로 센다. 평가 전형은 점수 높은 순이다.
+ * 상인 인재상 개수를 더한 순)이고 부분 충족은 충족의 절반, 확인 필요는 0으로 센다. 평가 전형은 점수 높은 순이다.
  * filter는 서버가 거른다. 선택 표시와 AI 테두리는 tabId 탭 기준이다.
  */
 export function useCandidates(

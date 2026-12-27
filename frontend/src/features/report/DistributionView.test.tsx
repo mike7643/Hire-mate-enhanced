@@ -22,6 +22,7 @@ const distribution: ReportDistribution = {
   total: 300,
   analyzed: 300,
   aboveLine: 80,
+  aboveLineUnknown: 0,
   target: 60,
   defaultTarget: 60,
   hireCount: 6,
@@ -141,8 +142,8 @@ describe('분포 리포트', () => {
 
   it('맨 위 요약을 숫자로 만든다', () => {
     expect(insightLines(distribution)).toEqual([
-      '필수 조건을 모두 충족한 80명이 목표 60명보다 20명 많아요. 충족 8개인 30명 사이에서 선발이 갈려요.',
-      "가장 많이 걸리는 필수 조건은 'Java 서버 개발 경력 3년 이상'(Q-01)이에요. 73%가 채우지 못했어요(미충족 50%, 확인 필요 23%).",
+      '필수 조건을 통과한 80명이 목표 60명보다 20명 많아요. 충족 8개인 30명 사이에서 선발이 갈려요.',
+      "가장 많이 걸리는 필수 조건은 'Java 서버 개발 경력 3년 이상'(Q-01)이에요. 50%가 미충족이에요. 확인 필요 23%는 걸린 것으로 세지 않았어요.",
     ])
   })
 
@@ -172,8 +173,33 @@ describe('분포 리포트', () => {
       ],
     })
     expect(lines).toContain(
-      "가장 많이 걸리는 필수 조건은 '미충족이 있는 조건'(Q-02)이에요. 20%가 채우지 못했어요(미충족 20%, 확인 필요 0%).",
+      "가장 많이 걸리는 필수 조건은 '미충족이 있는 조건'(Q-02)이에요. 20%가 미충족이에요.",
     )
+  })
+
+  it('확인 필요는 걸린 필수 조건으로 세지 않고, 통과한 사람 가운데 면접에서 확인할 인원을 알린다', () => {
+    const line = distribution.criteria.find((criterion) => criterion.required)!
+    const lines = insightLines({
+      ...distribution,
+      aboveLineUnknown: 30,
+      criteria: [{ ...line, met: 50, partial: 0, notMet: 0, unknown: 50 }],
+    })
+    expect(lines).toContain(
+      '통과한 사람 가운데 30명은 확인이 필요한 필수 조건이 있어 면접에서 확인해야 해요.',
+    )
+    expect(lines.some((text) => text.includes('가장 많이 걸리는 필수 조건'))).toBe(false)
+    // 걸린 조건은 아니어도 서류만으로 판단하기 어려운 항목으로는 알린다
+    expect(lines.some((text) => text.includes('50%가 확인 필요라'))).toBe(true)
+  })
+
+  it('확인 필요 인원은 필수 조건 충족 현황에 그대로 센다', () => {
+    render(
+      <DistributionView stageId="s" weighted={false} onDeepDive={() => {}} deepPending={false} />,
+    )
+    expect(screen.getByText('70명')).toBeInTheDocument()
+    expect(
+      screen.getByText(/확인 필요에는 통과로 보고 면접에서 확인할 사람과 아직 판정이 없는 사람/),
+    ).toBeInTheDocument()
   })
 
   it('목표 인원을 바꾸면 그 인원으로 다시 센다', () => {

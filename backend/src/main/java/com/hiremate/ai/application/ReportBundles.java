@@ -305,15 +305,16 @@ public class ReportBundles {
 
     /**
      * 필수 조건 판정 하나로 줄인다. 모두 채웠으면(부분 충족 포함) MET, 하나라도 미충족이면 NOT_MET,
-     * 나머지(확인 필요만 남음, 분석 전)는 UNKNOWN이다. 부분 충족인데 못 채운 조건으로 온 것은 부분 충족이 없는 조건형이라
-     * 미충족으로 센다.
+     * 나머지(확인 필요가 남음, 판정 없음, 분석 전)는 UNKNOWN이다. 확인 필요만 남은 지원자는 필수 조건을 통과해 선 위에
+     * 있지만 채운 것은 아니라서 MET와 나눠 센다. 부분 충족인데 못 채운 조건으로 온 것은 부분 충족이 없는 조건형이라 미충족으로
+     * 센다.
      */
     static CriterionMark required(CandidateRow row, ApplicantInfo info) {
         if (info.analysisStatus() != AnalysisStatus.DONE) {
             return CriterionMark.UNKNOWN;
         }
         if (row.missingRequired().isEmpty()) {
-            return CriterionMark.MET;
+            return row.unknownRequired().isEmpty() ? CriterionMark.MET : CriterionMark.UNKNOWN;
         }
         boolean unmet = row.missingRequired().stream().map(id -> info.criterionMarks().get(id))
                 .anyMatch(mark -> mark == CriterionMark.NOT_MET || mark == CriterionMark.PARTIAL);

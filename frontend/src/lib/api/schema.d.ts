@@ -3741,6 +3741,7 @@ export interface components {
             /** Format: int32 */
             talentTotal: number;
             missingRequired: string[];
+            unknownRequired: string[];
         };
         ChatAsker: {
             /** Format: uuid */
@@ -3781,15 +3782,13 @@ export interface components {
             steps: string[];
         };
         JsonNode: {
-            number: boolean;
-            valueNode: boolean;
-            container: boolean;
-            missingNode: boolean;
             /** @enum {string} */
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
+            valueNode: boolean;
             pojo: boolean;
+            number: boolean;
             floatingPointNumber: boolean;
             short: boolean;
             int: boolean;
@@ -3801,6 +3800,8 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
+            container: boolean;
+            missingNode: boolean;
             empty: boolean;
             array: boolean;
             null: boolean;
@@ -3900,6 +3901,8 @@ export interface components {
             analyzed: number;
             /** Format: int32 */
             aboveLine: number;
+            /** Format: int32 */
+            aboveLineUnknown: number;
             /** Format: int32 */
             target: number;
             /** Format: int32 */

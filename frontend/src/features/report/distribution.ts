@@ -13,9 +13,8 @@ export const judged = (criterion: Criterion) =>
 export const issueRate = (criterion: Criterion) =>
   percent(criterion.partial + criterion.notMet + criterion.unknown, judged(criterion))
 
-/** 필수 조건을 채우지 못한 판정(미충족, 확인 필요) 비율. 부분 충족은 채운 것으로 본다 */
-export const blockRate = (criterion: Criterion) =>
-  percent(criterion.notMet + criterion.unknown, judged(criterion))
+/** 필수 조건에 걸린 판정(미충족) 비율. 부분 충족은 채운 것으로, 확인 필요는 통과로 보고 면접에서 확인한다 */
+export const blockRate = (criterion: Criterion) => percent(criterion.notMet, judged(criterion))
 
 /** 맨 위 요약. 모델 없이 숫자로 만든 문장이다 */
 export function insightLines(data: ReportDistribution): string[] {
@@ -23,32 +22,38 @@ export function insightLines(data: ReportDistribution): string[] {
   const gap = data.aboveLine - data.target
   if (gap > 0) {
     lines.push(
-      `필수 조건을 모두 충족한 ${data.aboveLine}명이 목표 ${data.target}명보다 ${gap}명 많아요.` +
+      `필수 조건을 통과한 ${data.aboveLine}명이 목표 ${data.target}명보다 ${gap}명 많아요.` +
         (data.cut
           ? ` 충족 ${data.cut.value}개인 ${data.cut.to - data.cut.from + 1}명 사이에서 선발이 갈려요.`
           : ''),
     )
   } else if (gap < 0) {
     lines.push(
-      `필수 조건을 모두 충족한 사람이 ${data.aboveLine}명으로 목표 ${data.target}명에 ${-gap}명 모자라요. 필수 조건을 못 채운 사람 중 다시 볼 사람을 먼저 보세요.`,
+      `필수 조건을 통과한 사람이 ${data.aboveLine}명으로 목표 ${data.target}명에 ${-gap}명 모자라요. 필수 조건을 못 채운 사람 중 다시 볼 사람을 먼저 보세요.`,
     )
   } else {
-    lines.push(`필수 조건을 모두 충족한 ${data.aboveLine}명이 목표 ${data.target}명과 같아요.`)
+    lines.push(`필수 조건을 통과한 ${data.aboveLine}명이 목표 ${data.target}명과 같아요.`)
   }
-  // 화면의 '많이 걸리는 필수 조건'과 같은 기준(채우지 못한 판정 비율)으로 고른다
+  if (data.aboveLineUnknown > 0) {
+    lines.push(
+      `통과한 사람 가운데 ${data.aboveLineUnknown}명은 확인이 필요한 필수 조건이 있어 면접에서 확인해야 해요.`,
+    )
+  }
+  // 화면의 '많이 걸리는 필수 조건'과 같은 기준(미충족 비율)으로 고른다
   const required = data.criteria
     .filter((criterion) => criterion.required && judged(criterion) > 0)
     .sort((a, b) => blockRate(b) - blockRate(a))[0]
-  if (required && blockRate(required) > 0) {
-    const whole = judged(required)
+  const blocking = required !== undefined && blockRate(required) > 0
+  if (blocking) {
+    const unsure = percent(required.unknown, judged(required))
     lines.push(
       `가장 많이 걸리는 필수 조건은 '${required.text}'(${required.criterionId})이에요. ` +
-        `${blockRate(required)}%가 채우지 못했어요(미충족 ${percent(required.notMet, whole)}%, ` +
-        `확인 필요 ${percent(required.unknown, whole)}%).`,
+        `${blockRate(required)}%가 미충족이에요.` +
+        (unsure > 0 ? ` 확인 필요 ${unsure}%는 걸린 것으로 세지 않았어요.` : ''),
     )
   }
   const unclear = data.criteria
-    .filter((criterion) => judged(criterion) > 0 && criterion !== required)
+    .filter((criterion) => judged(criterion) > 0 && !(blocking && criterion === required))
     .map((criterion) => ({ criterion, rate: percent(criterion.unknown, judged(criterion)) }))
     .sort((a, b) => b.rate - a.rate)[0]
   if (unclear && unclear.rate >= 20) {

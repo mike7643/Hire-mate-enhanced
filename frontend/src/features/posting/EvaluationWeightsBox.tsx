@@ -46,8 +46,8 @@ export function EvaluationWeightsBox({
       {editing && <AreaLevelFields value={levels} onChange={onChange} />}
       {!published && (
         <p className="text-xs text-muted-foreground">
-          필수 자격 요건을 모두 채운(부분 충족 포함) 지원자를 이 비중과 줄 중요도 순으로 세워요.
-          인재상 중요도는{' '}
+          필수 자격 요건을 모두 통과한(부분 충족, 확인 필요 포함) 지원자를 이 비중과 줄 중요도
+          순으로 세워요. 인재상 중요도는{' '}
           <Link to="/hr/settings/evaluation" className="underline underline-offset-2">
             설정 › 평가 기준
           </Link>

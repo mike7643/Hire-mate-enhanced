@@ -105,16 +105,17 @@ public class ReportDistributions {
         List<ReportDistribution.Group> groups = new ArrayList<>();
         if (cut != null) {
             groups.add(new ReportDistribution.Group("selection-edge", "목표 인원에서 동점인 지원자",
-                    "필수 조건 충족자 중 목표 %d명째와 충족 개수(%d개)가 같은 지원자예요. 개수로는 구분되지 않아요."
+                    "필수 조건을 통과한 지원자 중 목표 %d명째와 충족 개수(%d개)가 같은 지원자예요. 개수로는 구분되지 않아요."
                             .formatted(goal, cut.value()),
                     people(above.stream().filter(row -> key.apply(row) == cut.value()).toList(), infos, texts)));
         }
         groups.add(new ReportDistribution.Group("below-line", "필수 조건을 조금 못 채운 지원자",
-                "필수 조건 중 못 채웠거나 확인이 필요한 것이 %d개 이하인 지원자예요.".formatted(maxMissingRequired),
+                "필수 조건 중 못 채웠거나 판정이 없는 것이 %d개 이하인 지원자예요.".formatted(maxMissingRequired),
                 people(analyzed.stream().filter(row -> !row.aboveLine() && !row.missingRequired().isEmpty()
                         && row.missingRequired().size() <= maxMissingRequired).toList(), infos, texts)));
 
-        return new ReportDistribution(stageId, rows.size(), analyzed.size(), above.size(), goal, defaultTarget,
+        return new ReportDistribution(stageId, rows.size(), analyzed.size(), above.size(),
+                (int) above.stream().filter(row -> !row.unknownRequired().isEmpty()).count(), goal, defaultTarget,
                 hireCount, targetMultiplier, sort, required(rows, infos, requiredIds),
                 criteria(rubric, requiredIds, analyzed, infos), counts(above, key), cut, groups, deepSize,
                 careers(rows), (int) rows.stream().filter(row -> row.decision() == Decision.PASS).count());

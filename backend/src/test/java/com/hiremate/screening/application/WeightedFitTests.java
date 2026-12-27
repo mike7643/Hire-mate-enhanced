@@ -52,6 +52,20 @@ class WeightedFitTests {
     }
 
     @Test
+    @DisplayName("통과와 순서 값은 다르다: 확인 필요는 통과지만 0이고, 미충족과 조건형의 부분 충족, 판정이 없는 것은 통과가 아니다")
+    void unknownPassesWithoutCredit() {
+        for (boolean condition : new boolean[] {true, false}) {
+            assertThat(WeightedFit.passes(UNKNOWN, condition)).isTrue();
+            assertThat(WeightedFit.credit(UNKNOWN, condition)).isZero();
+            assertThat(WeightedFit.passes(MET, condition)).isTrue();
+            assertThat(WeightedFit.passes(NOT_MET, condition)).isFalse();
+            assertThat(WeightedFit.passes(null, condition)).isFalse();
+        }
+        assertThat(WeightedFit.passes(PARTIAL, false)).isTrue();
+        assertThat(WeightedFit.passes(PARTIAL, true)).isFalse();
+    }
+
+    @Test
     @DisplayName("조건형(있다/없다) 줄의 부분 충족은 세지 않는다")
     void partialOfConditionIsNotCounted() {
         WeightedFit fit = WeightedFit.of(

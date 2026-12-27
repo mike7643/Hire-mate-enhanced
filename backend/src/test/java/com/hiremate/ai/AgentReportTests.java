@@ -163,8 +163,8 @@ class AgentReportTests extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("분포와 전형 결과 리포트는 필수 조건의 부분 충족을 채운 것으로 센다")
-    void reportsCountPartialRequiredAsFilled() throws Exception {
+    @DisplayName("분포와 전형 결과 리포트는 필수 조건의 부분 충족을 채운 것으로 세고, 확인 필요는 선 위로 두되 인원을 따로 센다")
+    void reportsCountPartialAsFilledAndUnknownApart() throws Exception {
         TestApi hr = newHr();
         // 필수는 Q-01(조건형), Q-02(단일형), Q-03(복합 경험형)이다
         Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 5);
@@ -176,14 +176,15 @@ class AgentReportTests extends IntegrationTest {
         required(stage, 4, CriterionMark.PARTIAL, CriterionMark.MET);
 
         JsonNode distribution = json(expect(hr.get(stage.path() + "/reports/distribution"), 200));
-        assertThat(distribution.path("aboveLine").asInt()).isEqualTo(2);
+        assertThat(distribution.path("aboveLine").asInt()).isEqualTo(3);
+        assertThat(distribution.path("aboveLineUnknown").asInt()).isEqualTo(1);
         JsonNode counted = distribution.path("required");
         assertThat(List.of(counted.path("met").asInt(), counted.path("unmet").asInt(),
                 counted.path("unknown").asInt())).containsExactly(2, 2, 1);
         JsonNode below = distribution.path("groups").get(0);
         assertThat(below.path("id").asString()).isEqualTo("below-line");
         assertThat(below.path("people").findValuesAsString("name"))
-                .containsExactlyInAnyOrder("지원자3", "지원자4", "지원자5");
+                .containsExactlyInAnyOrder("지원자3", "지원자5");
 
         ReportBundle bundle = bundles.build(hr.companyId(), UUID.fromString(stage.stageId()),
                 ReportBundle.Kind.STAGE, List.of(), "", false);
@@ -191,7 +192,7 @@ class AgentReportTests extends IntegrationTest {
                 .collect(Collectors.toMap(ReportBundle.Metric::id, ReportBundle.Metric::value)))
                 .isEqualTo(Map.of("m-req-met", 2.0, "m-req-unmet", 2.0, "m-req-unknown", 1.0));
         assertThat(bundle.facts().stream().filter(fact -> fact.key().equals("document.ai_pick")
-                && "RECOMMENDED".equals(fact.value()))).hasSize(2);
+                && "RECOMMENDED".equals(fact.value()))).hasSize(3);
     }
 
     /** 지원자 하나의 필수 조건 판정을 정한다. Q-02는 모두 충족이다. */

@@ -42,7 +42,8 @@
       "criterionTotal": 10,
       "talentCount": 1,
       "talentTotal": 3,
-      "missingRequired": []
+      "missingRequired": [],
+      "unknownRequired": ["Q-03"]
     },
     {
       "applicationId": "4a7c2d3f-9b5e-4a2f-8c8b-2e3d4f5a6b71",
@@ -60,7 +61,8 @@
       "criterionTotal": 10,
       "talentCount": 1,
       "talentTotal": 3,
-      "missingRequired": []
+      "missingRequired": [],
+      "unknownRequired": []
     }
   ],
   "documents": {

@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   // 서류 전형: 선 위 지원자와 블라인드 위반 의심 지원자 (서버가 의심 지원자를 맨 아래로 보낸다)
   above: [] as string[],
   suspects: [] as string[],
+  features: [] as { id: string; label: string }[],
   // 인사는 a3에만 추천을 냈고 실무는 아무도 내지 않았다
   opinions: (['a1', 'a2', 'a3'] as const).map((applicationId) => ({
     applicationId,
@@ -77,19 +78,21 @@ vi.mock('@/features/screening/api', () => ({
 }))
 vi.mock('@/features/screening/table', () => ({
   GROUP_LABELS: {},
-  useCandidateTable: () => ({ data: { features: [] }, isPending: false }),
+  useCandidateTable: () => ({ data: { features: state.features }, isPending: false }),
 }))
 vi.mock('@/features/screening/CandidateTile', () => ({
   CandidateTile: ({
     row,
     note,
     suspect,
+    labels,
   }: {
     row: { applicationId: string }
     note: ReactNode
     suspect?: boolean
+    labels?: Map<string, string>
   }) => (
-    <div data-testid={row.applicationId} data-suspect={suspect}>
+    <div data-testid={row.applicationId} data-suspect={suspect} data-label={labels?.get('Q-01')}>
       {note}
     </div>
   ),
@@ -122,6 +125,7 @@ afterEach(() => {
   state.live.mockClear()
   state.above = []
   state.suspects = []
+  state.features = []
   vi.unstubAllGlobals()
 })
 
@@ -185,6 +189,15 @@ describe('서류 전형의 정렬 기준', () => {
     cleanup()
     renderList('DOCUMENT')
     expect(screen.queryByText(/비중으로 정렬/)).not.toBeInTheDocument()
+  })
+})
+
+describe('서류 전형의 면접에서 확인할 항목', () => {
+  it('카드에 평가 항목의 짧은 이름을 넘겨 어느 필수 조건인지 알게 한다', () => {
+    state.above = ['a1']
+    state.features = [{ id: 'Q-01', label: 'Java 경력' }]
+    renderList('DOCUMENT')
+    expect(screen.getByTestId('a1').dataset.label).toBe('Java 경력')
   })
 })
 

@@ -68,7 +68,7 @@ class CandidateRow(ContractModel):
     decision: Decision
     selected: bool
     ai_selected: bool
-    above_line: bool
+    above_line: bool  # 필수 조건을 통과했거나(확인 필요 포함) 담당자가 올린 지원자
     score: float | None
     analysis_status: AnalysisStatus
     shortfalls: list[str] = []  # 채우지 못한 자격요건의 짧은 표시
@@ -76,7 +76,8 @@ class CandidateRow(ContractModel):
     criterion_total: int = 0
     talent_count: int = 0  # 상으로 판정한 인재상 개수
     talent_total: int = 0
-    missing_required: list[str] = []  # 충족하지 못했거나 확인이 필요한 필수 조건의 평가 항목 ID (부분 충족 제외)
+    missing_required: list[str] = []  # 충족하지 못했거나 판정이 없는 필수 조건 ID (부분 충족, 확인 필요 제외)
+    unknown_required: list[str] = []  # 확인 필요라 통과로 보고 면접에서 확인할 필수 조건 ID
 
 
 class StageStatus(StrEnum):

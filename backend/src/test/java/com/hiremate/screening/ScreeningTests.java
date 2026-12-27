@@ -111,7 +111,7 @@ class ScreeningTests extends IntegrationTest {
                 1, marked(3, true),
                 2, marked(5, true),
                 3, marked(4, true),
-                // 충족 개수는 가장 많지만 필수 조건(Q-01)을 확인하지 못했다
+                // 충족 개수는 가장 많지만 필수 조건(Q-01)을 못 채웠다
                 4, marked(9, false),
                 5, marked(4, true)));
         Map<String, String> ids = idsByName(stage);
@@ -205,8 +205,9 @@ class ScreeningTests extends IntegrationTest {
         assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
     }
 
-    @DisplayName("필수 자격요건은 부분 충족도 채운 것으로 본다: 미충족과 확인 필요, 조건형의 부분 충족은 선 아래다")
-    void partialRequiredStaysAboveLine() throws Exception {
+    @Test
+    @DisplayName("필수 자격요건은 부분 충족과 확인 필요도 통과로 본다: 순서는 충족, 부분 충족, 확인 필요이고 미충족과 조건형의 부분 충족은 선 아래다")
+    void partialAndUnknownRequiredStayAboveLine() throws Exception {
         TestApi hr = newHr();
         // 필수는 Q-01(조건형), Q-02(단일형), Q-03(복합 경험형)이다
         Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 5);
@@ -219,14 +220,74 @@ class ScreeningTests extends IntegrationTest {
                 5, with(all, "Q-01", CriterionMark.PARTIAL)));
 
         JsonNode items = json(expect(hr.get(stage.path() + "/candidates?size=50"), 200)).path("items");
-        // 조건형의 부분 충족은 순서에서도 세지 않아 지원자3, 4와 같은 값이고 이름 순이다
-        assertThat(names(items)).containsExactly("지원자2", "지원자1", "지원자3", "지원자4", "지원자5");
+        // 확인 필요와 조건형의 부분 충족은 순서에서 세지 않아 지원자3, 4, 5가 같은 값이고, 그중 확인 필요만 선 위다
+        assertThat(names(items)).containsExactly("지원자2", "지원자1", "지원자4", "지원자3", "지원자5");
         assertThat(items).extracting(row -> row.path("aboveLine").asBoolean())
-                .containsExactly(true, true, false, false, false);
+                .containsExactly(true, true, true, false, false);
         assertThat(items).extracting(row -> row.path("missingRequired").toString())
-                .containsExactly("[]", "[]", "[\"Q-03\"]", "[\"Q-03\"]", "[\"Q-01\"]");
+                .containsExactly("[]", "[]", "[]", "[\"Q-03\"]", "[\"Q-01\"]");
+        assertThat(items).extracting(row -> row.path("unknownRequired").toString())
+                .containsExactly("[]", "[]", "[\"Q-03\"]", "[]", "[]");
         // 충족 개수는 충족만 센다
         assertThat(items.get(1).path("metCount").asInt()).isEqualTo(2);
+
+        // 선 위라서 ↑로 올리지 않아도 선택 지원자에 넣을 수 있다. 결정은 담당자가 하므로 미결정 그대로다
+        String unknown = idsByName(stage).get("지원자4");
+        expect(hr.post(stage.tabPath() + "/selection/add", Map.of("applicationIds", List.of(unknown))), 204);
+        assertThat(items.get(2).path("decision").asString()).isEqualTo("PENDING");
+        // 거르기에는 확인 필요를 넣지 않는다
+        assertThat(filtered(stage, "criterion=Q-03")).containsExactly("지원자2", "지원자1", "지원자5");
+    }
+
+    @Test
+    @DisplayName("조건형 필수 자격요건도 확인 필요면 통과이고, 판정이 없거나 분석이 끝나지 않은 지원자는 확인 필요가 아니라 선 아래다")
+    void missingJudgementIsNotUnknown() throws Exception {
+        TestApi hr = newHr();
+        // 필수는 Q-01(조건형), Q-02(단일형), Q-03(복합 경험형)이다
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 4);
+        ApplicationAnalysis all = met("Q-01", "Q-02", "Q-03");
+        Map<String, CriterionMark> withoutCondition = new LinkedHashMap<>(all.criterionMarks());
+        withoutCondition.remove("Q-01");
+        record(stage, Map.of(
+                1, with(all, "Q-01", CriterionMark.UNKNOWN),
+                2, new ApplicationAnalysis(3, "OO카드", null, List.of(), withoutCondition),
+                3, with(all, "Q-01", CriterionMark.PARTIAL),
+                4, with(all, "Q-01", CriterionMark.UNKNOWN)));
+        // 지난 판정에 확인 필요가 남아 있어도 다시 하는 분석이 실패하면 통과가 아니다
+        applications.markAnalysisFailed(UUID.fromString(idsByName(stage).get("지원자4")));
+
+        JsonNode items = json(expect(hr.get(stage.path() + "/candidates?size=50"), 200)).path("items");
+        assertThat(names(items)).containsExactly("지원자1", "지원자2", "지원자3", "지원자4");
+        assertThat(items).extracting(row -> row.path("aboveLine").asBoolean())
+                .containsExactly(true, false, false, false);
+        assertThat(items).extracting(row -> row.path("missingRequired").toString())
+                .containsExactly("[]", "[\"Q-01\"]", "[\"Q-01\"]", "[]");
+        assertThat(items).extracting(row -> row.path("unknownRequired").toString())
+                .containsExactly("[\"Q-01\"]", "[]", "[]", "[]");
+    }
+
+    @Test
+    @DisplayName("모든 항목이 확인 필요인 지원자와 서류의 글자를 읽지 못한 지원자는 선 위의 맨 뒤다")
+    void allUnknownStandsLastAboveLine() throws Exception {
+        TestApi hr = newHr();
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 4);
+        Map<String, CriterionMark> unknown = new LinkedHashMap<>(met().criterionMarks());
+        unknown.replaceAll((id, mark) -> CriterionMark.UNKNOWN);
+        record(stage, Map.of(
+                // ai 서버가 글자를 읽지 못한 서류에 주는 결과: 항목 판정이 비어 있다
+                1, new ApplicationAnalysis(null, null, null, List.of(), Map.of()),
+                2, new ApplicationAnalysis(null, null, null, List.of(), unknown),
+                3, with(met("Q-01", "Q-02", "Q-03", "Q-04", "Q-05"), "Q-02", CriterionMark.NOT_MET),
+                4, partly(met("Q-01", "Q-02"), "Q-03")));
+
+        JsonNode items = json(expect(hr.get(stage.path() + "/candidates?size=50"), 200)).path("items");
+        // 충족이 많아도 필수를 못 채운 지원자3보다 앞이다
+        assertThat(names(items)).containsExactly("지원자4", "지원자1", "지원자2", "지원자3");
+        assertThat(items).extracting(row -> row.path("aboveLine").asBoolean())
+                .containsExactly(true, true, true, false);
+        assertThat(items).extracting(row -> row.path("unknownRequired").toString())
+                .containsExactly("[]", "[\"Q-01\",\"Q-02\",\"Q-03\"]", "[\"Q-01\",\"Q-02\",\"Q-03\"]", "[]");
+        assertThat(items.get(1).path("missingRequired")).isEmpty();
     }
 
     @Test
@@ -254,6 +315,12 @@ class ScreeningTests extends IntegrationTest {
         applications.recordTalents(UUID.fromString(idsByName(stage).get("지원자5")), List.of(), List.of());
         record(stage, Map.of(4, met("Q-02", "Q-03"), 5, partly(met("Q-02", "Q-03"), "Q-01")));
         assertThat(filtered(stage, "")).containsExactly("지원자3", "지원자2", "지원자1", "지원자4", "지원자5");
+
+        // 필수의 확인 필요는 선 위이고 순서에서는 0이라, 같은 조건의 충족(지원자1)과 부분 충족(지원자5)보다 뒤다
+        record(stage, Map.of(4, with(required, "Q-03", CriterionMark.UNKNOWN), 5, partly(required, "Q-03")));
+        JsonNode items = json(expect(hr.get(stage.path() + "/candidates?size=50"), 200)).path("items");
+        assertThat(names(items)).containsExactly("지원자3", "지원자2", "지원자1", "지원자5", "지원자4");
+        assertThat(items.get(4).path("aboveLine").asBoolean()).isTrue();
     }
 
     @Test
@@ -1228,7 +1295,7 @@ class ScreeningTests extends IntegrationTest {
 
     /**
      * 평가 항목 판정을 고정한 결과. 앞에서부터 met개 항목을 충족(MET)으로 두고 나머지는 미충족이다.
-     * required가 false면 필수 조건 Q-01을 확인 필요로 둔다(충족 개수는 그대로).
+     * required가 false면 필수 조건 Q-01을 미충족으로 둔다(충족 개수는 그대로).
      */
     private static ApplicationAnalysis marked(int met, boolean required) {
         Map<String, CriterionMark> marks = new LinkedHashMap<>();
@@ -1242,9 +1309,9 @@ class ScreeningTests extends IntegrationTest {
             marks.put(order.get(index), index < met ? CriterionMark.MET : CriterionMark.NOT_MET);
         }
         if (!required) {
-            marks.put("Q-01", CriterionMark.UNKNOWN);
+            marks.put("Q-01", CriterionMark.NOT_MET);
         }
-        return new ApplicationAnalysis(3, "OO카드", null, required ? List.of() : List.of("경력 확인 필요"), marks);
+        return new ApplicationAnalysis(3, "OO카드", null, required ? List.of() : List.of("경력 미달"), marks);
     }
 
     /** 적은 항목만 충족하고 나머지는 미충족인 분석 결과. */
