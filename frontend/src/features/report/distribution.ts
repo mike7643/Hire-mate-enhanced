@@ -13,6 +13,10 @@ export const judged = (criterion: Criterion) =>
 export const issueRate = (criterion: Criterion) =>
   percent(criterion.partial + criterion.notMet + criterion.unknown, judged(criterion))
 
+/** 필수 조건을 채우지 못한 판정(미충족, 확인 필요) 비율. 부분 충족은 채운 것으로 본다 */
+export const blockRate = (criterion: Criterion) =>
+  percent(criterion.notMet + criterion.unknown, judged(criterion))
+
 /** 맨 위 요약. 모델 없이 숫자로 만든 문장이다 */
 export function insightLines(data: ReportDistribution): string[] {
   const lines: string[] = []
@@ -31,15 +35,15 @@ export function insightLines(data: ReportDistribution): string[] {
   } else {
     lines.push(`필수 조건을 모두 충족한 ${data.aboveLine}명이 목표 ${data.target}명과 같아요.`)
   }
-  // 화면의 '많이 걸리는 필수 조건'과 같은 기준(충족이 아닌 판정 비율)으로 고른다
+  // 화면의 '많이 걸리는 필수 조건'과 같은 기준(채우지 못한 판정 비율)으로 고른다
   const required = data.criteria
     .filter((criterion) => criterion.required && judged(criterion) > 0)
-    .sort((a, b) => issueRate(b) - issueRate(a))[0]
-  if (required && issueRate(required) > 0) {
+    .sort((a, b) => blockRate(b) - blockRate(a))[0]
+  if (required && blockRate(required) > 0) {
     const whole = judged(required)
     lines.push(
       `가장 많이 걸리는 필수 조건은 '${required.text}'(${required.criterionId})이에요. ` +
-        `${issueRate(required)}%가 충족이 아니에요(미충족 · 부분 ${percent(required.notMet + required.partial, whole)}%, ` +
+        `${blockRate(required)}%가 채우지 못했어요(미충족 ${percent(required.notMet, whole)}%, ` +
         `확인 필요 ${percent(required.unknown, whole)}%).`,
     )
   }

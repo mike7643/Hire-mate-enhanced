@@ -76,7 +76,7 @@ class CandidateRow(ContractModel):
     criterion_total: int = 0
     talent_count: int = 0  # 상으로 판정한 인재상 개수
     talent_total: int = 0
-    missing_required: list[str] = []  # 충족하지 못했거나 확인이 필요한 필수 조건의 평가 항목 ID
+    missing_required: list[str] = []  # 충족하지 못했거나 확인이 필요한 필수 조건의 평가 항목 ID (부분 충족 제외)
 
 
 class StageStatus(StrEnum):

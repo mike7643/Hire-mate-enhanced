@@ -14,7 +14,7 @@ import {
   type DistributionSort,
   type ReportDistribution,
 } from './api'
-import { issueRate, judged, percent, insightLines } from './distribution'
+import { blockRate, issueRate, judged, percent, insightLines } from './distribution'
 import { EChart } from './EChart'
 import { GRID, INK, MUTED, SEQ, STATUS, SUB } from './palette'
 
@@ -136,7 +136,7 @@ export function DistributionView({
         caption={
           data.required.criterionIds.length === 0
             ? '체크한 필수 조건이 없어 분석이 끝난 지원자를 모두 충족으로 세었어요.'
-            : `필수 조건(${data.required.criterionIds.join(' · ')})을 모두 충족했는지로 지원자를 세 갈래로 나눴어요.`
+            : `필수 조건(${data.required.criterionIds.join(' · ')})을 모두 충족했는지로 지원자를 세 갈래로 나눴어요. 부분 충족도 채운 것으로 세었어요.`
         }
         read="가운데 %가 필수 조건을 모두 충족한 비율이에요. 확인 필요가 많으면 서류만으로는 판단하기 어려운 사람이 많다는 뜻이에요."
         ai={charts.required}
@@ -453,7 +453,7 @@ function RequiredView({ data }: { data: ReportDistribution }) {
   )
   const hardest = data.criteria
     .filter((criterion) => criterion.required && judged(criterion) > 0)
-    .sort((a, b) => issueRate(b) - issueRate(a))
+    .sort((a, b) => blockRate(b) - blockRate(a))
     .slice(0, 3)
   return (
     <div className="grid items-center gap-4 md:grid-cols-[200px_1fr_1.4fr]">
@@ -478,8 +478,11 @@ function RequiredView({ data }: { data: ReportDistribution }) {
               <div className="flex items-baseline gap-1.5 text-xs">
                 <b className="text-muted-foreground">{criterion.criterionId}</b>
                 <span className="line-clamp-1">{criterion.text}</span>
-                <span className="ml-auto shrink-0 font-semibold text-[#8E3F33]">
-                  {issueRate(criterion)}%
+                <span
+                  className="ml-auto shrink-0 font-semibold text-[#8E3F33]"
+                  title="채우지 못한 판정(미충족, 확인 필요)의 비율. 부분 충족은 채운 것으로 봐요"
+                >
+                  {blockRate(criterion)}%
                 </span>
               </div>
               <StackBar compact bare parts={bands(criterion)} />

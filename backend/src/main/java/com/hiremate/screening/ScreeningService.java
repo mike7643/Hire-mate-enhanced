@@ -57,7 +57,7 @@ public class ScreeningService {
     /** 점수 높은 순. 점수가 없으면 뒤에 선다. */
     private static final Comparator<BigDecimal> HIGH_FIRST = Comparator.nullsLast(Comparator.reverseOrder());
 
-    /** 같은 충족 개수의 지원자는 이름 가나다순이다. */
+    /** 순서 값이 같은 지원자는 이름 가나다순이다. */
     private static final Collator NAME_ORDER = Collator.getInstance(Locale.KOREAN);
 
     private final StageCandidateRepository candidates;
@@ -138,7 +138,8 @@ public class ScreeningService {
     /**
      * 전체 지원자 리스트. 서류 전형은 선 위(필수 자격요건 충족 · ↑로 올림) 지원자를 먼저, 그 안에서 공고에 고정한 비중과
      * 중요도로 센 값(WeightedFit)이 큰 순으로 세우고 같으면 이름 순이다. 비중이 생기기 전에 게시한 공고는 자격요건 + 우대사항
-     * 충족 개수에 상으로 판정한 인재상 개수를 더한 값으로 센다. 분석이 끝나지 않은 지원자는 선 아래 맨 뒤다.
+     * 충족 개수에 상으로 판정한 인재상 개수를 더한 값으로 센다. 부분 충족은 필수 자격요건을 채운 것으로 보고, 순서에서는
+     * 충족의 절반으로 센다. 분석이 끝나지 않은 지원자는 선 아래 맨 뒤다.
      * 평가 전형은 점수 높은 순이다. filter에 맞지 않는 지원자는 빠진다.
      */
     @Transactional(readOnly = true)
@@ -572,8 +573,8 @@ public class ScreeningService {
     }
 
     /**
-     * 서류 전형의 선 위 지원자: 분석이 끝났고 필수 자격요건을 모두 충족한(MET) 지원자. 필수 자격요건이 없으면 분석이 끝난
-     * 지원자 모두다.
+     * 서류 전형의 선 위 지원자: 분석이 끝났고 필수 자격요건을 모두 충족하거나 부분 충족한 지원자. 필수 자격요건이 없으면
+     * 분석이 끝난 지원자 모두다.
      * 서류 전형이 아니면 비어 있다.
      */
     private Set<UUID> recommended(StageContext context, Map<UUID, ApplicantInfo> infos) {
@@ -601,10 +602,8 @@ public class ScreeningService {
         return new Lines(true, criteria.stream().map(ScreeningRubric.Criterion::criterionId).toList(),
                 criteria.stream().filter(ScreeningService::required).map(ScreeningRubric.Criterion::criterionId)
                         .toList(),
-                criteria.stream()
-                        .filter(criterion -> criterion.criterionType() == ScreeningRubric.CriterionType.CONDITION)
-                        .map(ScreeningRubric.Criterion::criterionId).collect(Collectors.toSet()),
-                talents, postings.evaluation(context.companyId(), context.recruitmentId())
+                WeightedFit.conditions(criteria), talents,
+                postings.evaluation(context.companyId(), context.recruitmentId())
                         .map(evaluation -> WeightedFit.of(evaluation, criteria, talents)).orElse(null));
     }
 
@@ -656,9 +655,19 @@ public class ScreeningService {
     private record Lines(boolean document, List<String> criteria, List<String> required, Set<String> conditions,
             List<String> talents, WeightedFit fit) {
 
-        /** 선 위, 선 아래 안에서 지원자를 세우는 값. 비중이 없는 공고는 충족 개수에 상인 인재상 개수를 더한다. */
+        /**
+         * 선 위, 선 아래 안에서 지원자를 세우는 값. 비중이 없는 공고는 충족 개수(부분 충족은 절반)에 상인 인재상 개수를 더한다.
+         * 소수를 쓰지 않게 하나를 WeightedFit.FULL로 센다.
+         */
         long value(ApplicantInfo info) {
-            return fit == null ? met(info) + strong(info) : fit.value(info.criterionMarks(), info.highTalents());
+            if (fit != null) {
+                return fit.value(info.criterionMarks(), info.highTalents());
+            }
+            return criteria.stream().mapToLong(id -> credit(info, id)).sum() + (long) WeightedFit.FULL * strong(info);
+        }
+
+        private int credit(ApplicantInfo info, String id) {
+            return WeightedFit.credit(info.criterionMarks().get(id), conditions.contains(id));
         }
 
         int met(ApplicantInfo info) {
@@ -669,8 +678,9 @@ public class ScreeningService {
             return (int) talents.stream().filter(info.highTalents()::contains).count();
         }
 
+        /** 채우지 못한 필수 조건. 부분 충족은 채운 것이고, 미충족과 확인 필요는 못 채운 것이다. */
         List<String> missing(ApplicantInfo info) {
-            return required.stream().filter(id -> info.criterionMarks().get(id) != CriterionMark.MET).toList();
+            return required.stream().filter(id -> credit(info, id) == 0).toList();
         }
 
         /**
@@ -678,14 +688,10 @@ public class ScreeningService {
          * 조건형은 충족(O)만, 경험형은 충족 · 부분 충족(상 · 중)을, 인재상은 상 · 중을 남긴다.
          */
         boolean passes(ApplicantInfo info, CandidateFilter filter) {
-            return filter.criteria().stream().allMatch(id -> fits(id, info.criterionMarks().get(id)))
+            return filter.criteria().stream().allMatch(id -> credit(info, id) > 0)
                     && filter.talents().stream().allMatch(id -> talent(id)
                             .filter(title -> info.highTalents().contains(title) || info.midTalents().contains(title))
                             .isPresent());
-        }
-
-        private boolean fits(String id, CriterionMark mark) {
-            return mark == CriterionMark.MET || mark == CriterionMark.PARTIAL && !conditions.contains(id);
         }
 
         /** 표 보기 열 ID(T-1부터)의 인재상 제목. 없는 ID면 비어 있다. */

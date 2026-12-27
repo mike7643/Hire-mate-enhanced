@@ -205,6 +205,57 @@ class ScreeningTests extends IntegrationTest {
         assertThat(filtered(stage, "")).containsExactlyElementsOf(expected);
     }
 
+    @DisplayName("필수 자격요건은 부분 충족도 채운 것으로 본다: 미충족과 확인 필요, 조건형의 부분 충족은 선 아래다")
+    void partialRequiredStaysAboveLine() throws Exception {
+        TestApi hr = newHr();
+        // 필수는 Q-01(조건형), Q-02(단일형), Q-03(복합 경험형)이다
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 5);
+        ApplicationAnalysis all = met("Q-01", "Q-02", "Q-03");
+        record(stage, Map.of(
+                1, with(all, "Q-03", CriterionMark.PARTIAL),
+                2, all,
+                3, with(all, "Q-03", CriterionMark.NOT_MET),
+                4, with(all, "Q-03", CriterionMark.UNKNOWN),
+                5, with(all, "Q-01", CriterionMark.PARTIAL)));
+
+        JsonNode items = json(expect(hr.get(stage.path() + "/candidates?size=50"), 200)).path("items");
+        // 조건형의 부분 충족은 순서에서도 세지 않아 지원자3, 4와 같은 값이고 이름 순이다
+        assertThat(names(items)).containsExactly("지원자2", "지원자1", "지원자3", "지원자4", "지원자5");
+        assertThat(items).extracting(row -> row.path("aboveLine").asBoolean())
+                .containsExactly(true, true, false, false, false);
+        assertThat(items).extracting(row -> row.path("missingRequired").toString())
+                .containsExactly("[]", "[]", "[\"Q-03\"]", "[\"Q-03\"]", "[\"Q-01\"]");
+        // 충족 개수는 충족만 센다
+        assertThat(items.get(1).path("metCount").asInt()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("비중이 생기기 전에 게시한 공고도 부분 충족을 충족의 절반으로 센다")
+    void legacyOrderCountsPartialAsHalf() throws Exception {
+        TestApi hr = newHr();
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 5);
+        UUID recruitmentId = UUID.fromString(json(expect(stage.hr().get(stage.path()), 200))
+                .path("recruitmentId").asString());
+        jdbc.update("update job_postings set evaluation_weights = null where recruitment_id = ?", recruitmentId);
+        expect(stage.hr().put("/api/companies/me/profile", Map.of("intro", "", "culture", "",
+                "talents", List.of(Map.of("title", "협업", "description", "")), "benefits", List.of())), 200);
+        ApplicationAnalysis required = met("Q-01", "Q-02", "Q-03");
+        record(stage, Map.of(
+                1, required,
+                2, partly(required, "P-01"),
+                3, met("Q-01", "Q-02", "Q-03", "P-01"),
+                // 부분 충족 둘은 충족 하나, 상인 인재상 하나와 같은 값이다
+                4, partly(partly(required, "P-01"), "P-02"),
+                5, required));
+        applications.recordTalents(UUID.fromString(idsByName(stage).get("지원자5")), List.of("협업"), List.of());
+        assertThat(filtered(stage, "")).containsExactly("지원자3", "지원자4", "지원자5", "지원자2", "지원자1");
+
+        // 조건형(Q-01)의 부분 충족은 선 아래이고, 순서에서도 미충족과 같다
+        applications.recordTalents(UUID.fromString(idsByName(stage).get("지원자5")), List.of(), List.of());
+        record(stage, Map.of(4, met("Q-02", "Q-03"), 5, partly(met("Q-02", "Q-03"), "Q-01")));
+        assertThat(filtered(stage, "")).containsExactly("지원자3", "지원자2", "지원자1", "지원자4", "지원자5");
+    }
+
     @Test
     @DisplayName("거르기는 결정 상태가 하나라도 맞으면, 평가 항목과 인재상은 모두 O 또는 중 이상이어야 남긴다")
     void filtersByDecisionCriteriaAndTalents() throws Exception {
@@ -1205,8 +1256,13 @@ class ScreeningTests extends IntegrationTest {
 
     /** 판정 하나를 부분 충족으로 바꾼다. */
     private static ApplicationAnalysis partly(ApplicationAnalysis analysis, String criterionId) {
+        return with(analysis, criterionId, CriterionMark.PARTIAL);
+    }
+
+    /** 판정 하나를 바꾼다. */
+    private static ApplicationAnalysis with(ApplicationAnalysis analysis, String criterionId, CriterionMark mark) {
         Map<String, CriterionMark> marks = new LinkedHashMap<>(analysis.criterionMarks());
-        marks.put(criterionId, CriterionMark.PARTIAL);
+        marks.put(criterionId, mark);
         return new ApplicationAnalysis(analysis.careerYears(), analysis.lastCompany(), analysis.criteriaVersion(),
                 analysis.shortfalls(), marks);
     }

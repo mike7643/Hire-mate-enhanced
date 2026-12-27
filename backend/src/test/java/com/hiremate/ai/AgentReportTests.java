@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -162,6 +163,44 @@ class AgentReportTests extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("분포와 전형 결과 리포트는 필수 조건의 부분 충족을 채운 것으로 센다")
+    void reportsCountPartialRequiredAsFilled() throws Exception {
+        TestApi hr = newHr();
+        // 필수는 Q-01(조건형), Q-02(단일형), Q-03(복합 경험형)이다
+        Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 5);
+        required(stage, 0, CriterionMark.MET, CriterionMark.MET);
+        required(stage, 1, CriterionMark.MET, CriterionMark.PARTIAL);
+        required(stage, 2, CriterionMark.MET, CriterionMark.NOT_MET);
+        required(stage, 3, CriterionMark.MET, CriterionMark.UNKNOWN);
+        // 조건형에는 부분 충족이 없어 미충족으로 센다
+        required(stage, 4, CriterionMark.PARTIAL, CriterionMark.MET);
+
+        JsonNode distribution = json(expect(hr.get(stage.path() + "/reports/distribution"), 200));
+        assertThat(distribution.path("aboveLine").asInt()).isEqualTo(2);
+        JsonNode counted = distribution.path("required");
+        assertThat(List.of(counted.path("met").asInt(), counted.path("unmet").asInt(),
+                counted.path("unknown").asInt())).containsExactly(2, 2, 1);
+        JsonNode below = distribution.path("groups").get(0);
+        assertThat(below.path("id").asString()).isEqualTo("below-line");
+        assertThat(below.path("people").findValuesAsString("name"))
+                .containsExactlyInAnyOrder("지원자3", "지원자4", "지원자5");
+
+        ReportBundle bundle = bundles.build(hr.companyId(), UUID.fromString(stage.stageId()),
+                ReportBundle.Kind.STAGE, List.of(), "", false);
+        assertThat(bundle.metrics().stream().filter(metric -> metric.id().startsWith("m-req-"))
+                .collect(Collectors.toMap(ReportBundle.Metric::id, ReportBundle.Metric::value)))
+                .isEqualTo(Map.of("m-req-met", 2.0, "m-req-unmet", 2.0, "m-req-unknown", 1.0));
+        assertThat(bundle.facts().stream().filter(fact -> fact.key().equals("document.ai_pick")
+                && "RECOMMENDED".equals(fact.value()))).hasSize(2);
+    }
+
+    /** 지원자 하나의 필수 조건 판정을 정한다. Q-02는 모두 충족이다. */
+    private void required(Stage stage, int index, CriterionMark condition, CriterionMark composite) {
+        applications.recordAnalysis(UUID.fromString(stage.ids().get(index)), new ApplicationAnalysis(3, "OO카드", null,
+                List.of(), Map.of("Q-01", condition, "Q-02", CriterionMark.MET, "Q-03", composite)));
+    }
+
+    @Test
     @DisplayName("평가 전형은 비교 · 전형 결과 리포트를 만들지 않고, 묶음에는 평가 전형을 영역으로 넣는다")
     void assessmentStageHasNoReportButItsBundleHasTheArea() throws Exception {
         Stage document = startDocumentStage(2, "전형은 서류, 직무역량 평가 순으로 해줘");
@@ -236,7 +275,10 @@ class AgentReportTests extends IntegrationTest {
     private Stage startDocumentStage(int applicants, String stagePlan) throws Exception {
         TestApi hr = newHr();
         // 평가 항목 10개(Q-01 … P-05), 필수는 Q-01 · Q-02 (공고 작성 화면의 '필수' 표시)
-        TestFixtures.Posting posting = TestFixtures.publishWithRubricLines(hr, stagePlan);
+        return startDocumentStage(hr, TestFixtures.publishWithRubricLines(hr, stagePlan), applicants);
+    }
+
+    private Stage startDocumentStage(TestApi hr, TestFixtures.Posting posting, int applicants) throws Exception {
         for (int i = 1; i <= applicants; i++) {
             Map<String, Object> form = TestFixtures.form("applicant" + i + "@example.com", false);
             form.put("name", "지원자" + i);

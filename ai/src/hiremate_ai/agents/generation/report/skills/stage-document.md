@@ -14,7 +14,7 @@ description: 서류 전형 결과 리포트. 결과 확정 때 전형 전체를 
 1. 한눈에 보기
    - kpi: 대상 · 합격 · 불합격 · 미결정 지표
    - donut: 필수 조건 지표(충족 · 미충족 · 확인 필요)가 있으면
-2. AI 추천과 결정 (document.ai_pick이 있으면. AI 추천은 필수 조건을 모두 충족했거나 담당자가 올린 지원자다)
+2. AI 추천과 결정 (document.ai_pick이 있으면. AI 추천은 필수 조건을 모두 충족, 부분 충족했거나 담당자가 올린 지원자다)
    - cross: rowKey=document.ai_pick, colKey=document.decision. AI 추천 밖에서 담당자가 올린 인원을 읽는다
    - share: document.skill.* 를 합격자(groupKey=document.decision, groupValue=PASS)와 전체로 견준다
 3. 영역마다 섹션 하나 (자격요건, 우대사항)

@@ -304,8 +304,9 @@ public class ReportBundles {
     }
 
     /**
-     * 필수 조건 판정 하나로 줄인다. 모두 충족이면 MET, 하나라도 미충족 · 부분 충족이면 NOT_MET,
-     * 나머지(확인 필요만 남음, 분석 전)는 UNKNOWN이다. 부분 충족은 선 위에 오르지 못하므로 미충족에 센다.
+     * 필수 조건 판정 하나로 줄인다. 모두 채웠으면(부분 충족 포함) MET, 하나라도 미충족이면 NOT_MET,
+     * 나머지(확인 필요만 남음, 분석 전)는 UNKNOWN이다. 부분 충족인데 못 채운 조건으로 온 것은 부분 충족이 없는 조건형이라
+     * 미충족으로 센다.
      */
     static CriterionMark required(CandidateRow row, ApplicantInfo info) {
         if (info.analysisStatus() != AnalysisStatus.DONE) {

@@ -75,8 +75,13 @@ def met_count(applicant: dict[str, Any]) -> int:
     return sum(1 for cell in applicant["criteria"].values() if cell["verdict"] == "MET")
 
 
+def fills(criterion: dict[str, Any], mark: str) -> bool:
+    """필수 조건을 채운 판정인가. 부분 충족도 채운 것이고, 조건형에는 부분 충족이 없다."""
+    return mark == "MET" or (mark == "PARTIAL" and criterion["criterionType"] != "CONDITION")
+
+
 def missing_required(applicant: dict[str, Any]) -> list[str]:
-    return [cid for cid in REQUIRED if applicant["criteria"][cid]["verdict"] != "MET"]
+    return [cid for cid in REQUIRED if not fills(CRITERIA[cid], applicant["criteria"][cid]["verdict"])]
 
 
 def above_line(applicant: dict[str, Any]) -> bool:
@@ -84,7 +89,7 @@ def above_line(applicant: dict[str, Any]) -> bool:
 
 
 def required_mark(applicant: dict[str, Any]) -> str:
-    """backend ReportBundles.required와 같다: 모두 충족 MET, 미충족 · 부분이 하나라도 있으면 NOT_MET, 나머지 UNKNOWN."""
+    """backend ReportBundles.required와 같다: 모두 채웠으면 MET, 미충족이 하나라도 있으면 NOT_MET, 나머지 UNKNOWN."""
     missing = missing_required(applicant)
     if not missing:
         return "MET"
