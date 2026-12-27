@@ -9,7 +9,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from hiremate_ai.contract import (
     ApplicantDetail,
@@ -24,7 +24,7 @@ from hiremate_ai.contract import (
 
 
 class EvaluationRules(ContractModel):
-    """항목 하나의 판정 기준. 부분 충족은 복합 경험형에만 있다."""
+    """항목 하나의 판정 기준. 부분 충족 문장은 담당자가 일부 인정을 정한 복합 경험형에만 있다."""
 
     met: str  # 충족(1) 기준
     partial: str | None = None  # 부분 충족(0.5) 기준
@@ -137,6 +137,19 @@ class Period(_Record):
     quote: Quote
 
 
+# 회사 일이 아닌 곳에서 했다고 서류에 적힌 일 (WorkSource.kind)
+NON_CAREER = "NON_CAREER"
+
+
+class WorkSource(_Record):
+    """항목의 일을 한 곳. 모델이 적고, 비경력 근거뿐인지는 코드가 확인한다 (sources.py)."""
+
+    place: str = Field(default="", description="그 일을 한 회사, 프로젝트, 과정 이름. 서류 표기 그대로")
+    # 목록 밖의 값이 와도 분석이 실패하지 않게 글로 받는다. NON_CAREER가 아니면 판정을 낮추지 않는다
+    kind: str = Field(default="UNKNOWN", description="CAREER, NON_CAREER, UNKNOWN 가운데 하나")
+    clue: str = Field(default="", description="NON_CAREER라고 본 말이 적힌 원문 문장이나 제목. 글자 그대로")
+
+
 class CriterionResult(_Record):
     """평가 항목 하나의 판정. 업무 관련성 · 본인 역할 · 수행 범위는 따로 점수를 매기지 않고 충족도를 정하는 데 쓴다."""
 
@@ -153,6 +166,7 @@ class CriterionResult(_Record):
     unsatisfied_parts: list[str] = []
     unknown_parts: list[str] = []
     quotes: list[Quote] = []
+    sources: list[WorkSource] = []  # 그 일을 한 곳. 비경력 근거뿐인 충족을 가르는 데만 쓴다
     recheck_count: int = 0
     shortfall: str | None = None  # 자격요건을 채우지 못했거나 확인이 필요할 때 이름 옆에 붙는 짧은 표시
     career_months: int | None = None  # 경력 기간 조건이면 코드가 계산한, 요건과 관련된 경력 개월 수

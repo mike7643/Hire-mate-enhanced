@@ -128,6 +128,8 @@ HR이 보고 판단하는 참고자료라 Chat 답에만 보이고, 공고와 �
 
 `RubricDrafts`는 게시 전에 담당자가 확인할 판정 기준 초안이다(`candidate-analyst/rubric`). 요청은 공고 본문(`posting`)과
 초안을 쓸 줄(`lines`, 영역과 줄 글)이다. 초안을 쓰지 못한 줄은 `items`에서 빠지고 담당자가 직접 쓴다.
-`partial`은 복합 경험형(`COMPOSITE`)에만 있다. `confirm`은 초안이 고른 해석 가운데 담당자가 확정할 점이고 없으면 빈 글이다.
+`partial`은 복합 경험형(`COMPOSITE`)에만 있다. AI 초안은 `COMPOSITE`을 쓰지 않고, 일부 인정은 담당자가 고른다.
+판정의 `PARTIAL`은 `partial` 문장이 없는 `SINGLE`에도 나온다(비경력 근거뿐인 충족). `CONDITION`에는 없다.
+`confirm`은 초안이 고른 해석 가운데 담당자가 확정할 점이고 없으면 빈 글이다.
 `blocked`가 `true`면 채용 판단에 쓰면 안 되는 조건이라 초안을 쓰지 않았고 판정도 하지 않는다.
 backend는 초안을 공고에 남기지만 담당자가 확인하기 전에는 `ScreeningRubric`에 넣지 않는다.

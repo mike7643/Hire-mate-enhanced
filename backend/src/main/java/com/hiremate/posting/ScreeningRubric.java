@@ -26,7 +26,10 @@ public record ScreeningRubric(UUID companyId, UUID recruitmentId, String criteri
         QUALIFICATION, PREFERENCE
     }
 
-    /** 항목 유형. CONDITION(조건형)과 SINGLE(단일 능력 · 경험형)은 0 · 1, COMPOSITE(복합 경험형)는 0 · 0.5 · 1이다. */
+    /**
+     * 항목 유형. CONDITION(조건형)은 충족과 미충족뿐이다. SINGLE(경험형)은 비경력 근거뿐일 때만 부분 충족이 될 수 있고,
+     * COMPOSITE(복합 경험형)는 담당자가 정한 부분 충족 문장으로도 부분 충족이 된다.
+     */
     public enum CriterionType {
         CONDITION, SINGLE, COMPOSITE
     }
@@ -51,7 +54,7 @@ public record ScreeningRubric(UUID companyId, UUID recruitmentId, String criteri
      * 판정 기준.
      *
      * @param met 충족(1) 기준
-     * @param partial 부분 충족(0.5) 기준. 복합 경험형에만 있다
+     * @param partial 담당자가 따로 정한 부분 충족(0.5) 기준. 복합 경험형에만 있다
      * @param unmet 미충족(0) 기준
      */
     public record EvaluationRules(String met, @Schema(nullable = true) String partial, String unmet) {

@@ -57,7 +57,7 @@ public record CandidateAnalysis(List<Condition> conditions, List<Finding> notabl
         }
     }
 
-    /** 항목 판정. PARTIAL은 복합 경험형만 쓰고 UNKNOWN은 판단 불가(확인 필요)다. */
+    /** 항목 판정. PARTIAL은 조건형에 쓰지 않고 UNKNOWN은 판단 불가(확인 필요)다. */
     public enum Verdict {
         MET, PARTIAL, NOT_MET, UNKNOWN
     }

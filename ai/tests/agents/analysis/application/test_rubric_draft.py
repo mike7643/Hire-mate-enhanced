@@ -47,9 +47,8 @@ async def test_only_unsaved_criteria_get_a_shared_draft() -> None:
         items=[
             _Draft(
                 number=1,
-                criterion_type="COMPOSITE",
+                criterion_type="SINGLE",
                 met="재고 관리와 발주 자동화를 모두 본인이 했다",
-                partial="둘 가운데 하나만 본인이 했다",
                 unmet="둘 다 하지 않았다고 적혀 있다",
             )
         ]
@@ -62,8 +61,9 @@ async def test_only_unsaved_criteria_get_a_shared_draft() -> None:
     assert first == second
     assert len(llm.calls) == 1  # 같은 공고 문장은 초안을 다시 쓴다
     drafted, kept = first
-    assert drafted.criterion_type == CriterionType.COMPOSITE and not is_fallback(drafted)
-    assert drafted.evaluation_rules.partial == "둘 가운데 하나만 본인이 했다"
+    # 부분 충족 문장은 담당자만 정한다
+    assert drafted.criterion_type == CriterionType.SINGLE and not is_fallback(drafted)
+    assert drafted.evaluation_rules.partial is None
     assert kept == saved
 
 
@@ -114,15 +114,13 @@ async def test_lines_get_drafts_before_publishing() -> None:
                     number=1,
                     criterion_type="CONDITION",
                     met=" 자격증을 보유했다고 적혀 있다 ",
-                    partial="조건형에는 쓰지 않는 글",
                     unmet="자격증 기록이 없다",
                     confirm="취득 예정은 미충족으로 봤다",
                 ),
                 _Draft(
                     number=2,
-                    criterion_type="COMPOSITE",
+                    criterion_type="SINGLE",
                     met="둘 다 본인이 했다",
-                    partial="둘 가운데 하나만 했다",
                     unmet="둘 다 기록이 없다",
                 ),
                 # 충족을 비운 줄은 돌려주지 않는다. 담당자가 직접 쓴다
@@ -141,7 +139,7 @@ async def test_lines_get_drafts_before_publishing() -> None:
         None,
     )
     assert first.confirm == "취득 예정은 미충족으로 봤다"
-    assert (second.criterion_type, second.partial) == (CriterionType.COMPOSITE, "둘 가운데 하나만 했다")
+    assert (second.criterion_type, second.partial) == (CriterionType.SINGLE, None)
     assert len(llm.calls) == 1
 
 
