@@ -26,18 +26,21 @@ const PAGE_SIZE = 30
 /** 분석 중인 지원자가 있으면 이 간격으로 다시 불러온다. 분석은 AI 워커가 대기열에서 하나씩 처리해 몇 분 걸린다 */
 const ANALYSIS_POLL_MS = 5000
 
-/** 분석에 실패했고 담당자가 아직 결정하지 않은 지원자 */
-function analysisFailed(row: Pick<CandidateRow, 'analysisStatus' | 'decision'>) {
-  return row.analysisStatus === 'FAILED' && row.decision === 'PENDING'
-}
-
 /** 분석은 끝났지만 서류의 글자를 하나도 읽지 못한 지원자를 알리는 말. 자격이 아니라 파일 문제다 */
 export const UNREADABLE_LABEL = '서류를 읽지 못함'
 
-/** 카드에 빨간 테두리와 함께 보일 문제. 담당자가 결정한 지원자에는 테두리를 두지 않는다 */
-export function cardProblem(row: Pick<CandidateRow, 'analysisStatus' | 'decision' | 'unreadable'>) {
-  if (analysisFailed(row)) return '분석 실패'
-  return row.unreadable && row.decision === 'PENDING' ? UNREADABLE_LABEL : null
+/** 목록 카드에 빨간 테두리를 두를 지원자: 분석에 실패했거나 서류를 읽지 못했고, 담당자가 아직 결정하지 않았다 */
+export function needsAttention(
+  row: Pick<CandidateRow, 'analysisStatus' | 'decision' | 'unreadable'>,
+) {
+  return row.decision === 'PENDING' && (row.analysisStatus === 'FAILED' || row.unreadable)
+}
+
+/** 분석하지 못해 경력을 모르는 지원자. 목록 카드에는 이유를 쓰지 않고 경력 자리를 비운다. 이유는 카드를 열면 보인다 */
+export function careerMissing(
+  row: Pick<CandidateRow, 'analysisStatus' | 'careerYears' | 'unreadable'>,
+) {
+  return row.unreadable || (row.analysisStatus === 'FAILED' && row.careerYears === null)
 }
 
 /** 분석 중(PENDING)인 지원자가 있는가 */
@@ -312,14 +315,13 @@ export function careerLabel(
   return [`경력 ${row.careerYears}년`, row.lastCompany].filter(Boolean).join(' · ')
 }
 
-/** 카드의 경력 한 줄: "경력 5년", 신입은 "신입". 분석 전이면 "분석 중" */
+/** 카드의 경력 한 줄: "경력 5년", 신입은 "신입". 분석 전이면 "분석 중", 분석하지 못했으면 비운다 */
 export function careerYearsLabel(
   row: Pick<CandidateRow, 'careerYears' | 'analysisStatus' | 'unreadable'>,
 ) {
-  if (row.unreadable) return UNREADABLE_LABEL
+  if (careerMissing(row)) return ''
   if (row.careerYears === null) {
-    if (row.analysisStatus === 'DONE') return '경력 확인 필요'
-    return row.analysisStatus === 'FAILED' ? '분석 실패' : '분석 중'
+    return row.analysisStatus === 'DONE' ? '경력 확인 필요' : '분석 중'
   }
   return row.careerYears === 0 ? '신입' : `경력 ${row.careerYears}년`
 }

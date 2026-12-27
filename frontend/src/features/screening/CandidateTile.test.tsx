@@ -34,10 +34,10 @@ function tile(row: Partial<CandidateRow>) {
 }
 
 describe('CandidateTile', () => {
-  it('분석에 실패한 미결정 지원자는 빨간 테두리와 글자로 알린다', () => {
+  it('분석에 실패한 미결정 지원자는 글자 없이 빨간 테두리로만 알린다', () => {
     const card = tile({ analysisStatus: 'FAILED' })
     expect(card.className).toContain('border-destructive')
-    expect(screen.getByText('분석 실패')).toBeInTheDocument()
+    expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
   })
 
   it('담당자가 결정했거나 분석이 끝난 지원자에는 빨간 테두리를 두지 않는다', () => {
@@ -48,7 +48,7 @@ describe('CandidateTile', () => {
     expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
   })
 
-  it('서류의 글자를 읽지 못한 지원자는 분석 실패와 다른 글자로 알린다', () => {
+  it('서류의 글자를 읽지 못한 지원자는 글자 없이 빨간 테두리로만 알린다', () => {
     const card = tile({
       unreadable: true,
       aboveLine: true,
@@ -56,8 +56,7 @@ describe('CandidateTile', () => {
     })
     expect(card.className).toContain('border-destructive')
     expect(card.className).not.toContain('border-dashed')
-    expect(screen.getByText('서류를 읽지 못함').className).toContain('text-destructive')
-    expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
+    expect(screen.queryByText('서류를 읽지 못함')).not.toBeInTheDocument()
     expect(card.title).toBe(
       '서류의 글자를 읽지 못했어요. 지원자 카드에서 원본을 확인하거나 다시 읽을 수 있어요.',
     )
@@ -66,7 +65,7 @@ describe('CandidateTile', () => {
   it('담당자가 결정한 못 읽은 지원자에는 빨간 테두리를 두지 않는다', () => {
     const card = tile({ unreadable: true, decision: 'PASS', careerYears: null })
     expect(card.className).not.toContain('border-destructive')
-    expect(screen.getByText('서류를 읽지 못함')).toBeInTheDocument()
+    expect(screen.queryByText('서류를 읽지 못함')).not.toBeInTheDocument()
   })
 
   it('확인 필요인 필수 조건은 카드에 붙이지 않는다', () => {
