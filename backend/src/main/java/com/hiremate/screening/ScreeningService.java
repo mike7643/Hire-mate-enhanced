@@ -136,10 +136,11 @@ public class ScreeningService {
     }
 
     /**
-     * 전체 지원자 리스트. 서류 전형은 선 위(필수 자격요건 충족 · ↑로 올림) 지원자를 먼저, 그 안에서 공고에 고정한 비중과
+     * 전체 지원자 리스트. 서류 전형은 선 위(필수 자격요건 통과 · ↑로 올림) 지원자를 먼저, 그 안에서 공고에 고정한 비중과
      * 중요도로 센 값(WeightedFit)이 큰 순으로 세우고 같으면 이름 순이다. 비중이 생기기 전에 게시한 공고는 자격요건 + 우대사항
      * 충족 개수에 상으로 판정한 인재상 개수를 더한 값으로 센다. 부분 충족은 필수 자격요건을 채운 것으로 보고, 순서에서는
-     * 충족의 절반으로 센다. 분석이 끝나지 않은 지원자는 선 아래 맨 뒤다.
+     * 충족의 절반으로 센다. 확인 필요인 필수 자격요건은 통과로 보고, 순서에서는 0으로 센다. 분석이 끝나지 않은 지원자는
+     * 선 아래 맨 뒤다.
      * 평가 전형은 점수 높은 순이다. filter에 맞지 않는 지원자는 빠진다.
      */
     @Transactional(readOnly = true)
@@ -573,8 +574,8 @@ public class ScreeningService {
     }
 
     /**
-     * 서류 전형의 선 위 지원자: 분석이 끝났고 필수 자격요건을 모두 충족하거나 부분 충족한 지원자. 필수 자격요건이 없으면
-     * 분석이 끝난 지원자 모두다.
+     * 서류 전형의 선 위 지원자: 분석이 끝났고 필수 자격요건이 모두 충족, 부분 충족, 확인 필요 가운데 하나인 지원자. 확인
+     * 필요는 면접에서 확인한다. 필수 자격요건이 없으면 분석이 끝난 지원자 모두다.
      * 서류 전형이 아니면 비어 있다.
      */
     private Set<UUID> recommended(StageContext context, Map<UUID, ApplicantInfo> infos) {
@@ -631,7 +632,7 @@ public class ScreeningService {
                 selection != null, selection != null && selection.isAi(), aboveLine(type, candidate, recommended),
                 candidate.getScore(), info.analysisStatus(), document ? info.shortfalls() : List.of(), lines.met(info),
                 lines.criteria().size(), lines.strong(info), lines.talents().size(),
-                document ? lines.missing(info) : List.of());
+                document ? lines.missing(info) : List.of(), document ? lines.unknown(info) : List.of());
     }
 
     private static StageOverview.DecisionCounts counts(List<StageCandidate> all) {
@@ -678,14 +679,34 @@ public class ScreeningService {
             return (int) talents.stream().filter(info.highTalents()::contains).count();
         }
 
-        /** 채우지 못한 필수 조건. 부분 충족은 채운 것이고, 미충족과 확인 필요는 못 채운 것이다. */
+        /**
+         * 필수 조건의 판정. 분석이 끝났는데 판정이 하나도 없으면 서류의 글자를 읽지 못한 것이라 모두 확인 필요로 본다. 파일
+         * 문제로 떨어뜨리지 않고 담당자가 원본을 확인하게 한다.
+         */
+        private CriterionMark mark(ApplicantInfo info, String id) {
+            boolean unreadable = info.analysisStatus() == AnalysisStatus.DONE && info.criterionMarks().isEmpty();
+            return unreadable ? CriterionMark.UNKNOWN : info.criterionMarks().get(id);
+        }
+
+        /** 통과하지 못한 필수 조건: 미충족, 조건형의 부분 충족, 판정이 없는 것. 확인 필요는 통과라 넣지 않는다. */
         List<String> missing(ApplicantInfo info) {
-            return required.stream().filter(id -> credit(info, id) == 0).toList();
+            return required.stream()
+                    .filter(id -> !WeightedFit.passes(mark(info, id), conditions.contains(id)))
+                    .toList();
+        }
+
+        /** 통과로 보고 면접에서 확인할 필수 조건(확인 필요). 분석이 끝나지 않았으면 지난 판정이 남아 있어도 비어 있다. */
+        List<String> unknown(ApplicantInfo info) {
+            if (info.analysisStatus() != AnalysisStatus.DONE) {
+                return List.of();
+            }
+            return required.stream().filter(id -> mark(info, id) == CriterionMark.UNKNOWN).toList();
         }
 
         /**
          * 거르기에서 고른 평가 항목과 인재상(T-1, T-2 …)이 모두 표 보기 표기로 O 또는 중 이상인가.
-         * 조건형은 충족(O)만, 경험형은 충족 · 부분 충족(상 · 중)을, 인재상은 상 · 중을 남긴다.
+         * 조건형은 충족(O)만, 경험형은 충족 · 부분 충족(상 · 중)을, 인재상은 상 · 중을 남긴다. 확인 필요는 필수 조건에서는
+         * 통과지만 거르기에는 남기지 않는다.
          */
         boolean passes(ApplicantInfo info, CandidateFilter filter) {
             return filter.criteria().stream().allMatch(id -> credit(info, id) > 0)

@@ -72,13 +72,21 @@ public final class WeightedFit {
 
     /**
      * 판정 하나의 몫. 충족은 2, 부분 충족은 그 절반인 1이고 나머지는 0이다. 조건형(있다/없다)에는 부분 충족이 없어 세지 않는다.
-     * 0보다 크면 그 줄을 채운 것이다 (필수 자격요건, 거르기).
+     * 0보다 크면 그 줄을 채운 것이다 (거르기). 필수 자격요건을 통과했는지는 passes로 본다.
      */
     public static int credit(CriterionMark mark, boolean condition) {
         if (mark == CriterionMark.MET) {
             return FULL;
         }
         return mark == CriterionMark.PARTIAL && !condition ? FULL / 2 : 0;
+    }
+
+    /**
+     * 필수 자격요건을 통과하는 판정인가. 채운 것(충족, 부분 충족)에 확인 필요를 더한다. 서류로 알 수 없는 것 때문에 떨어뜨리지
+     * 않고 면접에서 확인하며, 순서에서는 0으로 센다. 판정이 없는 것(null)은 통과가 아니다.
+     */
+    public static boolean passes(CriterionMark mark, boolean condition) {
+        return mark == CriterionMark.UNKNOWN || credit(mark, condition) > 0;
     }
 
     /** 충족, 부분 충족한 평가 항목과 상으로 판정한 인재상을 센다. 클수록 앞에 선다. */

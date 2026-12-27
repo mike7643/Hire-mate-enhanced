@@ -222,6 +222,7 @@ def _share(part: int, whole: int) -> str:
 def chart_numbers(facts: DistributionFacts) -> dict[str, set[str]]:
     """차트마다 그 차트 문장에 써도 되는 숫자. 비율은 explain.facts_text와 같은 반올림이다."""
     funnel = {facts.total, facts.analyzed, facts.above_line, facts.target, abs(facts.above_line - facts.target)}
+    funnel |= {facts.above_line_unknown}
     funnel |= {facts.passed} if facts.passed is not None else set()
     shares = {_share(value, facts.total) for value in (facts.analyzed, facts.above_line, facts.target)}
     required = facts.required

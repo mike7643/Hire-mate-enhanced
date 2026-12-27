@@ -45,6 +45,6 @@ class ChatNamedMentionTests {
 
     private static CandidateRow row(UUID id, String name) {
         return new CandidateRow(id, name, 3, null, Decision.PENDING, false, false, false, null,
-                AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of());
+                AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of());
     }
 }

@@ -70,13 +70,15 @@ class CountBucket(ContractModel):
 class DistributionFacts(ContractModel):
     """backend ReportDistribution.forAi(). 다시 볼 지원자 그룹은 인원만 있고 지원자는 없다.
 
-    counts는 필수 조건 충족자의 항목 충족 수별 인원, cut은 목표 인원 자리에서 개수가 같은 구간
+    above_line은 필수 조건을 통과한 사람(확인 필요 포함)이고, above_line_unknown은 그 가운데 확인이 필요한 필수 조건이
+    있는 사람이다. counts는 필수 조건을 통과한 사람의 항목 충족 수별 인원, cut은 목표 인원 자리에서 개수가 같은 구간
     (value · from · to · inside)이다.
     """
 
     total: int
     analyzed: int
     above_line: int
+    above_line_unknown: int = 0
     target: int
     passed: int | None = None
     required: RequiredCount
@@ -88,8 +90,8 @@ class DistributionFacts(ContractModel):
 
 
 CHARTS = ("funnel", "required", "counts", "criteria", "careers")
-"""화면 분포 차트. 서류 통과 목표까지 · 필수 조건 충족 현황 · 필수 조건 충족자의 항목 충족 수 · 항목별로 걸린 지원자 ·
-경력별 필수 조건 충족 비율이다."""
+"""화면 분포 차트. 서류 통과 목표까지 · 필수 조건 충족 현황 · 필수 조건 통과자의 항목 충족 수 · 항목별로 걸린 지원자 ·
+경력별 필수 조건 통과 비율이다."""
 
 
 class DistributionNote(ContractModel):
@@ -102,14 +104,14 @@ class DistributionNote(ContractModel):
 
 class _Charts(BaseModel):
     funnel: str = Field(
-        description="지원자에서 서류 통과 목표까지(전체 → 분석 완료 → 필수 조건 충족 → 목표) 차트에서 읽을 점 한 문장"
+        description="지원자에서 서류 통과 목표까지(전체 → 분석 완료 → 필수 조건 통과 → 목표) 차트에서 읽을 점 한 문장"
     )
     required: str = Field(description="필수 조건 충족 현황(모두 충족 · 미충족 · 확인 필요) 차트에서 읽을 점 한 문장")
-    counts: str = Field(description="필수 조건 충족자의 항목 충족 수별 인원과 목표선 차트에서 읽을 점 한 문장")
+    counts: str = Field(description="필수 조건 통과자의 항목 충족 수별 인원과 목표선 차트에서 읽을 점 한 문장")
     criteria: str = Field(
         description="항목별로 걸린 지원자 차트에서 읽을 점 한 문장 (걸리는 항목, 확인 필요가 많은 항목)"
     )
-    careers: str = Field(description="경력별 필수 조건 충족 비율 차트에서 읽을 점 한 문장. 나이로 읽히게 쓰지 않는다")
+    careers: str = Field(description="경력별 필수 조건 통과 비율 차트에서 읽을 점 한 문장. 나이로 읽히게 쓰지 않는다")
 
 
 class _Draft(BaseModel):
@@ -122,14 +124,16 @@ SYSTEM = f"""너는 채용 담당자를 돕는 Report Agent다. 서류 전형 �
 (charts) 쓴다. 차트 문장은 그 차트의 자료만 보고 쓴다.
 
 - 차트 문장은 자료 끝의 '차트마다 눈에 띄는 점'에서 그 차트의 숫자를 하나 이상 그대로 쓰고, 어느 항목 · 구간인지
-  이름을 밝힌다. 예: '3~4년 경력은 필수 조건 충족이 78%로, 5~6년(100%)보다 낮아요.'
+  이름을 밝힌다. 예: '3~4년 경력은 필수 조건 통과가 78%로, 5~6년(100%)보다 낮아요.'
 - 차트 문장은 그 차트에서 무엇이 보이는지 쓴다. '확인해 보세요 · 살펴보세요' 같은 할 일은 차트 문장에 쓰지 않고
   lines에만 쓴다. '차이가 있어요 · 많아요'처럼 어디가 얼마나인지 없이 끝내지 않는다.
-- lines는 차트 문장을 되풀이하지 않는다. 숫자 사이의 관계(목표와 필수 조건 충족자의 차이, 많이 걸리는 필수 조건,
+- lines는 차트 문장을 되풀이하지 않는다. 숫자 사이의 관계(목표와 필수 조건 통과자의 차이, 많이 걸리는 필수 조건,
   서류만으로 판단이 어려운 항목, 다시 볼 지원자를 볼 까닭)를 읽어 다음에 할 일로 이어지게 쓴다.
 - 숫자는 받은 자료에 있는 값만 쓴다. 새로 계산한 숫자는 쓰지 않는다.
 - 항목은 코드(Q-01)가 아니라 짧은 이름(예: Java · Kotlin 경력)으로 쓴다.
-- '선 위', '선 아래', '경계 그룹' 같은 내부 말은 쓰지 않고 '필수 조건을 모두 충족한 사람'처럼 풀어 쓴다.
+- '선 위', '선 아래', '경계 그룹' 같은 내부 말은 쓰지 않고 '필수 조건을 통과한 사람'처럼 풀어 쓴다.
+- 필수 조건을 통과한 사람에는 확인 필요가 남아 면접에서 확인할 사람도 들어 있다. '모두 충족'은 필수 조건 충족 현황의
+  모두 충족 인원에만 쓴다.
 - 합격 · 불합격, 순위('가장', '제일'), 누구를 뽑으라는 말은 쓰지 않는다. 지원자 개인은 다루지 않는다.
 - 나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 쓰지 않는다.
 - 해요체(~어요 · ~예요)로 짧게 쓴다.
@@ -144,8 +148,9 @@ def facts_text(facts: DistributionFacts) -> str:
 
     lines = [
         f"전체 지원자 {facts.total}명, 서류 분석 완료 {facts.analyzed}명",
-        f"필수 조건을 모두 충족한 사람 {facts.above_line}명 (전체의 {share(facts.above_line, facts.total)})",
-        f"서류 통과 목표 {facts.target}명, 필수 조건 충족자와 목표의 차이 {facts.above_line - facts.target}명",
+        f"필수 조건을 통과한 사람 {facts.above_line}명 (전체의 {share(facts.above_line, facts.total)}), "
+        f"이 가운데 확인이 필요한 필수 조건이 있어 면접에서 확인할 사람 {facts.above_line_unknown}명",
+        f"서류 통과 목표 {facts.target}명, 필수 조건 통과자와 목표의 차이 {facts.above_line - facts.target}명",
     ]
     if facts.passed is not None:
         lines.append(f"담당자가 합격 처리한 인원 {facts.passed}명")
@@ -154,7 +159,8 @@ def facts_text(facts: DistributionFacts) -> str:
     lines.append(
         f"필수 조건: 모두 충족 {required.met}명({share(required.met, whole)}), "
         f"미충족 {required.unmet}명({share(required.unmet, whole)}), "
-        f"확인 필요 {required.unknown}명({share(required.unknown, whole)}). 부분 충족도 필수 조건을 채운 것으로 셌다"
+        f"확인 필요 {required.unknown}명({share(required.unknown, whole)}). 부분 충족도 필수 조건을 채운 것으로 셌다. "
+        "확인 필요에는 통과로 보고 면접에서 확인할 사람과 아직 판정이 없는 사람이 함께 들어 있다"
     )
     lines.append("항목별 판정 (충족 · 부분 · 미충족 · 확인 필요, 충족이 아닌 비율):")
     for item in facts.criteria:
@@ -167,7 +173,7 @@ def facts_text(facts: DistributionFacts) -> str:
         )
     if facts.counts:
         shown = ", ".join(f"{bucket.value}개 {bucket.count}명" for bucket in facts.counts)
-        lines.append(f"필수 조건 충족자의 항목 충족 수별 인원: {shown}")
+        lines.append(f"필수 조건 통과자의 항목 충족 수별 인원: {shown}")
     if facts.cut:
         cut = facts.cut
         lines.append(
@@ -178,7 +184,7 @@ def facts_text(facts: DistributionFacts) -> str:
         lines.append(f"다시 볼 지원자 '{group.label}' {group.size}명: {group.reason}")
     for band in facts.careers:
         lines.append(
-            f"경력 {band.label}: 전체 {band.all}명 중 필수 조건 충족 {band.above_line}명"
+            f"경력 {band.label}: 전체 {band.all}명 중 필수 조건 통과 {band.above_line}명"
             f"({share(band.above_line, band.all)})"
         )
     lines.append("차트마다 눈에 띄는 점 (코드가 고른 사실이다. 차트 문장에 이 숫자를 그대로 쓴다):")
@@ -202,7 +208,7 @@ def highlights(facts: DistributionFacts) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     gap = facts.above_line - facts.target
     side = f"보다 {abs(gap)}명 {'많아요' if gap > 0 else '적어요'}" if gap else "과 같아요"
-    found["funnel"] = [f"필수 조건 충족 {facts.above_line}명이 서류 통과 목표 {facts.target}명{side}"]
+    found["funnel"] = [f"필수 조건 통과 {facts.above_line}명이 서류 통과 목표 {facts.target}명{side}"]
     required = facts.required
     if whole := required.met + required.unmet + required.unknown:
         found["required"] = [
@@ -211,7 +217,7 @@ def highlights(facts: DistributionFacts) -> dict[str, list[str]]:
         ]
     if facts.counts:
         most = max(facts.counts, key=lambda bucket: bucket.count)
-        found["counts"] = [f"필수 조건 충족자 중 항목 {most.value}개를 충족한 사람이 {most.count}명으로 가장 많아요"]
+        found["counts"] = [f"필수 조건 통과자 중 항목 {most.value}개를 충족한 사람이 {most.count}명으로 가장 많아요"]
         if cut := facts.cut:
             found["counts"].append(
                 f"목표 {facts.target}명째가 항목 {cut.get('value')}개 충족이고, "
@@ -239,7 +245,7 @@ def highlights(facts: DistributionFacts) -> dict[str, list[str]]:
         def shown(band: CareerCount) -> str:
             return f"{band.label} {_share(band.above_line, band.all)}({band.all}명 중 {band.above_line}명)"
 
-        point = f"필수 조건 충족 비율이 가장 낮은 경력: {shown(low)}"
+        point = f"필수 조건 통과 비율이 가장 낮은 경력: {shown(low)}"
         if high is not low:
             point += f", 가장 높은 경력: {shown(high)}"
         found["careers"] = [point]

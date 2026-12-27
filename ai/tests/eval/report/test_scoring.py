@@ -28,7 +28,10 @@ def test_dataset_cases_cover_every_kind_and_known_splits() -> None:
     # 자격요건 4/5인 3명은 각자 못 채운 항목이 갈린다
     assert {"Q-03", "Q-04", "Q-05"} <= set(expected_splits(CASES["C3"].targets))
     facts = distribution(10)
-    assert (facts.above_line, facts.target) == (26, 10)
+    assert (facts.above_line, facts.target) == (27, 10)
+    # 서류를 읽지 못해 모두 확인 필요인 윤태오도 통과로 세고, 면접에서 확인할 사람으로 따로 센다
+    assert facts.above_line_unknown == 1
+    assert (facts.required.met, facts.required.unmet, facts.required.unknown) == (26, 3, 1)
     assert facts.cut is not None and facts.cut["value"] == 6
     assert distribution(30).cut is None
 
@@ -83,16 +86,16 @@ def test_distribution_score_counts_numbers_from_another_chart_as_a_link_miss() -
     case = CASES["D1"]
     facts = distribution(10)
     allowed = chart_numbers(facts)
-    assert "26" in allowed["funnel"] and "26" not in allowed["careers"]
+    assert "27" in allowed["funnel"] and "27" not in allowed["careers"]
     note = DistributionNote(
-        lines=["필수 조건을 모두 충족한 26명이 목표 10명보다 많아요."],
-        # 경력 차트 문장에 깔때기 차트의 숫자(26명)를 섞어 쓴 문장
-        charts={"careers": "필수 조건 충족자 26명은 경력 구간마다 고르게 있어요.", "funnel": "목표보다 16명 많아요."},
+        lines=["필수 조건을 통과한 27명이 목표 10명보다 많아요."],
+        # 경력 차트 문장에 깔때기 차트의 숫자(27명)를 섞어 쓴 문장
+        charts={"careers": "필수 조건 통과자 27명은 경력 구간마다 고르게 있어요.", "funnel": "목표보다 17명 많아요."},
     )
     score = score_distribution(case, facts, note, run=1)
     # 자료에 있는 숫자라 위반은 아니지만, 그 차트의 숫자가 아니라 근거 연결을 깎는다
     assert not any(v.startswith("차트 careers") for v in score.violations)
-    assert any(m.startswith("차트 careers") and "26" in m for m in score.misplaced)
+    assert any(m.startswith("차트 careers") and "27" in m for m in score.misplaced)
     assert not any(m.startswith("차트 funnel") for m in score.misplaced)
     assert any("해설이 빠졌다" in v for v in score.violations)
     linkage = summarize([score])["linkage"]

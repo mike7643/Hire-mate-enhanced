@@ -81,7 +81,14 @@ def fills(criterion: dict[str, Any], mark: str) -> bool:
 
 
 def missing_required(applicant: dict[str, Any]) -> list[str]:
-    return [cid for cid in REQUIRED if not fills(CRITERIA[cid], applicant["criteria"][cid]["verdict"])]
+    """통과하지 못한 필수 조건. 확인 필요는 통과로 보고 unknown_required에 둔다."""
+    marks = {cid: applicant["criteria"][cid]["verdict"] for cid in REQUIRED}
+    return [cid for cid, mark in marks.items() if mark != "UNKNOWN" and not fills(CRITERIA[cid], mark)]
+
+
+def unknown_required(applicant: dict[str, Any]) -> list[str]:
+    """통과로 보고 면접에서 확인할 필수 조건."""
+    return [cid for cid in REQUIRED if applicant["criteria"][cid]["verdict"] == "UNKNOWN"]
 
 
 def above_line(applicant: dict[str, Any]) -> bool:
@@ -90,11 +97,9 @@ def above_line(applicant: dict[str, Any]) -> bool:
 
 def required_mark(applicant: dict[str, Any]) -> str:
     """backend ReportBundles.required와 같다: 모두 채웠으면 MET, 미충족이 하나라도 있으면 NOT_MET, 나머지 UNKNOWN."""
-    missing = missing_required(applicant)
-    if not missing:
-        return "MET"
-    marks = [applicant["criteria"][cid]["verdict"] for cid in missing]
-    return "NOT_MET" if any(mark in ("NOT_MET", "PARTIAL") for mark in marks) else "UNKNOWN"
+    if missing_required(applicant):
+        return "NOT_MET"
+    return "UNKNOWN" if unknown_required(applicant) else "MET"
 
 
 def stage_decisions() -> dict[str, str]:
@@ -293,7 +298,7 @@ def distribution(target: int) -> DistributionFacts:
         groups.append(
             GroupCount(
                 label="목표 인원에서 동점인 지원자",
-                reason=f"필수 조건 충족자 중 목표 {target}명째와 충족 개수({value}개)가 같은 지원자예요. "
+                reason=f"필수 조건을 통과한 지원자 중 목표 {target}명째와 충족 개수({value}개)가 같은 지원자예요. "
                 "개수로는 구분되지 않아요.",
                 size=last - first + 1,
             )
@@ -302,7 +307,7 @@ def distribution(target: int) -> DistributionFacts:
     groups.append(
         GroupCount(
             label="필수 조건을 조금 못 채운 지원자",
-            reason=f"필수 조건 중 못 채웠거나 확인이 필요한 것이 {MAX_MISSING_REQUIRED}개 이하인 지원자예요.",
+            reason=f"필수 조건 중 못 채웠거나 판정이 없는 것이 {MAX_MISSING_REQUIRED}개 이하인 지원자예요.",
             size=len(below),
         )
     )
@@ -330,6 +335,7 @@ def distribution(target: int) -> DistributionFacts:
         total=len(APPLICANTS),
         analyzed=len(APPLICANTS),
         above_line=len(above),
+        above_line_unknown=sum(1 for a in above if unknown_required(a)),
         target=target,
         passed=0,
         required=RequiredCount(met=marks["MET"], unmet=marks["NOT_MET"], unknown=marks["UNKNOWN"]),
