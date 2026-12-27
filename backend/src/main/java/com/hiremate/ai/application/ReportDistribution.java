@@ -12,7 +12,7 @@ import java.util.UUID;
  *
  * @param total 전형 지원자 수
  * @param analyzed 서류 분석이 끝난 지원자 수
- * @param aboveLine 선 위(필수 조건 모두 충족 또는 담당자가 올림) 지원자 수
+ * @param aboveLine 선 위(필수 조건을 모두 충족, 부분 충족했거나 담당자가 올림) 지원자 수
  * @param target 서류 통과 목표 인원. 요청에 없으면 defaultTarget이다
  * @param defaultTarget 공고 채용 인원 × targetMultiplier
  * @param hireCount 공고 채용 인원. 공고에 없으면 평가 기준의 선발 인원이다
@@ -59,7 +59,8 @@ public record ReportDistribution(UUID stageId, int total, int analyzed, int abov
     }
 
     /**
-     * 필수 조건 판정별 인원. 미충족은 하나라도 미충족 · 부분 충족, 확인 필요는 확인 필요만 남았거나 분석 전이다.
+     * 필수 조건 판정별 인원. 충족은 모두 충족이거나 부분 충족, 미충족은 하나라도 미충족, 확인 필요는 확인 필요만 남았거나 분석
+     * 전이다.
      *
      * @param criterionIds 필수로 체크한 평가 항목 ID
      */
@@ -102,7 +103,7 @@ public record ReportDistribution(UUID stageId, int total, int analyzed, int abov
      * @param metCount 자격요건 + 우대사항 충족 개수
      * @param unknownCount 확인 필요 판정 개수
      * @param partialCount 부분 충족 판정 개수
-     * @param missingRequired 충족하지 못했거나 확인이 필요한 필수 조건의 항목 글
+     * @param missingRequired 충족하지 못했거나 확인이 필요한 필수 조건의 항목 글. 부분 충족은 넣지 않는다
      */
     public record Person(UUID applicationId, String name, @Schema(nullable = true) Integer careerYears,
             int metCount, int criterionTotal, int talentCount, int unknownCount, int partialCount,

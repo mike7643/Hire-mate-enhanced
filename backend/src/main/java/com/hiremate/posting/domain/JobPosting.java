@@ -240,7 +240,7 @@ public class JobPosting {
 
     /**
      * 서류 평가 비중과 중요도. 정한 적이 없는 초안은 우대사항의 필수 표시를 높음으로 읽는다. 이 값이 생기기 전에 게시한 공고면
-     * null이다 (충족 개수 순서를 그대로 쓴다).
+     * null이다 (충족 개수 순서를 쓰고 부분 충족은 절반으로 센다).
      */
     public PostingEvaluation evaluation() {
         if (evaluationWeights != null || publishedAt != null) {

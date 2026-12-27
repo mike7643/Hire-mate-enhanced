@@ -245,7 +245,7 @@ public class PostingService {
 
     /**
      * 게시하며 고정한 서류 평가 비중과 중요도. 작성 중이거나, 중요도가 생기기 전에 게시한 공고면 비어 있다.
-     * 비어 있는 게시 공고는 지원자를 충족 개수 순으로 세운다.
+     * 비어 있는 게시 공고는 지원자를 충족 개수(부분 충족은 절반) 순으로 세운다.
      */
     @Transactional(readOnly = true)
     public Optional<PostingEvaluation> evaluation(UUID companyId, UUID recruitmentId) {

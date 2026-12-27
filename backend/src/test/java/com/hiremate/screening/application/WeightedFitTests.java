@@ -3,6 +3,7 @@ package com.hiremate.screening.application;
 import static com.hiremate.apply.CriterionMark.MET;
 import static com.hiremate.apply.CriterionMark.NOT_MET;
 import static com.hiremate.apply.CriterionMark.PARTIAL;
+import static com.hiremate.apply.CriterionMark.UNKNOWN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.hiremate.apply.CriterionMark;
@@ -32,7 +33,35 @@ class WeightedFitTests {
 
         assertThat(low).isPositive();
         assertThat(high).isEqualTo(3 * low);
-        assertThat(fit.value(Map.of("P-01", PARTIAL), List.of())).isZero();
+    }
+
+    @Test
+    @DisplayName("부분 충족은 충족의 절반이다: 같은 중요도의 부분 충족 두 줄은 충족 한 줄과 같은 값이다")
+    void partialCountsAsHalfOfMet() {
+        WeightedFit fit = fit(new AreaWeights(35, 30, 35), List.of("가", "나", "다"), List.of("라"), List.of("협업"),
+                ImportanceMarks.NONE, ImportanceMarks.NONE);
+
+        long met = fit.value(Map.of("Q-01", MET), List.of());
+        long partial = fit.value(Map.of("Q-01", PARTIAL), List.of());
+
+        assertThat(met).isGreaterThan(partial);
+        assertThat(partial).isGreaterThan(fit.value(Map.of("Q-01", NOT_MET), List.of())).isPositive();
+        assertThat(fit.value(Map.of("Q-01", UNKNOWN), List.of())).isZero();
+        assertThat(2 * partial).isEqualTo(met);
+        assertThat(fit.value(Map.of("Q-02", PARTIAL, "Q-03", PARTIAL), List.of())).isEqualTo(met);
+    }
+
+    @Test
+    @DisplayName("조건형(있다/없다) 줄의 부분 충족은 세지 않는다")
+    void partialOfConditionIsNotCounted() {
+        WeightedFit fit = WeightedFit.of(
+                new PostingEvaluation(null, ImportanceMarks.NONE, ImportanceMarks.NONE, ImportanceMarks.NONE,
+                        new AreaWeights(100, 0, 0)),
+                List.of(criterion("Q-01", ScreeningRubric.Category.QUALIFICATION, "학사 이상",
+                        ScreeningRubric.CriterionType.CONDITION)), List.of());
+
+        assertThat(fit.value(Map.of("Q-01", MET), List.of())).isPositive();
+        assertThat(fit.value(Map.of("Q-01", PARTIAL), List.of())).isZero();
     }
 
     @Test
@@ -102,9 +131,14 @@ class WeightedFitTests {
     private static void add(List<ScreeningRubric.Criterion> criteria, ScreeningRubric.Category category,
             String prefix, List<String> texts) {
         for (int index = 0; index < texts.size(); index++) {
-            criteria.add(new ScreeningRubric.Criterion("%s-%02d".formatted(prefix, index + 1), category,
-                    texts.get(index), false, ScreeningRubric.CriterionType.SINGLE,
-                    new ScreeningRubric.EvaluationRules("", null, ""), List.of()));
+            criteria.add(criterion("%s-%02d".formatted(prefix, index + 1), category, texts.get(index),
+                    ScreeningRubric.CriterionType.COMPOSITE));
         }
+    }
+
+    private static ScreeningRubric.Criterion criterion(String id, ScreeningRubric.Category category, String text,
+            ScreeningRubric.CriterionType type) {
+        return new ScreeningRubric.Criterion(id, category, text, false, type,
+                new ScreeningRubric.EvaluationRules("", null, ""), List.of());
     }
 }

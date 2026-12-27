@@ -56,8 +56,9 @@ function Form({ settings }: { settings: EvaluationSettings }) {
   return (
     <SettingsSection title="평가 기준" saving={save.isPending} onSave={onSave}>
       <p className="text-sm text-muted-foreground">
-        서류 전형에서 필수 자격요건을 모두 충족한 지원자를 어떤 순서로 볼지 정해요. 합격, 불합격은
-        정하지 않아요. 새로 게시하는 공고부터 쓰고, 이미 게시한 공고에는 적용되지 않아요.
+        서류 전형에서 필수 자격요건을 모두 채운(부분 충족 포함) 지원자를 어떤 순서로 볼지 정해요.
+        부분 충족은 충족의 절반만 반영해요. 합격, 불합격은 정하지 않아요. 새로 게시하는 공고부터
+        쓰고, 이미 게시한 공고에는 적용되지 않아요.
       </p>
       <SettingsRow label="서류 평가 비중">
         <div className="pt-1">

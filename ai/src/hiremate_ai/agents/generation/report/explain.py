@@ -154,7 +154,7 @@ def facts_text(facts: DistributionFacts) -> str:
     lines.append(
         f"필수 조건: 모두 충족 {required.met}명({share(required.met, whole)}), "
         f"미충족 {required.unmet}명({share(required.unmet, whole)}), "
-        f"확인 필요 {required.unknown}명({share(required.unknown, whole)})"
+        f"확인 필요 {required.unknown}명({share(required.unknown, whole)}). 부분 충족도 필수 조건을 채운 것으로 셌다"
     )
     lines.append("항목별 판정 (충족 · 부분 · 미충족 · 확인 필요, 충족이 아닌 비율):")
     for item in facts.criteria:

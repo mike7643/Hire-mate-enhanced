@@ -142,8 +142,38 @@ describe('분포 리포트', () => {
   it('맨 위 요약을 숫자로 만든다', () => {
     expect(insightLines(distribution)).toEqual([
       '필수 조건을 모두 충족한 80명이 목표 60명보다 20명 많아요. 충족 8개인 30명 사이에서 선발이 갈려요.',
-      "가장 많이 걸리는 필수 조건은 'Java 서버 개발 경력 3년 이상'(Q-01)이에요. 73%가 충족이 아니에요(미충족 · 부분 50%, 확인 필요 23%).",
+      "가장 많이 걸리는 필수 조건은 'Java 서버 개발 경력 3년 이상'(Q-01)이에요. 73%가 채우지 못했어요(미충족 50%, 확인 필요 23%).",
     ])
+  })
+
+  it('많이 걸리는 필수 조건을 고를 때 부분 충족은 채운 것으로 본다', () => {
+    const line = distribution.criteria.find((criterion) => criterion.required)!
+    const lines = insightLines({
+      ...distribution,
+      criteria: [
+        {
+          ...line,
+          criterionId: 'Q-01',
+          text: '부분 충족이 많은 조건',
+          met: 10,
+          partial: 90,
+          notMet: 0,
+          unknown: 0,
+        },
+        {
+          ...line,
+          criterionId: 'Q-02',
+          text: '미충족이 있는 조건',
+          met: 80,
+          partial: 0,
+          notMet: 20,
+          unknown: 0,
+        },
+      ],
+    })
+    expect(lines).toContain(
+      "가장 많이 걸리는 필수 조건은 '미충족이 있는 조건'(Q-02)이에요. 20%가 채우지 못했어요(미충족 20%, 확인 필요 0%).",
+    )
   })
 
   it('목표 인원을 바꾸면 그 인원으로 다시 센다', () => {

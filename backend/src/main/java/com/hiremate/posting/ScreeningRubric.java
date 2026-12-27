@@ -36,7 +36,7 @@ public record ScreeningRubric(UUID companyId, UUID recruitmentId, String criteri
      *
      * @param criterionId 예: Q-01, P-01
      * @param important 중요(필수) 표시. 공고 작성 화면에서 '필수'로 표시한 줄이다. 서류 전형 기준선은 필수 자격요건을 모두
-     *        충족했는지로 가르고, 면접 질문을 정리할 때도 참고한다. 서류 점수에는 쓰지 않는다
+     *        채웠는지(충족이나 부분 충족)로 가르고, 면접 질문을 정리할 때도 참고한다. 서류 점수에는 쓰지 않는다
      * @param certificates 자격증 보유 조건이면 인정하는 자격증 이름
      */
     public record Criterion(String criterionId, Category category, String text, boolean important,

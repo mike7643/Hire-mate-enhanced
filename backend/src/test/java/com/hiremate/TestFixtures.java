@@ -48,6 +48,11 @@ public final class TestFixtures {
 
     private static Posting publish(TestApi hr, boolean requirePortfolio, String stagePlan, boolean blind,
             Map<String, Object> lines) throws Exception {
+        return publish(hr, requirePortfolio, stagePlan, blind, lines, Map.of());
+    }
+
+    private static Posting publish(TestApi hr, boolean requirePortfolio, String stagePlan, boolean blind,
+            Map<String, Object> lines, Map<String, String> types) throws Exception {
         JsonNode draft = json(expect(hr.post("/api/recruitments", null), 201));
         String id = draft.path("recruitmentId").asString();
         String base = "/api/recruitments/" + id + "/posting";
@@ -72,7 +77,7 @@ public final class TestFixtures {
             expect(hr.post(base + "/suggestion/apply", null), 200);
         }
         Instant now = Instant.now();
-        confirmCriteria(hr, base);
+        confirmCriteria(hr, base, types);
         expect(hr.post(base + "/publish", Map.of("openAt", now.minus(1, ChronoUnit.HOURS).toString(),
                 "closeAt", now.plus(3, ChronoUnit.DAYS).toString())), 200);
         return new Posting(id, draft.path("postingId").asString());
@@ -102,6 +107,17 @@ public final class TestFixtures {
                 + "where recruitment_id = ?",
                 "{\"areas\": {\"qualification\": %d, \"preference\": %d, \"talent\": %d}}"
                         .formatted(qualification, preference, talent), recruitmentId);
+    }
+
+    /**
+     * 부분 충족 규칙 테스트용 공고. 줄은 publishWithRubricLines와 같고 필수는 Q-01, Q-02, Q-03이다.
+     * Q-01은 조건형(있다/없다)이고 Q-03, P-01, P-02는 부분 충족이 있는 복합 경험형, 나머지는 단일형이다.
+     */
+    public static Posting publishWithPartialLines(TestApi hr) throws Exception {
+        return publish(hr, false, null, false, Map.of("qualifications", RUBRIC_QUALIFICATIONS,
+                "preferred", RUBRIC_PREFERRED, "requiredQualifications", RUBRIC_QUALIFICATIONS.subList(0, 3)),
+                Map.of(RUBRIC_QUALIFICATIONS.get(0), "CONDITION", RUBRIC_QUALIFICATIONS.get(2), "COMPOSITE",
+                        RUBRIC_PREFERRED.get(0), "COMPOSITE", RUBRIC_PREFERRED.get(1), "COMPOSITE"));
     }
 
     /** 지원서 구성을 정한 공고. 구성 모양은 PUT 공고의 applicationForm이다 (applicationForm, section, question). */
@@ -201,6 +217,11 @@ public final class TestFixtures {
      * 게시한 공고면 아무것도 하지 않는다.
      */
     public static void confirmCriteria(TestApi hr, String base) throws Exception {
+        confirmCriteria(hr, base, Map.of());
+    }
+
+    /** types는 초안과 다르게 확인할 줄 글과 종류다. */
+    private static void confirmCriteria(TestApi hr, String base, Map<String, String> types) throws Exception {
         JsonNode view = json(expect(hr.post(base + "/criteria/draft", null), 200));
         if (view.path("locked").asBoolean()) {
             return;
@@ -214,6 +235,11 @@ public final class TestFixtures {
             input.put("met", line.path("met").asString());
             input.put("partial", line.path("partial").isNull() ? null : line.path("partial").asString());
             input.put("unmet", line.path("unmet").asString());
+            String type = types.get(line.path("text").asString());
+            if (type != null) {
+                input.put("criterionType", type);
+                input.put("partial", type.equals("COMPOSITE") ? "일부만 했다" : null);
+            }
             lines.add(input);
         }
         expect(hr.put(base + "/criteria", Map.of("lines", lines)), 200);
