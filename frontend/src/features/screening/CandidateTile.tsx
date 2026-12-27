@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ApplicantIcon } from '@/components/ApplicantIcon'
-import { analysisFailed, careerYearsLabel, type CandidateRow } from '@/features/screening/api'
+import { cardProblem, careerYearsLabel, type CandidateRow } from '@/features/screening/api'
 import { cn } from '@/lib/utils'
 
 /**
@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils'
  * 합격은 초록, 불합격은 빨강 배경이고, AI가 고른 지원자는 보라 테두리다.
  * 서류 전형에서 필수 조건을 못 채운 지원자(선 아래)는 회색이다. 확인 필요인 필수 조건은 통과로 보므로, 선 위 지원자에
  * 면접에서 확인할 개수를 한 줄로 붙이고 마우스를 올리면 어느 조건인지 보여 준다. 카드를 누르면 지원자 카드가 열리고,
- * 분석에 실패한 미결정 지원자는 빨간 테두리와 '분석 실패' 글자로 알린다. 담당자가 보지 못한 채 확정되지 않게 한다.
+ * 분석에 실패했거나(분석 실패) 서류의 글자를 읽지 못한(서류를 읽지 못함) 미결정 지원자는 빨간 테두리와 글자로 알린다.
+ * 담당자가 보지 못한 채 확정되지 않게 한다. 읽지 못한 지원자에는 면접에서 확인할 개수를 붙이지 않는다.
  * 넣기 · 빼기 · ↑는 오른쪽 위 버튼으로 한다. 평가 전형은 경력 옆에 평가 점수(외부 평가 결과)를 붙인다.
  */
 export function CandidateTile({
@@ -39,9 +40,11 @@ export function CandidateTile({
 }) {
   const gray = documentStage && !row.aboveLine && !suspect
   const missing = documentStage ? row.missingRequired.length : 0
-  const unknown = documentStage ? row.unknownRequired : []
-  const failed = analysisFailed(row)
+  const unknown = documentStage && !row.unreadable ? row.unknownRequired : []
+  const problem = cardProblem(row)
   const hints = [
+    row.unreadable &&
+      '서류의 글자를 읽지 못했어요. 지원자 카드에서 원본을 확인하거나 다시 읽을 수 있어요.',
     gray && missing > 0 && `필수 조건 ${missing}개를 채우지 못했거나 아직 판정하지 못했어요`,
     unknown.length > 0 &&
       `면접에서 확인할 항목: ${unknown.map((id) => labels?.get(id) ?? id).join(', ')}`,
@@ -57,7 +60,7 @@ export function CandidateTile({
         row.decision === 'FAIL' && 'border-fail-foreground/30 bg-fail',
         gray && row.decision === 'PENDING' && 'border-dashed bg-muted/50',
         suspect && row.decision === 'PENDING' && 'border-amber-200 bg-amber-50',
-        failed && 'border-solid border-destructive',
+        problem && 'border-solid border-destructive',
         row.aiSelected && 'border-ai shadow-[0_3px_10px_-4px_var(--ai)] ring-1 ring-ai/30',
         active && !row.aiSelected && 'border-foreground/40',
       )}
@@ -77,8 +80,8 @@ export function CandidateTile({
         <span className="truncate">{row.name}</span>
       </button>
       <span className={cn('truncate text-xs text-muted-foreground', gray && 'opacity-80')}>
-        {failed ? (
-          <span className="font-semibold text-destructive">분석 실패</span>
+        {problem ? (
+          <span className="font-semibold text-destructive">{problem}</span>
         ) : (
           careerYearsLabel(row)
         )}

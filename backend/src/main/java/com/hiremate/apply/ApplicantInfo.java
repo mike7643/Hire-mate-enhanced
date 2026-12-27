@@ -16,18 +16,20 @@ import java.util.UUID;
  * @param criterionMarks 평가 항목 ID별 판정. 분석 전이면 비어 있다
  * @param highTalents 상으로 판정한 인재상 제목. 판정 전이면 비어 있다 (항목별 판정과 함께 backend 안에서만 쓴다)
  * @param midTalents 중으로 판정한 인재상 제목. 판정 전이면 비어 있다
+ * @param unreadable 분석이 끝났지만 서류의 글자를 하나도 읽지 못했는가. 지원자 자격이 아니라 파일 문제다 (backend 안에서만 쓴다)
  */
 public record ApplicantInfo(UUID applicationId, UUID recruitmentId, int applicationNo, String name, String email,
         @Schema(nullable = true) Integer careerYears, @Schema(nullable = true) String lastCompany,
         List<String> shortfalls, AnalysisStatus analysisStatus, Instant submittedAt,
         @JsonIgnore Map<String, CriterionMark> criterionMarks, @JsonIgnore List<String> highTalents,
-        @JsonIgnore List<String> midTalents) {
+        @JsonIgnore List<String> midTalents, @JsonIgnore Boolean unreadable) {
 
     public ApplicantInfo {
         shortfalls = shortfalls == null ? List.of() : List.copyOf(shortfalls);
         criterionMarks = criterionMarks == null ? Map.of() : Map.copyOf(criterionMarks);
         highTalents = highTalents == null ? List.of() : List.copyOf(highTalents);
         midTalents = midTalents == null ? List.of() : List.copyOf(midTalents);
+        unreadable = unreadable != null && unreadable;
     }
 
     /** 항목별 판정이 없는 지원자 (테스트). */
@@ -35,7 +37,7 @@ public record ApplicantInfo(UUID applicationId, UUID recruitmentId, int applicat
             Integer careerYears, String lastCompany, List<String> shortfalls, AnalysisStatus analysisStatus,
             Instant submittedAt) {
         this(applicationId, recruitmentId, applicationNo, name, email, careerYears, lastCompany, shortfalls,
-                analysisStatus, submittedAt, Map.of(), List.of(), List.of());
+                analysisStatus, submittedAt, Map.of(), List.of(), List.of(), false);
     }
 
     /** 블라인드 채용에서 이름 대신 부르는 말. 마지막 전형 결과를 확정하기 전까지 쓴다. */

@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BeforeValidator, Field, PlainSerializer
 
-from hiremate_ai.contract import ContentDocument, ContractModel, PdfPage
+from hiremate_ai.contract import ContentDocument, ContractModel, DocumentType, PdfPage
 
 SectionKind = Literal["CAREER", "PROJECT", "EDUCATION", "ACTIVITY", "AWARD", "CERTIFICATE", "LANGUAGE"]
 FileType = Literal["RESUME", "PORTFOLIO", "EXPERIENCE"]
@@ -292,6 +292,30 @@ class IntakeReadRequest(ContractModel):
     blind: bool
     form: FormSpec
     documents: list[IntakeFile]
+
+
+class TranscribeFile(ContractModel):
+    document_id: UUID
+    type: DocumentType
+    page_count: int = Field(ge=0)
+    content: Base64Pdf
+
+
+class DocumentTranscribeRequest(ContractModel):
+    """제출한 서류를 쪽 이미지로 다시 읽는 작업(application/transcribe)의 요청 (apply.DocumentTranscribeRequest)."""
+
+    documents: list[TranscribeFile]
+
+
+class TranscriptDocument(ContractModel):
+    document_id: UUID
+    pages: list[FilePage] = Field(default_factory=list)
+
+
+class DocumentTranscript(ContractModel):
+    """다시 읽은 서류의 쪽별 글 (apply.DocumentTranscript). 보이는 글자만 담고 그림 설명은 담지 않는다."""
+
+    documents: list[TranscriptDocument] = Field(default_factory=list)
 
 
 class IntakePosting(ContractModel):

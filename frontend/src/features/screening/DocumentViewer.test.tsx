@@ -75,6 +75,23 @@ const detail = {
   originalsWithName: ['RESUME'],
 } as unknown as CandidateDetail
 
+describe('DocumentViewer 서류를 읽지 못한 지원자', () => {
+  it('분석 탭과 서류 탭에서 분석 결과 대신 글자를 읽지 못했다고 알린다', () => {
+    const unreadable = {
+      ...detail,
+      row: { ...detail.row, unreadable: true },
+      documents: detail.documents.map((document) => ({ ...document, text: '' })),
+    }
+    render(<DocumentViewer stageId="s1" recruitmentId="r1" detail={unreadable} />)
+    expect(screen.getByText(/글자를 읽지 못해 분석한 내용이 없어요/)).toBeInTheDocument()
+    expect(screen.queryByText('조건 확인')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '이력서' }))
+    expect(screen.getByText(/PDF에서 글자를 읽지 못했어요/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '원본 PDF' })).toBeInTheDocument()
+  })
+})
+
 /** 공통 칸 지원서. 이력서는 원본 PDF가 있고, 포트폴리오 · 자기소개서는 칸에 적은 글만 있다 */
 const structured = {
   row: { applicationId: 'app-1', analysisStatus: 'DONE' },

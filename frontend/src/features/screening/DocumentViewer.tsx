@@ -62,11 +62,7 @@ export function DocumentViewer({
   const [switched, setSwitched] = useState(false)
   const paged = (detail.pageDocuments ?? []).some((type) => type === tab)
   const fullText = paged !== switched
-  const analysis = useCandidateAnalysis(
-    stageId,
-    detail.row.applicationId,
-    detail.row.analysisStatus,
-  )
+  const analysis = useCandidateAnalysis(stageId, detail.row.applicationId, detail.row)
   const document = detail.documents.find((item) => item.type === tab)
   // 블라인드 채용에서 원본을 열면 이름이 보이는 서류
   const originalShowsName = detail.originalsWithName.some((type) => type === tab)
@@ -114,7 +110,7 @@ export function DocumentViewer({
           stageId={stageId}
           recruitmentId={recruitmentId}
           applicationId={detail.row.applicationId}
-          status={detail.row.analysisStatus}
+          row={detail.row}
           loading={analysis.isPending}
           analysis={analysis.data}
           documents={detail.documents}
@@ -161,7 +157,11 @@ export function DocumentViewer({
                     : null
                 }
               />
-              {hasDigest && !fullText ? (
+              {detail.row.unreadable ? (
+                <p className="text-muted-foreground">
+                  PDF에서 글자를 읽지 못했어요. 원본 PDF를 확인해 주세요.
+                </p>
+              ) : hasDigest && !fullText ? (
                 digest ? (
                   <DigestView digest={digest} />
                 ) : analysis.isPending || detail.row.analysisStatus === 'PENDING' ? (
@@ -320,7 +320,7 @@ function AnalysisBox({
   stageId,
   recruitmentId,
   applicationId,
-  status,
+  row,
   loading,
   analysis,
   documents,
@@ -330,7 +330,7 @@ function AnalysisBox({
   stageId: string
   recruitmentId: string
   applicationId: string
-  status: CandidateDetail['row']['analysisStatus']
+  row: CandidateDetail['row']
   loading: boolean
   analysis?: ReturnType<typeof useCandidateAnalysis>['data']
   documents: CandidateDetail['documents']
@@ -338,11 +338,12 @@ function AnalysisBox({
   originalsWithName: CandidateDetail['originalsWithName']
 }) {
   const [view, setView] = useState<AnalysisView>('DETAIL')
-  const talents = useTalentFit(stageId, applicationId, status)
+  const talents = useTalentFit(stageId, applicationId, row)
   const table = useCandidateTable(stageId)
   // 항목 이름은 표 보기의 열 이름(짧은 키워드)을 쓰고, 없으면 항목 문장을 쓴다. 번호가 아니라 항목 문장으로 짝짓는다:
   // 평가 기준에 없는 공고 문장은 분석이 공고 순서로 번호를 새로 매겨, 같은 번호가 다른 항목일 수 있다
   const labels = new Map((table.data?.features ?? []).map((item) => [item.text, item.label]))
+  const status = row.analysisStatus
   const ready = status === 'DONE' && !loading && analysis
   return (
     <div className="space-y-3 rounded-xl border border-ai/30 bg-ai-soft/50 p-4 text-sm">
@@ -385,6 +386,8 @@ function AnalysisBox({
         <p className="text-muted-foreground">
           AI가 서류를 분석하고 있어요. 끝나면 여기에 보여 드려요.
         </p>
+      ) : row.unreadable ? (
+        <p className="text-muted-foreground">서류의 글자를 읽지 못해 분석한 내용이 없어요.</p>
       ) : loading || !analysis ? (
         <Skeleton className="h-16 w-full" />
       ) : view === 'SUMMARY' ? (

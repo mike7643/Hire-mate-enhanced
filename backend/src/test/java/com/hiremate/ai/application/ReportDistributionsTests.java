@@ -15,7 +15,7 @@ class ReportDistributionsTests {
 
     private static CandidateRow above(int metCount) {
         return new CandidateRow(UUID.randomUUID(), "지원자", 3, null, Decision.PENDING, false, false, true, null,
-                AnalysisStatus.DONE, List.of(), metCount, 10, 0, 0, List.of(), List.of());
+                AnalysisStatus.DONE, List.of(), metCount, 10, 0, 0, List.of(), List.of(), false);
     }
 
     private static List<CandidateRow> rows(int... metCounts) {

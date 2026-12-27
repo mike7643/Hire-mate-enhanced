@@ -21,6 +21,10 @@ backend와 ai 서버가 주고받는 JSON의 샘플이다. 파일 하나가 타�
 `Job` · `JobResult`는 Redis 작업 대기열로 오가는 메시지다. `type`은 ai 서버 경로(`{agent}/{method}`)와 같고,
 `payload` · `result`는 그 경로의 요청 · 응답 본문과 같다.
 
+`DocumentTranscribeRequest`는 PDF에서 글자가 나오지 않은 서류를 담당자가 다시 읽게 했을 때의 작업(`application/transcribe`)
+요청이다. 글자가 없는 서류의 PDF 원본만 `content`(base64)로 보낸다. `DocumentTranscript`는 그 결과로, 글자를 찾은 쪽만
+`pages`에 담고 AI가 쓴 그림 설명은 넣지 않는다. 한 쪽이라도 읽지 못하면 일부만 돌려주지 않고 작업을 실패로 끝낸다.
+
 `InterviewQuestionsRequest`는 면접 질문 생성 요청이다. `questionCount`는 Chat에서 추가할 목표 개수이며,
 개수를 생략한 Chat 요청은 backend가 2를 전달한다. 최초 자동 생성은 `null`로 기존 전형 구성을 사용한다.
 중복·근거 검사로 유효한 후보가 부족하면 요청 수보다 적게 반환할 수 있고, Chat은 실제 추가 수를 안내한다.

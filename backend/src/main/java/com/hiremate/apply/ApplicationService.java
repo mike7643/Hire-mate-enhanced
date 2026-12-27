@@ -383,16 +383,19 @@ public class ApplicationService {
     @Transactional(readOnly = true)
     public List<ApplicantInfo> applicants(UUID companyId, UUID recruitmentId) {
         boolean hidden = hidesIdentity(companyId, recruitmentId);
-        return applications.findSummaries(recruitmentId, companyId).stream()
-                .map(summary -> toInfo(summary, hidden))
+        List<ApplicantSummary> summaries = applications.findSummaries(recruitmentId, companyId);
+        Set<UUID> unreadable = applications.findUnreadable(summaries.stream().map(ApplicantSummary::id).toList());
+        return summaries.stream()
+                .map(summary -> toInfo(summary, hidden, unreadable.contains(summary.id())))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<ApplicantInfo> applicants(UUID companyId, List<UUID> applicationIds) {
         Identity identity = new Identity(companyId);
+        Set<UUID> unreadable = applications.findUnreadable(applicationIds);
         return applications.findByIdInAndCompanyId(applicationIds, companyId).stream()
-                .map(identity::info)
+                .map(application -> identity.info(application, unreadable.contains(application.getId())))
                 .toList();
     }
 
@@ -472,7 +475,8 @@ public class ApplicationService {
     public ApplicantDetail detail(UUID companyId, UUID applicationId) {
         JobApplication application = application(companyId, applicationId);
         Identity identity = new Identity(companyId);
-        return new ApplicantDetail(identity.info(application),
+        return new ApplicantDetail(
+                identity.info(application, !applications.findUnreadable(List.of(applicationId)).isEmpty()),
                 application.getPhone(), application.getCertificates(),
                 documents.findByApplicationId(applicationId).stream()
                         .sorted(Comparator.comparing(ApplicationDocument::getType))
@@ -711,8 +715,8 @@ public class ApplicationService {
                     recruitmentId -> hidesIdentity(companyId, recruitmentId));
         }
 
-        ApplicantInfo info(JobApplication application) {
-            return toInfo(application, hides(application));
+        ApplicantInfo info(JobApplication application, boolean unreadable) {
+            return toInfo(application, hides(application), unreadable);
         }
 
         /** 제출한 카드. 블라인드 채용이면 저장한 서류처럼 학교 이름과 학점을, 이름을 가릴 때면 이름도 가린다. */
@@ -737,20 +741,20 @@ public class ApplicationService {
         return ApplicantInfo.blindName(application.getApplicationNo()) + "_" + type.label() + ".pdf";
     }
 
-    private static ApplicantInfo toInfo(ApplicantSummary summary, boolean hidden) {
+    private static ApplicantInfo toInfo(ApplicantSummary summary, boolean hidden, boolean unreadable) {
         return new ApplicantInfo(summary.id(), summary.recruitmentId(), summary.applicationNo(),
                 hidden ? ApplicantInfo.blindName(summary.applicationNo()) : summary.name(), summary.email(),
                 summary.careerYears(), summary.lastCompany(), JobApplication.lines(summary.qualificationShortfalls()),
                 summary.analysisStatus(), summary.submittedAt(), JobApplication.marks(summary.criterionMarks()),
-                JobApplication.lines(summary.highTalents()), JobApplication.lines(summary.midTalents()));
+                JobApplication.lines(summary.highTalents()), JobApplication.lines(summary.midTalents()), unreadable);
     }
 
-    private static ApplicantInfo toInfo(JobApplication application, boolean hidden) {
+    private static ApplicantInfo toInfo(JobApplication application, boolean hidden, boolean unreadable) {
         return new ApplicantInfo(application.getId(), application.getRecruitmentId(), application.getApplicationNo(),
                 hidden ? ApplicantInfo.blindName(application.getApplicationNo()) : application.getName(),
                 application.getEmail(), application.getCareerYears(),
                 application.getLastCompany(), application.shortfalls(), application.getAnalysisStatus(),
                 application.getSubmittedAt(), application.criterionMarks(), application.highTalents(),
-                application.midTalents());
+                application.midTalents(), unreadable);
     }
 }

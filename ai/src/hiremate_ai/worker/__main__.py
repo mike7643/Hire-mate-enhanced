@@ -99,11 +99,13 @@ async def main() -> None:
                 )
             instant_llm = get_worker_llm()
             reviews = DbReviewStore(sessions)
+            pages = page_reader(instant_llm) if settings.intake_extractor == "multimodal" else None
             handlers = job_handlers(
                 instant_llm,
                 reviews,
                 sessions,
                 normalization_llm_factory=get_document_normalization_llm,
+                page_reader=pages,
             )
             worker = Worker(
                 redis,
@@ -134,7 +136,7 @@ async def main() -> None:
                         normalization_llm_factory=get_document_normalization_llm,
                         progress=progress_writer(redis, intake_options.job_stream),
                         markdown=markdown,
-                        page_reader=page_reader(instant_llm) if settings.intake_extractor == "multimodal" else None,
+                        page_reader=pages,
                     )
                     tasks.create_task(Worker(redis, readers, intake_options).run(stop))
                     if batch is not None:

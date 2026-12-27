@@ -12,6 +12,7 @@ from hiremate_ai.agents.analysis.application.types import ApplicationReview, Scr
 from hiremate_ai.agents.analysis.assessment import AssessmentInput
 from hiremate_ai.agents.analysis.interview import InterviewAnalysisInput
 from hiremate_ai.agents.generation.report import ComposedReport, ReportBundle
+from hiremate_ai.agents.intake.pages import PageBlock, PageRead
 from hiremate_ai.agents.intake.reading import CareerFill, Fill, LineFill
 from hiremate_ai.api import interview
 from hiremate_ai.api.assessment import AnalyzeResult
@@ -494,3 +495,41 @@ async def test_intake_read_passes_the_markdown_reader() -> None:
     await handlers["intake/read"](payload)
 
     assert contents == [b"%PDF-"]
+
+
+TRANSCRIBE_JSON: dict[str, Any] = json.loads(
+    (CONTRACT_DIR / "DocumentTranscribeRequest.json").read_text(encoding="utf-8")
+)
+
+
+async def test_application_transcribe_reads_each_page_without_logging_bodies() -> None:
+    logged: list[str] = []
+
+    async def read(content: bytes, number: int, source: str, kind: str) -> PageRead:
+        record = CallRecord("intake.page", "model", "OK", "지시문", "입력", {}, None, None, None, 1)
+        logged.append(bodiless(record).system)
+        return PageRead([PageBlock(f"{number}쪽 글")], True)
+
+    handle = job_handlers(FakeLlm(), MemoryStore(), SESSIONS, page_reader=read)["application/transcribe"]
+
+    result = await handle(TRANSCRIBE_JSON)
+
+    (document,) = result["documents"]
+    assert document["documentId"] == TRANSCRIBE_JSON["documents"][0]["documentId"]
+    assert document["pages"] == [{"number": 1, "text": "1쪽 글"}, {"number": 2, "text": "2쪽 글"}]
+    assert logged == ["", ""]
+
+
+async def test_application_transcribe_without_a_page_reader_is_permanent() -> None:
+    handle = job_handlers(FakeLlm(), MemoryStore(), SESSIONS)["application/transcribe"]
+
+    with pytest.raises(PermanentError):
+        await handle(TRANSCRIBE_JSON)
+
+
+async def test_application_transcribe_hides_the_file_of_a_broken_payload() -> None:
+    handle = job_handlers(FakeLlm(), MemoryStore(), SESSIONS)["application/transcribe"]
+
+    with pytest.raises(PermanentError) as raised:
+        await handle({"documents": [{"documentId": "x", "content": "비밀 원본"}]})
+    assert "비밀 원본" not in str(raised.value)

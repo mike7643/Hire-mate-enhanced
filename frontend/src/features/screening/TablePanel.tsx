@@ -198,7 +198,9 @@ export function TablePanel({ overview, tab }: { overview: StageOverview; tab: St
                   const row = rows[index]
                   if (!row) return null
                   const rowCellsHere = cells[index] ?? []
-                  const checks = followUps(features, rowCellsHere)
+                  const checks = row.unreadable
+                    ? ['원본 PDF 확인']
+                    : followUps(features, rowCellsHere)
                   return (
                     <tr key={row.applicationId}>
                       <td className="sticky left-0 z-10 border-r border-b bg-background px-2 py-2">

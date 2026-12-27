@@ -29,7 +29,8 @@ from hiremate_ai.agents.generation.report.enrich import DbStageItems
 from hiremate_ai.agents.intake import read_application_files
 from hiremate_ai.agents.intake.extract import MarkdownReader
 from hiremate_ai.agents.intake.pages import PageReader
-from hiremate_ai.agents.intake.types import IntakeReading, IntakeReadRequest
+from hiremate_ai.agents.intake.transcribe import transcribe_documents
+from hiremate_ai.agents.intake.types import DocumentTranscribeRequest, IntakeReading, IntakeReadRequest
 from hiremate_ai.api import assessment, interview, report
 from hiremate_ai.config import settings
 from hiremate_ai.contract import DocumentIndexRequest, DocumentNormalizationRequest, NormalizedDocument
@@ -57,6 +58,7 @@ def job_handlers(
     application_llm: LlmClient | None = None,
     normalization_llm_factory: Callable[[], StructuredLlmClient] | None = None,
     document_embedder: Embedder | None = None,
+    page_reader: PageReader | None = None,
 ) -> Mapping[str, Handler]:
     """워커가 처리하는 작업 유형. 자료가 들어오거나 전형이 시작될 때 미리 돌리는 분석 · 생성과 리포트를 둔다.
 
@@ -153,6 +155,19 @@ def job_handlers(
             raise PermanentError(str(error)) from error
         return result.model_dump(mode="json", by_alias=True)
 
+    async def application_transcribe(payload: dict[str, Any]) -> dict[str, Any]:
+        # 글자가 없는 PDF를 담당자가 다시 읽게 했다. 쪽 이미지를 읽을 모델이 없으면 다시 해도 읽지 못한다
+        try:
+            request = DocumentTranscribeRequest.model_validate(payload)
+        except ValidationError as error:
+            # 오류 글에는 PDF 원본이 실릴 수 있어 옮기지 않는다
+            raise PermanentError("서류를 다시 읽는 요청 형식이 맞지 않는다") from error
+        if page_reader is None:
+            raise PermanentError("쪽 이미지를 읽는 모델이 꺼져 있다 (INTAKE_EXTRACTOR)")
+        with without_bodies():
+            transcript = await transcribe_documents(request, page_reader)
+        return transcript.model_dump(mode="json", by_alias=True)
+
     async def application_index_document(payload: dict[str, Any]) -> dict[str, Any]:
         request = DocumentIndexRequest.model_validate(payload)
         async with sessions() as session, session.begin():
@@ -165,6 +180,7 @@ def job_handlers(
         "application/analyze": application_analyze,
         "application/normalize": application_normalize,
         "application/index-document": application_index_document,
+        "application/transcribe": application_transcribe,
         "interview/questions": interview_questions,
         "assessment/analyze": assessment_analyze,
         "interview-analyst/analyze": interview_analyze,
