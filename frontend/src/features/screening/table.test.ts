@@ -133,6 +133,15 @@ describe('표 보기 칸', () => {
     expect(followUps(features, cells)).toEqual(['장애 대응'])
   })
 
+  it('서류의 글자를 읽지 못했으면 모든 칸에 못 읽음을 두고 분석 중이나 확인 필요로 보이지 않는다', () => {
+    const features = [condition, experience, talent]
+    const cells = rowCells({ ...row('DONE'), unreadable: true }, features, undefined, undefined)
+
+    expect(cells.map((cell) => cell.mark)).toEqual(['못 읽음', '못 읽음', '못 읽음'])
+    expect(cells[0].detail).toContain('다시 읽을 수 있어요')
+    expect(followUps(features, cells)).toEqual([])
+  })
+
   it('확인할 점은 번호 · 공고 문장 없이 항목 이름과 판정 요약(없으면 빠진 부분)만 쓰고, 평가 기준 없음 알림은 묶는다', () => {
     const analysis = {
       criteria: [

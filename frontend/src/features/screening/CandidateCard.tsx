@@ -11,16 +11,20 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   careerLabel,
   useCandidateDetail,
+  useReread,
   useSchoolMentionActions,
   useRetryAnalysis,
   useSaveMemo,
+  type CandidateDetail,
   type StageOverview,
 } from '@/features/screening/api'
+import { DOCUMENT_LABELS } from '@/features/apply/api'
 import { AssessmentViewer } from '@/features/assessment/AssessmentViewer'
 import { scheduleLabel, useInterview } from '@/features/interview/api'
 import { InterviewViewer } from '@/features/interview/InterviewViewer'
 import { CandidateInterviewProgress } from '@/features/interview/CandidateInterviewProgress'
 import { DocumentViewer } from '@/features/screening/DocumentViewer'
+import { OriginalPdfLink } from '@/features/screening/OriginalPdfLink'
 import { useStageUi } from '@/features/screening/store'
 import { errorMessage } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
@@ -113,6 +117,13 @@ export function CandidateCard({
                 applicationId={applicationId}
               />
             )}
+            {detail.data.row.unreadable && (
+              <UnreadableDocuments
+                stageId={overview.stageId}
+                recruitmentId={overview.recruitmentId}
+                detail={detail.data}
+              />
+            )}
             {overview.type === 'DOCUMENT' && detail.data.schoolMentions.length > 0 && (
               <SchoolMentions
                 stageId={overview.stageId}
@@ -177,6 +188,60 @@ function RetryAnalysis({
       >
         <RotateCw />
         다시 분석
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * 서류의 글자를 하나도 읽지 못한 지원자. 자격이 아니라 파일 문제라고 알리고 원본을 열게 한다. 다시 읽기를 요청하면 분석 중으로
+ * 바뀌고, 그래도 읽지 못하면 이 안내로 돌아온다
+ */
+function UnreadableDocuments({
+  stageId,
+  recruitmentId,
+  detail,
+}: {
+  stageId: string
+  recruitmentId: string
+  detail: CandidateDetail
+}) {
+  const applicationId = detail.row.applicationId
+  const reread = useReread(stageId, recruitmentId, applicationId)
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm">
+      <div className="space-y-1">
+        <p>
+          서류의 글자를 읽지 못했어요. 지원자의 자격이 아니라 파일 문제예요. 다시 읽으면 끝나는 대로
+          분석까지 반영돼요. 그래도 읽지 못하면 원본을 확인해 주세요.
+        </p>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {detail.documents
+            .filter((document) => document.fileId)
+            .map((document) => (
+              <span key={document.type} className="inline-flex items-center gap-1.5">
+                {DOCUMENT_LABELS[document.type]}
+                <OriginalPdfLink
+                  href={`/api/recruitments/${recruitmentId}/applications/${applicationId}/documents/${document.type}`}
+                  showsName={detail.originalsWithName.includes(document.type)}
+                />
+              </span>
+            ))}
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={reread.isPending}
+        onClick={() =>
+          reread.mutate(undefined, {
+            onSuccess: () => toast.success('서류를 다시 읽고 있어요.'),
+            onError: toastAiError,
+          })
+        }
+      >
+        <RotateCw />
+        다시 읽기
       </Button>
     </div>
   )

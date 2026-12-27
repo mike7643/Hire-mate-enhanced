@@ -26,9 +26,18 @@ const PAGE_SIZE = 30
 /** 분석 중인 지원자가 있으면 이 간격으로 다시 불러온다. 분석은 AI 워커가 대기열에서 하나씩 처리해 몇 분 걸린다 */
 const ANALYSIS_POLL_MS = 5000
 
-/** 분석에 실패했고 담당자가 아직 결정하지 않은 지원자. 카드에 빨간 테두리로 알린다 */
-export function analysisFailed(row: Pick<CandidateRow, 'analysisStatus' | 'decision'>) {
+/** 분석에 실패했고 담당자가 아직 결정하지 않은 지원자 */
+function analysisFailed(row: Pick<CandidateRow, 'analysisStatus' | 'decision'>) {
   return row.analysisStatus === 'FAILED' && row.decision === 'PENDING'
+}
+
+/** 분석은 끝났지만 서류의 글자를 하나도 읽지 못한 지원자를 알리는 말. 자격이 아니라 파일 문제다 */
+export const UNREADABLE_LABEL = '서류를 읽지 못함'
+
+/** 카드에 빨간 테두리와 함께 보일 문제. 담당자가 결정한 지원자에는 테두리를 두지 않는다 */
+export function cardProblem(row: Pick<CandidateRow, 'analysisStatus' | 'decision' | 'unreadable'>) {
+  if (analysisFailed(row)) return '분석 실패'
+  return row.unreadable && row.decision === 'PENDING' ? UNREADABLE_LABEL : null
 }
 
 /** 분석 중(PENDING)인 지원자가 있는가 */
@@ -128,18 +137,24 @@ export function useCandidateDetail(stageId: string, applicationId: string) {
   })
 }
 
+/** 보여 줄 분석이 있는가. 서류를 읽지 못한 지원자는 분석이 끝났어도 비어 있다 */
+export function hasAnalysis(row: Pick<CandidateRow, 'analysisStatus' | 'unreadable'>) {
+  return row.analysisStatus === 'DONE' && !row.unreadable
+}
+
 /**
  * 카드의 AI 분석. 분석이 끝난 지원자만 불러온다. 분석 중에 부르면 ai 서버가 워커와 따로 분석을 시작하기 때문이다.
- * 분석 상태가 바뀌면(분석 중 → 끝남) 새로 불러온다
+ * 분석 상태가 바뀌면(분석 중 → 끝남) 새로 불러온다. 서류를 읽지 못한 지원자는 보여 줄 분석이 없어 부르지 않는다. 부르면
+ * 다시 읽어 분석한 뒤에도 앞의 빈 분석이 남는다
  */
 export function useCandidateAnalysis(
   stageId: string,
   applicationId: string,
-  status: CandidateRow['analysisStatus'],
+  row: Pick<CandidateRow, 'analysisStatus' | 'unreadable'>,
 ) {
   return useQuery({
-    queryKey: [...stageKeys.analysis(stageId, applicationId), status],
-    enabled: status === 'DONE',
+    queryKey: [...stageKeys.analysis(stageId, applicationId), row.analysisStatus],
+    enabled: hasAnalysis(row),
     queryFn: () =>
       unwrap(
         api.GET('/api/stages/{stageId}/candidates/{applicationId}/analysis', {
@@ -260,6 +275,17 @@ export function useRetryAnalysis(stageId: string, recruitmentId: string, applica
   )
 }
 
+/** 서류의 글자를 읽지 못한 지원자의 원본을 다시 읽는다. 읽은 글로 분석까지 끝나면 리스트와 카드에 반영된다 */
+export function useReread(stageId: string, recruitmentId: string, applicationId: string) {
+  return useStageMutation(stageId, () =>
+    unwrap(
+      api.POST('/api/recruitments/{recruitmentId}/applications/{applicationId}/reading', {
+        params: { path: { recruitmentId, applicationId } },
+      }),
+    ),
+  )
+}
+
 export function useSaveMemo(stageId: string, applicationId: string) {
   return useStageMutation(stageId, (memo: string) =>
     unwrap(
@@ -273,8 +299,11 @@ export function useSaveMemo(stageId: string, applicationId: string) {
 
 /** "경력 5년 · OO카드", 신입은 "신입". 분석은 끝났는데 서류에서 경력을 읽지 못하면 "경력 확인 필요" */
 export function careerLabel(
-  row: Pick<CandidateRow, 'careerYears' | 'lastCompany' | 'analysisStatus'>,
+  row: Pick<CandidateRow, 'careerYears' | 'lastCompany' | 'analysisStatus'> & {
+    unreadable?: boolean
+  },
 ) {
+  if (row.unreadable) return UNREADABLE_LABEL
   if (row.careerYears === null) {
     if (row.analysisStatus === 'DONE') return '경력 확인 필요'
     return row.analysisStatus === 'FAILED' ? '분석 실패' : '분석 중'
@@ -284,7 +313,10 @@ export function careerLabel(
 }
 
 /** 카드의 경력 한 줄: "경력 5년", 신입은 "신입". 분석 전이면 "분석 중" */
-export function careerYearsLabel(row: Pick<CandidateRow, 'careerYears' | 'analysisStatus'>) {
+export function careerYearsLabel(
+  row: Pick<CandidateRow, 'careerYears' | 'analysisStatus' | 'unreadable'>,
+) {
+  if (row.unreadable) return UNREADABLE_LABEL
   if (row.careerYears === null) {
     if (row.analysisStatus === 'DONE') return '경력 확인 필요'
     return row.analysisStatus === 'FAILED' ? '분석 실패' : '분석 중'

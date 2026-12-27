@@ -22,17 +22,24 @@ import java.util.UUID;
  * @param talentTotal 기업 인재상 수. 서류 전형이 아니면 0
  * @param missingRequired 충족하지 못했거나 판정이 없는 필수 조건의 평가 항목 ID. 부분 충족과 확인 필요는 통과라 넣지 않는다
  * @param unknownRequired 확인 필요라 통과로 보고 면접에서 확인할 필수 조건의 평가 항목 ID. 분석이 끝나지 않았으면 비어 있다
+ * @param unreadable 분석은 끝났지만 서류의 글자를 하나도 읽지 못했다. 자격이 아니라 파일 문제라 필수 조건을 모두 확인 필요로 보고
+ *        선 위에 둔다
  */
 public record CandidateRow(UUID applicationId, String name, @Schema(nullable = true) Integer careerYears,
         @Schema(nullable = true) String lastCompany, Decision decision, boolean selected, boolean aiSelected,
         boolean aboveLine, @Schema(nullable = true) BigDecimal score, AnalysisStatus analysisStatus,
         List<String> shortfalls, int metCount, int criterionTotal, int talentCount, int talentTotal,
-        List<String> missingRequired, List<String> unknownRequired) {
+        List<String> missingRequired, List<String> unknownRequired, Boolean unreadable) {
+
+    public CandidateRow {
+        // ai 서버와 주고받는 JSON에는 이 칸이 없다 (ChatContext)
+        unreadable = unreadable != null && unreadable;
+    }
 
     /** 면접관에게 보낼 줄: 이번 전형의 결정과 선택 표시를 뺀다 (면접관은 결정에 끌려가지 않고 면접한다). */
     public CandidateRow hideDecision() {
         return new CandidateRow(applicationId, name, careerYears, lastCompany, Decision.PENDING, false, false,
                 aboveLine, score, analysisStatus, shortfalls, metCount, criterionTotal, talentCount, talentTotal,
-                missingRequired, unknownRequired);
+                missingRequired, unknownRequired, unreadable);
     }
 }

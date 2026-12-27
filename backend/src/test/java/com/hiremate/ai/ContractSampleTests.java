@@ -31,6 +31,8 @@ import com.hiremate.apply.ApplicationAnalysis;
 import com.hiremate.apply.DocumentIndexRequest;
 import com.hiremate.apply.DocumentIndexResult;
 import com.hiremate.apply.DocumentNormalizationRequest;
+import com.hiremate.apply.DocumentTranscribeRequest;
+import com.hiremate.apply.DocumentTranscript;
 import com.hiremate.apply.IntakeReadRequest;
 import com.hiremate.apply.IntakeReading;
 import com.hiremate.apply.NormalizedDocument;
@@ -79,6 +81,8 @@ class ContractSampleTests {
             Map.entry("DocumentIndexRequest", DocumentIndexRequest.class),
             Map.entry("DocumentIndexResult", DocumentIndexResult.class),
             Map.entry("DocumentNormalizationRequest", DocumentNormalizationRequest.class),
+            Map.entry("DocumentTranscribeRequest", DocumentTranscribeRequest.class),
+            Map.entry("DocumentTranscript", DocumentTranscript.class),
             Map.entry("NormalizedDocument", NormalizedDocument.class),
             Map.entry("CandidateAnalysis", CandidateAnalysis.class),
             Map.entry("CandidateProfileView", CandidateProfileView.class),

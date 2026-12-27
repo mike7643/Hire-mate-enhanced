@@ -9,6 +9,7 @@ import com.hiremate.file.PdfText;
 import com.hiremate.job.JobQueue;
 import com.hiremate.posting.DocumentType;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -79,7 +80,7 @@ public class DocumentNormalizationService {
      * 서류가 모두 정제를 마쳤으면 알린다. 서류 둘의 결과가 동시에 오면 둘 다 상대를 아직 정제 중으로 보아 알리지 못할 수 있는데,
      * 그 지원서는 분석 복구(ApplicationAnalysisListener.recover)가 다시 맡긴다.
      */
-    private void announceIfNormalized(UUID applicationId) {
+    void announceIfNormalized(UUID applicationId) {
         if (normalized(applicationId)) {
             applications.findById(applicationId).ifPresent(application -> events.publishEvent(
                     new ApplicationDocumentsNormalized(application.getId(), application.getRecruitmentId(),
@@ -90,16 +91,22 @@ public class DocumentNormalizationService {
     private void enqueue(JobApplication application, ApplicationDocument document) {
         if (document.getType() == DocumentType.CERTIFICATE
                 || document.getNormalizationStatus() != DocumentNormalizationStatus.PENDING
-                || document.getNormalizationJobId() != null && jobs.isOpen(JOB, document.getId().toString())) {
+                || document.getNormalizationJobId() != null && (jobs.isOpen(JOB, document.getId().toString())
+                        || jobs.isOpen(DocumentRereadService.JOB, application.getId().toString()))) {
             return;
         }
-        PdfText.Result parsed = PdfText.parse(files.read(application.getCompanyId(), document.getFileId()).bytes());
-        if (parsed.pages().stream().noneMatch(page -> !page.text().isBlank())) {
+        enqueue(application, document,
+                PdfText.parse(files.read(application.getCompanyId(), document.getFileId()).bytes()).pages());
+    }
+
+    /** 쪽 글의 정제를 맡긴다. 글이 없거나 맡기지 못하면 정제 실패로 두고, AI는 서류의 본문을 그대로 읽는다. */
+    void enqueue(JobApplication application, ApplicationDocument document, List<PdfText.Page> pages) {
+        if (pages.stream().allMatch(page -> page.text().isBlank())) {
             document.failUnqueuedNormalization();
             return;
         }
         var request = new DocumentNormalizationRequest(application.getCompanyId(), application.getRecruitmentId(),
-                application.getId(), document.getId(), 1, document.getType(), parsed.pages());
+                application.getId(), document.getId(), 1, document.getType(), pages);
         try {
             document.queueNormalization(jobs.enqueue(JOB, document.getId().toString(), request));
         } catch (RuntimeException exception) {
@@ -148,7 +155,7 @@ public class DocumentNormalizationService {
     }
 
     @Transactional(readOnly = true)
-    public java.util.List<UUID> pendingIndexes(Instant before) {
+    public List<UUID> pendingIndexes(Instant before) {
         return documents.findPendingIndexIds(before);
     }
 

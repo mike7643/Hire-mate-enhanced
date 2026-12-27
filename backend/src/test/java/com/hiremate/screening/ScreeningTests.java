@@ -273,6 +273,8 @@ class ScreeningTests extends IntegrationTest {
         Stage stage = startDocumentStage(hr, TestFixtures.publishWithPartialLines(hr), 4);
         Map<String, CriterionMark> unknown = new LinkedHashMap<>(met().criterionMarks());
         unknown.replaceAll((id, mark) -> CriterionMark.UNKNOWN);
+        jdbc.update("update application_documents set text = '' where application_id = ?",
+                UUID.fromString(idsByName(stage).get("지원자1")));
         record(stage, Map.of(
                 // ai 서버가 글자를 읽지 못한 서류에 주는 결과: 항목 판정이 비어 있다
                 1, new ApplicationAnalysis(null, null, null, List.of(), Map.of()),
@@ -288,6 +290,15 @@ class ScreeningTests extends IntegrationTest {
         assertThat(items).extracting(row -> row.path("unknownRequired").toString())
                 .containsExactly("[]", "[\"Q-01\",\"Q-02\",\"Q-03\"]", "[\"Q-01\",\"Q-02\",\"Q-03\"]", "[]");
         assertThat(items.get(1).path("missingRequired")).isEmpty();
+        // 못 읽음은 지원자1뿐이다. 모두 확인 필요여도 글자를 읽은 지원자2는 아니다
+        assertThat(items).extracting(row -> row.path("unreadable").asBoolean())
+                .containsExactly(false, true, false, false);
+
+        // 글자를 읽었는데 판정이 없는 것은 파일 문제가 아니라 판정이 없는 것이다
+        record(stage, Map.of(2, new ApplicationAnalysis(null, null, null, List.of(), Map.of())));
+        JsonNode unjudged = json(expect(hr.get(stage.path() + "/candidates?query=지원자2"), 200)).path("items").get(0);
+        assertThat(unjudged.path("unreadable").asBoolean()).isFalse();
+        assertThat(unjudged.path("aboveLine").asBoolean()).isFalse();
     }
 
     @Test

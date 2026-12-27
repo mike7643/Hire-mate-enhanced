@@ -107,6 +107,12 @@ src/main/java/com/hiremate/
   끝났는데 판정이 하나도 없는 지원자는 서류의 글자를 읽지 못한 것이라 모두 확인 필요로 본다.
   저장된 판정으로 순서만 계산하며 합격, 불합격이나 선 위, 아래를 정하지 않는다. 계산한 값을 API, 화면, AI Chat, 리포트에
   점수로 내보내지 않고, 비중과 중요도를 `ScreeningRubric`, `CandidateRow`, 지원자용 공고(`PublicPostingView`)에 넣지 않는다.
+- 분석은 끝났지만 서류의 글자를 하나도 읽지 못한 지원자(못 읽음)는 `JobApplicationRepository.findUnreadable` 한 곳에서 정해
+  `CandidateRow.unreadable`로 준다. 화면과 선 위, 아래 계산은 이 값만 쓰고 판정이 비었는지로 추측하지 않는다. 자격이 아니라
+  파일 문제이므로 선 위 맨 뒤에 두고 빨간 카드로 알린다. AI Chat, 리포트와 지원자용 API에는 이 칸을 넣지 않는다.
+  담당자가 [다시 읽기]를 누르면(`POST .../applications/{applicationId}/reading`, `apply.DocumentRereadService`) 글자가 없는
+  서류의 원본만 워커 작업 `application/transcribe`로 읽고, 접수한 PDF 글처럼 블라인드 가리기와 정제를 거쳐 다시 분석한다.
+  다시 읽지 못했거나 작업이 실패하면 못 읽음으로 돌아가 다시 누를 수 있다.
 - 서류 판정 기준은 공고 줄마다 담당자가 게시 전에 확인한다(`posting.PostingCriteria`, 화면은 공고 작성 다음의 평가 기준 단계).
   AI는 초안만 쓰고(`CandidateAnalyst.rubric`, ai 서버 `candidate-analyst/rubric`) 확인 전 초안은 판정에 쓰지 않는다.
   모든 줄을 확인해야 게시할 수 있고 게시하면 공고와 함께 잠긴다. 줄 글을 고치면 그 줄은 다시 확인을 받는다.
@@ -120,7 +126,7 @@ src/main/java/com/hiremate/
 - AI Agent 구현은 `ai/infra`에 둔다. stub은 `@ConditionalOnAiMode(agent = ..., mode = AiMode.STUB)`,
   ai 서버를 부르는 구현은 `mode = AiMode.REMOTE`로 달고 `AiServerClient`로만 호출한다.
   연동 방식은 `hiremate.ai.agents.{key}`로 Agent마다 바꾼다(없으면 `hiremate.ai.mode`).
-- 화면이 기다리지 않는 Agent 작업(지원서, 평가 결과, 면접 답변 분석, 최종 리포트)은 `job.JobQueue`로 AI 워커에 맡긴다. 작업 유형은
+- 화면이 기다리지 않는 Agent 작업(지원서, 서류 다시 읽기, 평가 결과, 면접 답변 분석, 최종 리포트)은 `job.JobQueue`로 AI 워커에 맡긴다. 작업 유형은
   ai 서버 경로와 같은 `{agent}/{method}`, 본문은 그 경로의 요청 본문이다. 결과는 `JobFinished` 이벤트로 받아 기록하고,
   실패는 분석 실패로 두어 담당자가 다시 요청할 수 있게 한다. 화면이 기다리는 요청은 지금처럼 `AiServerClient`로 부른다.
 
@@ -290,6 +296,9 @@ src/hiremate_ai/
   화면에서 직접 고치라고 안내한다. 이력서의 그림 설명은 코드가 가장 가까운 줄의 카드에 '[이력서 1쪽 그림 설명]'을 붙여
   줄로 넣는다(`add_figures`). 그림 원본은 원본 PDF의 그 쪽에서 본다. 그림 설명에는 해석, 사람의 외모를 적지 않는다.
   모델이 낸 줄 글은 원문과 띄어쓰기만 다를 때만 쓴다.
+- 글자가 없는 서류를 담당자가 다시 읽게 하면 워커 작업 `application/transcribe`(`agents/intake/transcribe.py`)가 같은
+  쪽 읽기(`pages.py`)로 서류의 본문을 만든다. 보이는 글자만 옮기고 그림 설명은 넣지 않는다. 한 쪽이라도 실패하면 작업을
+  실패로 끝내 빠진 쪽을 모른 채 판정하지 않게 한다. `INTAKE_EXTRACTOR=multimodal`일 때만 읽는다.
 - 확인 대화 그래프는 `entry → ask ⇄ request`이고 `interrupt`는 `ask` 한 곳뿐이다. `ask`는 재개할 때 처음부터 다시
   돌므로 `interrupt` 앞에서는 상태만 읽고, 지금 칸 값으로 거르는 일은 답을 받은 뒤에 해 `Command` update로 남긴다.
   `request`는 `LlmClient.tool_agent`로 만든 좁은 ReAct 루프(`assistant.py`)를 돌아 한 말의 부탁을 모두 처리한다.

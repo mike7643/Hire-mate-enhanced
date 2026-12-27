@@ -1,18 +1,36 @@
 package com.hiremate.apply.domain;
 
 import com.hiremate.apply.AnalysisStatus;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface JobApplicationRepository extends JpaRepository<JobApplication, UUID> {
 
     Optional<JobApplication> findByIdAndCompanyId(UUID id, UUID companyId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from JobApplication a where a.id = ?1 and a.companyId = ?2")
+    Optional<JobApplication> findLockedByIdAndCompanyId(UUID id, UUID companyId);
+
+    /**
+     * 서류의 글자를 하나도 읽지 못한 지원서. 분석이 끝났고, 원본 파일이 있는데 본문이 있는 서류가 하나도 없다. 못 읽음은 여기서만
+     * 정한다. ai 서버도 본문이 있는 서류가 하나도 없으면 판정하지 않는다. 본문은 앞뒤 공백 없이 저장하므로 빈 글만 본다.
+     */
+    @Query("select a.id from JobApplication a where a.id in ?1 and a.analysisStatus = 'DONE'"
+            + " and exists (select d.id from ApplicationDocument d where d.applicationId = a.id"
+            + " and d.fileId is not null and d.type <> 'CERTIFICATE')"
+            + " and not exists (select d.id from ApplicationDocument d where d.applicationId = a.id and d.text <> '')")
+    Set<UUID> findUnreadable(Collection<UUID> ids);
 
     boolean existsByRecruitmentIdAndEmail(UUID recruitmentId, String email);
 

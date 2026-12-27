@@ -996,6 +996,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/recruitments/{recruitmentId}/applications/{applicationId}/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/recruitments/{recruitmentId}/applications/{applicationId}/analysis": {
         parameters: {
             query?: never;
@@ -3742,6 +3758,7 @@ export interface components {
             talentTotal: number;
             missingRequired: string[];
             unknownRequired: string[];
+            unreadable: boolean;
         };
         ChatAsker: {
             /** Format: uuid */
@@ -3786,9 +3803,7 @@ export interface components {
             nodeType: "ARRAY" | "BINARY" | "BOOLEAN" | "MISSING" | "NULL" | "NUMBER" | "OBJECT" | "POJO" | "STRING";
             string: boolean;
             integralNumber: boolean;
-            valueNode: boolean;
             pojo: boolean;
-            number: boolean;
             floatingPointNumber: boolean;
             short: boolean;
             int: boolean;
@@ -3800,6 +3815,8 @@ export interface components {
             textual: boolean;
             boolean: boolean;
             binary: boolean;
+            number: boolean;
+            valueNode: boolean;
             container: boolean;
             missingNode: boolean;
             empty: boolean;
@@ -4374,9 +4391,9 @@ export interface components {
             accountRole: "HR" | "INTERVIEWER";
         };
         CsrfToken: {
-            parameterName: string;
-            token: string;
             headerName: string;
+            token: string;
+            parameterName: string;
         };
         CsrfResponse: {
             token: string;
@@ -6298,6 +6315,27 @@ export interface operations {
                 content: {
                     "text/event-stream": components["schemas"]["ChatStatus"] | components["schemas"]["PostingAiAnswer"] | components["schemas"]["ChatError"];
                 };
+            };
+        };
+    };
+    reread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recruitmentId: string;
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -229,8 +229,15 @@ public class JobApplication {
         this.analysisStatus = AnalysisStatus.FAILED;
     }
 
-    /** 실패한 분석을 다시 맡긴다. 지난 분석 결과는 새 결과가 올 때까지 그대로 둔다. */
+    /** 분석을 다시 맡긴다. 지난 분석 결과는 새 결과가 올 때까지 그대로 둔다. */
     public void requestAnalysis() {
         this.analysisStatus = AnalysisStatus.PENDING;
+    }
+
+    /** 서류를 다시 읽지 못해 새로 분석할 것이 없다. 맡기기 전의 끝난 분석으로 돌아간다. */
+    public void keepAnalysis() {
+        if (analysisStatus == AnalysisStatus.PENDING) {
+            this.analysisStatus = AnalysisStatus.DONE;
+        }
     }
 }

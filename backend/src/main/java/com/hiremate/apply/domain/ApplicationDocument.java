@@ -97,6 +97,23 @@ public class ApplicationDocument {
         return type != DocumentType.CERTIFICATE && normalizationStatus == DocumentNormalizationStatus.PENDING;
     }
 
+    /** 원본 PDF가 있는데 AI가 읽을 글이 없는 서류인가. 자격증은 본문을 읽지 않는다. */
+    public boolean unread() {
+        return type != DocumentType.CERTIFICATE && fileId != null && readingText().isBlank();
+    }
+
+    /** 원본을 다시 읽는 작업을 맡겼다. 글을 채울 때까지 정제 대기로 두어 분석이 빈 글로 먼저 시작하지 않게 한다. */
+    public void awaitRereading(UUID jobId) {
+        normalizationStatus = DocumentNormalizationStatus.PENDING;
+        queueNormalization(jobId);
+    }
+
+    /** 원본을 다시 읽어 얻은 본문. 블라인드 채용이면 가린 글을 받는다. */
+    public void fillText(String text) {
+        this.text = text;
+        checkSchoolMention();
+    }
+
     public void queueNormalization(UUID jobId) {
         normalizationJobId = jobId;
         normalizationUpdatedAt = Instant.now();

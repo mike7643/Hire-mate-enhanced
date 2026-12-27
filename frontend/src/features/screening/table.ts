@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 
 import {
+  hasAnalysis,
   stageKeys,
   type CandidateAnalysis,
   type CandidateRow,
@@ -30,6 +31,7 @@ export type Mark =
   | '확인 필요'
   | '분석 중'
   | '분석 실패'
+  | '못 읽음'
 export type Tone = 'good' | 'mid' | 'bad' | 'unknown' | 'waiting'
 
 export type Cell = {
@@ -60,6 +62,7 @@ const TONES: Record<Mark, Tone> = {
   '확인 필요': 'unknown',
   '분석 중': 'waiting',
   '분석 실패': 'unknown',
+  '못 읽음': 'unknown',
 }
 
 // O · 상은 붉은 계열, 중은 노란 계열, X · 하는 파란 계열로 한눈에 갈리게 한다. 붉은 글자는 눈이 덜 피로한 장미색으로 둔다.
@@ -116,7 +119,7 @@ export function useTableAnalyses(stageId: string, rows: CandidateRow[]) {
   return useQueries({
     queries: rows.map((row) => ({
       queryKey: [...stageKeys.analysis(stageId, row.applicationId), row.analysisStatus],
-      enabled: row.analysisStatus === 'DONE',
+      enabled: hasAnalysis(row),
       queryFn: () =>
         unwrap(
           api.GET('/api/stages/{stageId}/candidates/{applicationId}/analysis', {
@@ -133,7 +136,7 @@ export function useTalentFits(stageId: string, rows: CandidateRow[], enabled: bo
   return useQueries({
     queries: rows.map((row) => ({
       queryKey: ['stage', stageId, 'talents', row.applicationId, row.analysisStatus] as const,
-      enabled: enabled && row.analysisStatus === 'DONE',
+      enabled: enabled && hasAnalysis(row),
       queryFn: () =>
         unwrap(
           api.GET('/api/stages/{stageId}/candidates/{applicationId}/talents', {
@@ -149,11 +152,11 @@ export function useTalentFits(stageId: string, rows: CandidateRow[], enabled: bo
 export function useTalentFit(
   stageId: string,
   applicationId: string,
-  status: CandidateRow['analysisStatus'],
+  row: Pick<CandidateRow, 'analysisStatus' | 'unreadable'>,
 ) {
   return useQuery({
-    queryKey: ['stage', stageId, 'talents', applicationId, status] as const,
-    enabled: status === 'DONE',
+    queryKey: ['stage', stageId, 'talents', applicationId, row.analysisStatus] as const,
+    enabled: hasAnalysis(row),
     queryFn: () =>
       unwrap(
         api.GET('/api/stages/{stageId}/candidates/{applicationId}/talents', {
@@ -212,6 +215,15 @@ export function rowCells(
   if (row.analysisStatus === 'FAILED') {
     return features.map(() =>
       cell('분석 실패', '', '서류 분석에 실패했어요. 카드에서 다시 분석할 수 있어요.'),
+    )
+  }
+  if (row.unreadable) {
+    return features.map(() =>
+      cell(
+        '못 읽음',
+        '',
+        '서류의 글자를 읽지 못했어요. 카드에서 원본을 확인하거나 다시 읽을 수 있어요.',
+      ),
     )
   }
   const byId = new Map((analysis?.criteria ?? []).map((line) => [line.criterionId, line]))

@@ -53,7 +53,7 @@ class ChatContextTests {
         List<CandidateRow> candidates = IntStream.rangeClosed(1, 201)
                 .mapToObj(number -> new CandidateRow(UUID.randomUUID(), "지원자" + number,
                         number == 201 ? 40 : 1, "개발기업", Decision.PENDING, number == 201,
-                        false, true, null, AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of()))
+                        false, true, null, AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of(), false))
                 .toList();
         ScreeningService screening = mock(ScreeningService.class);
         when(screening.candidates(eq(companyId), eq(stageId), any(), isNull(), eq(CandidateFilter.NONE),
@@ -94,9 +94,10 @@ class ChatContextTests {
         UUID recruitmentId = UUID.randomUUID();
         UUID stageId = UUID.randomUUID();
         CandidateRow scored = new CandidateRow(UUID.randomUUID(), "김도현", 8, "누리페이", Decision.PENDING, false,
-                false, true, new BigDecimal("93.8"), AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of());
+                false, true, new BigDecimal("93.8"), AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of(),
+                false);
         CandidateRow empty = new CandidateRow(UUID.randomUUID(), "나새롬", 3, "개발기업", Decision.PENDING, false,
-                false, true, null, AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of());
+                false, true, null, AnalysisStatus.DONE, List.of(), 0, 0, 0, 0, List.of(), List.of(), false);
         ScreeningService screening = mock(ScreeningService.class);
         when(screening.candidates(eq(companyId), eq(stageId), any(), isNull(), eq(CandidateFilter.NONE),
                 eq(0), anyInt())).thenReturn(new CandidatePage(2, List.of(scored, empty)));

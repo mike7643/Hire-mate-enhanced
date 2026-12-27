@@ -632,7 +632,8 @@ public class ScreeningService {
                 selection != null, selection != null && selection.isAi(), aboveLine(type, candidate, recommended),
                 candidate.getScore(), info.analysisStatus(), document ? info.shortfalls() : List.of(), lines.met(info),
                 lines.criteria().size(), lines.strong(info), lines.talents().size(),
-                document ? lines.missing(info) : List.of(), document ? lines.unknown(info) : List.of());
+                document ? lines.missing(info) : List.of(), document ? lines.unknown(info) : List.of(),
+                info.unreadable());
     }
 
     private static StageOverview.DecisionCounts counts(List<StageCandidate> all) {
@@ -680,12 +681,11 @@ public class ScreeningService {
         }
 
         /**
-         * 필수 조건의 판정. 분석이 끝났는데 판정이 하나도 없으면 서류의 글자를 읽지 못한 것이라 모두 확인 필요로 본다. 파일
-         * 문제로 떨어뜨리지 않고 담당자가 원본을 확인하게 한다.
+         * 필수 조건의 판정. 서류의 글자를 읽지 못한 지원자는 모두 확인 필요로 본다. 파일 문제로 떨어뜨리지 않고 담당자가 원본을
+         * 확인하거나 다시 읽게 한다.
          */
         private CriterionMark mark(ApplicantInfo info, String id) {
-            boolean unreadable = info.analysisStatus() == AnalysisStatus.DONE && info.criterionMarks().isEmpty();
-            return unreadable ? CriterionMark.UNKNOWN : info.criterionMarks().get(id);
+            return info.unreadable() ? CriterionMark.UNKNOWN : info.criterionMarks().get(id);
         }
 
         /** 통과하지 못한 필수 조건: 미충족, 조건형의 부분 충족, 판정이 없는 것. 확인 필요는 통과라 넣지 않는다. */

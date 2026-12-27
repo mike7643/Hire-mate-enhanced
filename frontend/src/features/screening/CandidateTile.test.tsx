@@ -49,6 +49,29 @@ describe('CandidateTile', () => {
     expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
   })
 
+  it('서류의 글자를 읽지 못한 지원자는 분석 실패와 다른 글자로 알리고 면접에서 확인할 개수를 세지 않는다', () => {
+    const card = tile({
+      unreadable: true,
+      aboveLine: true,
+      careerYears: null,
+      unknownRequired: ['Q-01', 'Q-03'],
+    })
+    expect(card.className).toContain('border-destructive')
+    expect(card.className).not.toContain('border-dashed')
+    expect(screen.getByText('서류를 읽지 못함').className).toContain('text-destructive')
+    expect(screen.queryByText('분석 실패')).not.toBeInTheDocument()
+    expect(screen.queryByText(/면접에서 확인/)).not.toBeInTheDocument()
+    expect(card.title).toBe(
+      '서류의 글자를 읽지 못했어요. 지원자 카드에서 원본을 확인하거나 다시 읽을 수 있어요.',
+    )
+  })
+
+  it('담당자가 결정한 못 읽은 지원자에는 빨간 테두리를 두지 않는다', () => {
+    const card = tile({ unreadable: true, decision: 'PASS', careerYears: null })
+    expect(card.className).not.toContain('border-destructive')
+    expect(screen.getByText('서류를 읽지 못함')).toBeInTheDocument()
+  })
+
   it('확인 필요인 필수 조건이 있는 선 위 지원자는 면접에서 확인할 항목을 알려 준다', () => {
     const card = tile({ aboveLine: true, unknownRequired: ['Q-01', 'Q-03'] })
     expect(card.className).not.toContain('border-dashed')
