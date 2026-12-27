@@ -143,15 +143,15 @@ class CriterionType(StrEnum):
     """평가 항목의 유형. 평가 기준을 준비할 때 정해 저장하고 지원자마다 바뀌지 않는다."""
 
     CONDITION = "CONDITION"  # 조건형 (경력 3년 이상, SQLD 보유): 0 · 1
-    SINGLE = "SINGLE"  # 단일 능력 · 경험형: 0 · 1
-    COMPOSITE = "COMPOSITE"  # 복합 경험형 (연동 구현 및 오류 처리): 0 · 0.5 · 1
+    SINGLE = "SINGLE"  # 경험형. 비경력 근거뿐이면 부분 충족이 될 수 있다
+    COMPOSITE = "COMPOSITE"  # 담당자가 부분 충족 문장을 따로 정한 경험형: 0, 0.5, 1
 
 
 class Verdict(StrEnum):
     """항목 하나의 판정. 모든 유형에서 근거가 모자라거나 상충하면 UNKNOWN이다."""
 
     MET = "MET"  # 1
-    PARTIAL = "PARTIAL"  # 0.5. 복합 경험형에서 일부 수행이 확인될 때만
+    PARTIAL = "PARTIAL"  # 0.5. 비경력 근거뿐이거나 담당자가 정한 부분 충족 문장에 해당할 때. 조건형에는 없다
     NOT_MET = "NOT_MET"  # 0
     UNKNOWN = "UNKNOWN"  # 판단 불가. 0이나 0.5로 바꾸지 않는다
 

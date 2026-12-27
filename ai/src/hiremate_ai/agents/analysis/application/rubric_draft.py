@@ -2,9 +2,10 @@
 
 평가 기준이 저장되지 않은 공고 문장은 원래 '서류에서 ○○을 확인할 수 있다'는 공고 문장 그대로 충족 · 미충족만 판정했다.
 그러면 무엇을 보면 충족인지 정의가 없어 해석이 실행마다 갈렸다(추상적인 '이해' 항목, 'A/B 구축' 같은 복합 항목).
-그래서 그런 문장마다 모델이 판정 기준 초안(유형 · 충족 · 부분 충족 · 미충족)을 한 번 쓰고, 같은 공고의 지원자는 모두
+그래서 그런 문장마다 모델이 판정 기준 초안(유형, 충족, 미충족)을 한 번 쓰고, 같은 공고의 지원자는 모두
 같은 초안으로 판정한다. 초안은 채용마다 저장해 두고(분석 산출물), 담당자가 기준을 정하면 그 기준을 쓴다.
 초안을 만들지 못하면 공고 문장 그대로 판정한다 (분석을 실패로 만들지 않는다).
+부분 충족 문장은 초안에 쓰지 않는다. 부분 충족은 근거가 나온 곳으로 코드가 가르고(sources), 일부 인정은 담당자만 정한다.
 """
 
 import logging
@@ -30,45 +31,49 @@ from hiremate_ai.llm.recipe import analysis_recipe, fingerprint
 
 log = logging.getLogger(__name__)
 
-DRAFT_VERSION = "rubric-draft-7"
+DRAFT_VERSION = "rubric-draft-9"
 # 초안이 고른 해석을 담당자 확인으로 붙이는 알림 문구 (화면이 이 문구로 해석 확인 카드를 만든다)
 CONFIRM_MARK = " 담당자 확인: "
-DRAFT_SYSTEM = f"""너는 채용 공고의 자격요건 · 우대사항 문장마다 서류 판정 기준 초안을 쓴다. 지원자를 판정하지 않는다.
-- criterion_type: SINGLE(한 가지 능력 · 경험), COMPOSITE(여러 부분을 함께 요구한다: 나열, 'A와 B', 'A/B'),
-  CONDITION(경력 기간 · 자격증 · 학위처럼 있고 없음이 분명한 조건) 가운데 하나다.
-- met는 충족으로 볼 서류 근거, unmet은 미충족으로 볼 서류 기록(하지 않았다고 적힘)이다. partial은 COMPOSITE일 때만
-  일부만 한 경우를 쓰고, 그 밖에는 비운다. 모두 서류에 적힌 일을 기준으로 한 문장씩 쓴다.
-  본인이 했는지 팀이 했는지를 가르는 조건('본인이 직접', '혼자')은 쓰지 않는다 (면접에서 확인한다).
-- partial은 어느 부분이 확인되면 부분 충족인지 분명히 쓴다. 어느 부분이든 일부만 하면 부분 충족이면
-  '요구한 것 가운데 일부만 했다'처럼 쓰고, 한쪽만 인정하면 'A는 했지만 B는 드러나지 않는다'처럼 쓴다.
-- 공고 문장에 없는 조건(기간, 규모 수치, 특정 도구)을 더하지 않는다.
-- 쉼표 · 빗금(/) · '와/과' · '및'으로 묶은 나열은 '또는' · '혹은' · '중 하나'가 없으면 적힌 것을 모두 요구한다.
-  나열 끝에 '등'이 붙으면 적힌 것은 예시라서 그 가운데 하나만 해도 충족으로 쓴다 (SINGLE, 예: 'A, B 등 활용 경험'
-  → A나 B 가운데 하나를 활용했다).
-- 가운뎃점(·)은 기호만으로 정하지 않고 문맥으로 본다. 같은 종류의 기술 · 도구 · 수행 단계를 묶었으면 모두 요구하고
-  (예: '설계·구현·운영 경험'), '중 하나'가 붙었으면 하나만 요구한다. 분야 · 도메인을 묶은 표기(예: '유통·커머스
-  도메인')는 어느 한 분야의 경험을 충족으로 쓰고, 한 분야만으로 인정할지 confirm에 적는다.
-- 분야 · 도메인 경험을 묻는 문장은 그 분야에서 채용 직무의 일(공고 주요 업무와 같은 종류의 일)을 한 경험을 충족
-  근거로 쓰고, 그 분야의 다른 직무 경험(현장 근무 등)은 충족 근거가 아니라고 met에 함께 적는다. 이렇게 직무로
-  좁혔다는 것도 confirm에 적는다.
-- 규모를 나타내는 말(대용량, 대규모 등)이 붙은 경험은 COMPOSITE로 두고 두 부분을 함께 요구한다. ① 규모: 몰리는
-  요청 · 늘어난 처리량이 병목 · 지연 · 오류의 원인으로 서류에 드러남 (기준선 수치로 정하지 않는다). ② 해결: 실서비스
-  (실제 사용자가 쓰는 운영 환경)에서 그 병목 · 지연 · 오류를 분석하고 개선함 (개인 · 교육 과정 프로젝트, 부하
-  테스트 환경은 아니다). partial은 둘 가운데 하나만 확인된 경우다.
-- 이해 · 능력을 묻는 문장은 대상이 여럿이어도 나누지 않고 SINGLE로 두며, 그 이해 · 능력이 드러난 실제 작업(설계,
-  구현, 결정과 그 이유)의 예를 met에 쓴다. 서류가 '원칙을 이해했다'고 따로 쓰지 않아도 그 작업이 근거다.
-- confirm에는 공고 문장만으로 정할 수 없어 초안이 고른 해석을 담당자가 확정할 수 있게 한 문장으로 쓴다. 해석이
-  하나뿐이면 비운다.
+DRAFT_SYSTEM = f"""너는 채용 공고의 자격요건과 우대사항 문장마다 서류 판정 기준 초안을 쓴다. 지원자를 판정하지 않는다.
+
+# 목표
+항목은 공고 문장 하나다. 그 문장에 적힌 일을 실제로 했으면 충족이 되게 쓴다. 문장에 적힌 조건만 쓴다. 되돌리는 절차,
+배포 뒤 확인, 성과 수치, 설계 문서처럼 문장에 없는 것은 면접에서 확인한다. 어디서 했는지와 본인과 팀 가운데 누가
+했는지도 쓰지 않는다.
+
+# 쓰는 순서
+문장마다 1번부터 차례로 한다.
+1. criterion_type을 고른다. 경력 기간, 자격증, 학위만 묻는 문장은 CONDITION, 그 밖의 문장은 SINGLE이다.
+2. 문장을 나란한 일과 꾸미는 말(도구, 대상, 규모)로 나눈다.
+3. 아래 표에서 맞는 줄을 모두 적용해 met를 한 문장으로 쓴다.
+4. unmet에 그 일을 하지 않았거나 서류에서 확인되지 않는 경우를 한 문장으로 쓴다.
+5. 공고 문장만으로 정할 수 없어 고른 해석이 있으면 confirm에 한 문장으로 쓴다. 없으면 비운다.
+   나란한 일은 하나만 했어도 충족으로 정해져 있어 confirm에 묻지 않는다.
+
+# met 쓰는 방법
+| 공고 문장에 있는 것 | met에 쓰는 것 |
+|---|---|
+| 나란한 일 (쉼표, 빗금, 가운뎃점, '와/과', '및', 'A하고 B한') | 하나만 했어도 충족. 'A를 했거나 B를 했다' |
+| 'A해 B한', 'A해서 B한' | 뒤의 B를 했다 |
+| 도구나 대상 같은 꾸미는 말 | 문장에 적힌 그대로 남긴다. '등'이 붙은 도구는 그 가운데 하나면 된다 |
+| 대용량, 대규모 같은 규모 말 | 그 규모가 말이나 수치로 드러난다. 기준 수치는 confirm에도 쓰지 않는다 |
+| 경험과 함께 적힌 경력 연수, 학위, 자격증 | 그 조건을 갖췄고, 경험도 했다 |
+| 설계 | 문장이 물은 바로 그 대상을 설계했거나 그 구조, 방식, 항목을 정했다 |
+| 사용이나 활용 | 그것을 써서 일했다 |
+| 그 밖의 일 | 대상을 만들거나 바꾸거나 정했다 |
+| 이해나 능력 | 그 이해나 능력이 드러난 실제 작업을 했다. 작업의 예를 함께 쓴다 |
+| 소통, 책임감 같은 태도 | 그 태도가 드러난 일을 실제로 했다 |
+| 분야나 도메인 경험 | 그 분야에서 채용 직무의 일을 했다. 그 분야의 다른 직무는 아니라고 쓰고 confirm에도 쓴다 |
 
 {UNTRUSTED_RULE}"""
 
 
 class _Draft(BaseModel):
     number: int = Field(description="문장 번호 (1부터)")
-    criterion_type: Literal["SINGLE", "COMPOSITE", "CONDITION"]
-    met: str
-    partial: str = ""
-    unmet: str
+    # 일부 인정(COMPOSITE)과 부분 충족 문장은 담당자만 정하므로 묻지 않는다
+    criterion_type: Literal["SINGLE", "CONDITION"]
+    met: str = Field(description="충족으로 볼 서류 근거 한 문장")
+    unmet: str = Field(description="미충족으로 볼 경우 한 문장")
     confirm: str = Field(default="", description="초안이 고른 해석 가운데 담당자가 확정할 점. 없으면 비운다")
 
 
@@ -183,14 +188,12 @@ async def draft_lines(llm: LlmClient, posting: PostingContent, lines: Sequence[R
             written = by_number.get(number)
             if written is None or not written.met.strip() or not written.unmet.strip():
                 continue
-            kind = CriterionType(written.criterion_type)
-            partial = written.partial.strip() if kind == CriterionType.COMPOSITE else ""
             items[index] = RubricDraftItem(
                 category=line.category,
                 text=line.text,
-                criterion_type=kind,
+                criterion_type=CriterionType(written.criterion_type),
                 met=written.met.strip(),
-                partial=partial or None,
+                partial=None,
                 unmet=written.unmet.strip(),
                 confirm=written.confirm.strip(),
                 blocked=False,
@@ -217,7 +220,7 @@ async def _ask_draft(llm: LlmClient, texts: list[str], posting: PostingContent) 
 def _apply(criterion: Criterion, draft: _Draft | None) -> Criterion:
     if draft is None or not draft.met.strip() or not draft.unmet.strip():
         return criterion
-    kind = CriterionType(draft.criterion_type)
-    partial = draft.partial.strip() if kind == CriterionType.COMPOSITE else ""
-    rules = EvaluationRules(met=draft.met.strip(), partial=partial or None, unmet=draft.unmet.strip())
-    return criterion.model_copy(update={"criterion_type": kind, "evaluation_rules": rules})
+    rules = EvaluationRules(met=draft.met.strip(), unmet=draft.unmet.strip())
+    return criterion.model_copy(
+        update={"criterion_type": CriterionType(draft.criterion_type), "evaluation_rules": rules}
+    )

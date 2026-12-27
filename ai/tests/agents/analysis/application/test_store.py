@@ -47,6 +47,10 @@ def test_input_hash_changes_only_with_inputs_that_change_results(
 
     assert other(posting=posting.model_copy(update={"title": "새 제목"})) == digest
     assert other(posting=posting.model_copy(update={"qualifications": ["Git"]})) != digest
+    # 공고의 경력 구분에 따라 비경력 근거의 판정이 달라진다
+    assert other(posting=posting.model_copy(update={"career": "신입"})) != digest
+    # 졸업 예정자를 받는다고 적었는지에 따라 학력 줄의 판정이 달라진다
+    assert other(posting=posting.model_copy(update={"education": "학사 이상 (졸업 예정자 포함)"})) != digest
     # 평가 기준(버전 · 유형)이 바뀌면 저장된 결과를 다시 쓰지 않는다
     assert other(rubric=rubric.model_copy(update={"criteria_version": "test-2"})) != digest
     single = [criterion.model_copy(update={"criterion_type": CriterionType.SINGLE}) for criterion in rubric.criteria]

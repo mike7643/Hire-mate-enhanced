@@ -116,8 +116,6 @@ def verdict(
     partial = level == "PARTIAL"
     return CriterionVerdict(
         criterion_id=criterion_id,
-        relevance="관련 업무",
-        scope="수행 범위",
         verdict=level,
         reason=f"{criterion_id} {level} 판정",
         satisfied_parts=["설계서 작성"] if partial else [],

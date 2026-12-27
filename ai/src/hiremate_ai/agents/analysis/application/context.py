@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 
 from hiremate_ai.agents.analysis.application.types import Fact, Period, Quote
-from hiremate_ai.contract import ApplicantDocument
+from hiremate_ai.contract import ApplicantDocument, PostingContent
 from hiremate_ai.llm.prompt import data_block, documents_block
 
 _WORD = re.compile(r"[가-힣]{2,}|[A-Za-z][A-Za-z0-9+#./-]+")
@@ -36,6 +36,24 @@ _STOP_WORDS = {
     "응용소프트웨어의",
     "수행",
 }
+
+
+_EXPECTED = re.compile(r"졸업.{0,6}예정")
+_EXPECTED_REFUSED = re.compile(r"졸업.{0,6}예정[^,.\n]{0,8}(?:제외|불가|받지\s*않)")
+
+
+def expects_graduation(sentence: str) -> bool:
+    """졸업 예정이라고 적은 글인가."""
+    return bool(_EXPECTED.search(sentence))
+
+
+def accepts_expected_graduates(posting: PostingContent) -> bool:
+    """공고가 졸업 예정자를 받는다고 적었는가. 말이 없으면 아니다."""
+    lines = [posting.title, posting.career, posting.education, posting.position, posting.intro]
+    lines += [*posting.duties, *posting.qualifications, *posting.preferred]
+    for role in posting.roles:
+        lines += [role.name, role.career, *role.duties, *role.qualifications, *role.preferred]
+    return any(expects_graduation(line) and not _EXPECTED_REFUSED.search(line) for line in lines)
 
 
 def readable(documents: Sequence[ApplicantDocument]) -> list[ApplicantDocument]:

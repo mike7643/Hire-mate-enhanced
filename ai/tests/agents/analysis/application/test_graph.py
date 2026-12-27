@@ -174,7 +174,7 @@ async def test_output_checks_reject_partial_and_missing_answers(
 
     review = await review_of(scripted(script), sample_applicants["정유민"], sample_posting)
 
-    # 단일형의 부분 충족, 응답 누락(Q-03), 나눠 설명하지 않은 부분 충족은 모두 확인 필요다
+    # 나열이 아닌 줄의 부분 충족, 응답 누락(Q-03), 나눠 설명하지 않은 부분 충족은 모두 확인 필요다
     for criterion_id in ("Q-02", "Q-03", "P-02"):
         assert result(review, criterion_id).verdict == Verdict.UNKNOWN, criterion_id
     assert "부분 충족" in result(review, "Q-02").reason
@@ -367,7 +367,8 @@ async def test_prompts_wrap_documents_and_hide_importance(
     assert len(calls) == 1  # 자격요건 · 우대사항을 한 번에
     assert all("<data" in user and "중요" not in user and "1.5" not in user for user in calls)
     assert any("(복합 경험형)" in user and "- 부분 충족: 설계의 일부만" in user for user in calls)
-    assert any("(단일 능력 · 경험형)" in user and "- 부분 충족: 없음" in user for user in calls)
+    # 부분 충족 기준은 담당자가 정한 줄에만 보인다
+    assert all(user.count("- 부분 충족:") == 2 for user in calls)
     assert any("[Q-01] (조건형) Java 또는 Kotlin 기반 서버 개발 경력 (기간은" in user for user in calls)
 
 

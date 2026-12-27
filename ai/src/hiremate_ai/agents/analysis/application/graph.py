@@ -6,7 +6,7 @@
 - 검증(verify): 종합 판정과 다른 호출로, 인용이 있는 충족 · 부분 충족 판정 · 눈여겨볼 사실 · 성과를 검토하고
   검토를 통과한 본인 경험으로 눈여겨볼 점을 묶는다.
 - 재판정(recheck): 확인 필요(UNKNOWN)로 남은 항목만 모아 한 번 다시 판정한다.
-점수는 매기지 않고, 정리 단계에서 확인 필요로 남은 항목을 모은다.
+점수는 매기지 않는다. 정리 단계에서 비경력 근거뿐인 충족을 부분 충족으로 바꾸고(sources) 확인 필요로 남은 항목을 모은다.
 입력은 그래프 상태가 아니라 실행 context로 넘긴다. 체크포인터는 쓰지 않는다. 같은 입력이면 저장된 결과를 쓴다.
 """
 
@@ -27,7 +27,7 @@ from hiremate_ai.agents.analysis.application.achievements import (
 )
 from hiremate_ai.agents.analysis.application.assess import assess
 from hiremate_ai.agents.analysis.application.career import career_years, last_company
-from hiremate_ai.agents.analysis.application.context import readable
+from hiremate_ai.agents.analysis.application.context import accepts_expected_graduates, readable
 from hiremate_ai.agents.analysis.application.extract import merge
 from hiremate_ai.agents.analysis.application.job_career import JobFit, job_notes, job_periods
 from hiremate_ai.agents.analysis.application.judge import (
@@ -38,6 +38,7 @@ from hiremate_ai.agents.analysis.application.judge import (
 )
 from hiremate_ai.agents.analysis.application.reading import read_documents, reading_recipe, reading_type
 from hiremate_ai.agents.analysis.application.review import fact_claims
+from hiremate_ai.agents.analysis.application.sources import settle_sources
 from hiremate_ai.agents.analysis.application.types import (
     VERDICT_LABEL,
     Achievement,
@@ -57,7 +58,7 @@ from hiremate_ai.contract import ApplicantDetail, CriterionCategory, PostingCont
 from hiremate_ai.db.analysis_store import AnalysisArtifactStore
 from hiremate_ai.llm.client import LlmClient
 
-REVIEW_VERSION = "2026-12-20.1"
+REVIEW_VERSION = "2026-12-27.2"
 # 카드의 '눈여겨볼 점' 후보로 검토하는 사실 수
 NOTABLE_CANDIDATES = 6
 NOTABLE_KINDS = ("ACHIEVEMENT", "PROJECT", "EXPERIENCE")
@@ -247,6 +248,7 @@ def _evidence(state: ReviewState, context: ReviewInput) -> Evidence:
         periods=job_periods(periods, state.get("job_fit")) if "job_fit" in state else periods,
         certificates=context.applicant.certificates,
         today=context.today,
+        accepts_expected_graduates=accepts_expected_graduates(context.posting),
     )
 
 
@@ -277,7 +279,16 @@ def _finalize(state: ReviewState, context: ReviewInput) -> ApplicationReview:
             checks=list(context.notes),
         )
     periods = state.get("periods") or []
-    results = state.get("results") or []
+    # 비경력 근거의 부분 충족은 검증과 재판정을 마친 충족에서 한 번 가른다
+    results = settle_sources(
+        state.get("results") or [],
+        context.criteria,
+        context.posting.career,
+        documents=readable(context.applicant.documents),
+        facts=state.get("facts") or [],
+        periods=periods,
+        content=context.applicant.content,
+    )
     holds = [
         Note(
             text=f"{result.criterion_id} '{result.text}' {VERDICT_LABEL[Verdict.UNKNOWN]}: {result.reason}",

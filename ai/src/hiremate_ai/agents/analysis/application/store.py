@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hiremate_ai.agents.analysis.application.context import accepts_expected_graduates
 from hiremate_ai.agents.analysis.application.present import to_profile
 from hiremate_ai.agents.analysis.application.types import ApplicationReview, ScreeningRubric
 from hiremate_ai.config import settings
@@ -154,6 +155,9 @@ def input_hash(
             for document in applicant.documents
         ],
         "certificates": applicant.certificates,
+        # 경력 구분에 따라 비경력 근거의 판정이 달라진다 (sources.py)
+        "career": posting.career,
+        "accepts_expected_graduates": accepts_expected_graduates(posting),
         "qualifications": posting.qualifications,
         "preferred": posting.preferred,
         "criteria_version": rubric.criteria_version,

@@ -8,7 +8,7 @@
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, Field
 
@@ -18,21 +18,26 @@ from hiremate_ai.agents.analysis.application.career import EMPLOYMENT
 from hiremate_ai.agents.analysis.application.context import fact_lines, readable
 from hiremate_ai.agents.analysis.application.job_career import JOB_RULES, JobFit, job_fits
 from hiremate_ai.agents.analysis.application.judge import (
-    JUDGE_RULES,
     CriterionVerdict,
     Evidence,
     asked_criteria,
+    asks_career_years,
     career_block,
     criteria_listing,
+    graduation_block,
     judge_answers,
 )
+from hiremate_ai.agents.analysis.application.judge_rules import judge_rules
 from hiremate_ai.agents.analysis.application.types import Achievement, Criterion, CriterionResult, Note, Period
 from hiremate_ai.agents.analysis.application.warnings import WARNING_RULES, WarningItem, warning_notes
 from hiremate_ai.contract import PostingContent
 from hiremate_ai.llm.client import LlmClient
 from hiremate_ai.llm.prompt import UNTRUSTED_RULE, data_block, documents_block
 
-ASSESS_SYSTEM = f"""너는 지원자 한 명의 서류 전체를 보고 아래 네 가지를 한 번에 답한다. 점수와 중요도는 다루지 않는다.
+
+def assess_system(criteria: Sequence[Criterion]) -> str:
+    """종합 판정의 지시문. 항목 판정 규칙은 이번 항목에 필요한 것만 넣는다."""
+    return f"""너는 지원자 한 명의 서류 전체를 보고 아래 네 가지를 한 번에 답한다. 점수와 중요도는 다루지 않는다.
 
 # 입력
 - 평가 항목: 판정할 항목 번호(Q-01 …), 유형, 판정 기준(충족 · 부분 충족 · 미충족).
@@ -53,8 +58,7 @@ ASSESS_SYSTEM = f"""너는 지원자 한 명의 서류 전체를 보고 아래 �
 - 나이, 성별, 출신 지역, 혼인 여부, 신체 조건은 판단에 쓰지 않는다.
 
 ## 1. 항목 판정 (verdicts)
-- 지원 서류를 공고의 평가 항목에 대조해 항목마다 판정한다.
-{JUDGE_RULES}
+{judge_rules(criteria, asks_career_years=asks_career_years)}
 
 ## 2. 성과 장부 (achievements)
 - 서류 전체의 수치 성과를 한 번에 정리하고, 성과마다 그 결과인 평가 항목을 정한다. 판정 · 점수는 매기지 않는다.
@@ -99,6 +103,7 @@ async def assess(
     parts = [
         criteria_listing(asked) if asked else "# 평가 항목\n(모델이 판정할 항목 없음)",
         career_block(periods),
+        *graduation_block(asked, evidence),
         "# 제출한 자격, 어학\n" + data_block("certificates", evidence.certificates or "(없음)"),
         "# 성과를 연결할 항목\n"
         + data_block("criteria", "\n".join(f"[{c.criterion_id}] {c.text}" for c in targets) or "(없음)"),
@@ -109,16 +114,10 @@ async def assess(
         "# 요청\n항목마다 판정하고(verdicts), 수치 성과를 정리해 항목에 연결하고(achievements), "
         "주의 신호를 찾고(warnings), 경력표의 재직(EMPLOYMENT) 기간마다 직무 관련 여부를 골라 줘(jobs).",
     ]
-    answer = await ask(llm, ApplicantAssessment, system=ASSESS_SYSTEM, user="\n\n".join(parts))
+    answer = await ask(llm, ApplicantAssessment, system=assess_system(asked), user="\n\n".join(parts))
     fits = job_fits(periods, answer.jobs)
     verdicts, kept = job_scope(answer.verdicts, periods, fits)
-    judged = Evidence(
-        documents=evidence.documents,
-        facts=evidence.facts,
-        periods=kept,
-        certificates=evidence.certificates,
-        today=evidence.today,
-    )
+    judged = replace(evidence, periods=kept)
     return Assessment(
         results=judge_answers(criteria, verdicts, judged),
         achievements=accept(answer.achievements, usable, {criterion.criterion_id for criterion in targets})

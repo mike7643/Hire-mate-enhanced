@@ -25,7 +25,11 @@ export const CRITERION_TYPES: { value: CriterionType; label: string; hint: strin
     label: '있다/없다',
     hint: '학력, 자격, 기간처럼 둘로 갈리는 줄. O, X로 보여요.',
   },
-  { value: 'SINGLE', label: '경험', hint: '경험이나 능력 한 가지. 상, 중, 하로 보여요.' },
+  {
+    value: 'SINGLE',
+    label: '경험',
+    hint: '경험이나 능력을 보는 줄. 여러 일이 적혀 있어도 하나만 했으면 충족이에요. 상, 중, 하로 보여요.',
+  },
   {
     value: 'COMPOSITE',
     label: '경험, 일부 인정',
